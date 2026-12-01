@@ -4,7 +4,7 @@
 import { listKnowledgeDocuments } from "../tenants/knowledgeService.js";
 import { retrieveAgentKnowledgeContext } from "../ai-core/aiCoreBridge.js";
 import { getDefaultAiEmployee } from "../tenants/aiEmployeeService.js";
-import { ROSTEC_SARAH_SYSTEM_PROMPT } from "../storage/rostecCollegeKnowledge.js";
+import { ROSTEC_KB_DOCUMENTS, ROSTEC_SARAH_SYSTEM_PROMPT } from "../storage/rostecCollegeKnowledge.js";
 import { isCollegeInstitutionCompany } from "./collegeInstitutionPreset.js";
 import { getCompany } from "../tenants/companyService.js";
 
@@ -81,6 +81,18 @@ export async function retrieveCollegeInstitutionKnowledge(companyId, text) {
             .join("\n\n");
         if (anchorBlock) {
             context = [anchorBlock, context].filter(Boolean).join("\n\n---\n\n");
+        }
+    }
+
+    if (context.length < 400 && isCollegeInstitutionCompany(companyId)) {
+        const staticAnchors = ROSTEC_KB_DOCUMENTS.filter((d) =>
+            ANCHOR_DOC_IDS.includes(String(d.id || ""))
+        );
+        const staticBlock = staticAnchors
+            .map((d) => `### ${d.title || d.id}\n${String(d.content || "").slice(0, 3200)}`)
+            .join("\n\n");
+        if (staticBlock) {
+            context = [staticBlock, context].filter(Boolean).join("\n\n---\n\n");
         }
     }
 

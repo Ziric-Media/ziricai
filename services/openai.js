@@ -111,6 +111,7 @@ export async function askAIWithTools(message, options = {}) {
         tools = [],
         executeTool,
         maxToolRounds = 3,
+        maxTokens = 500,
         authoritativeBookingData = false,
         preloadedBookingResult = null,
     } = options;
@@ -130,7 +131,7 @@ export async function askAIWithTools(message, options = {}) {
                 messages: currentMessages,
                 tools: tools.length ? tools : undefined,
                 tool_choice: tools.length ? "auto" : undefined,
-                max_tokens: 500,
+                max_tokens: maxTokens,
             });
 
             const choice = response.choices[0]?.message;

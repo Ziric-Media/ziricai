@@ -5,7 +5,6 @@ process.env.STORAGE_BACKEND = "memory";
 
 const companyId = `rostec-chat-${Date.now()}`;
 const { createCompany } = await import("../services/tenants/companyService.js");
-const { bootstrapRostecCollegeProfile } = await import("../services/education/rostecTenantBootstrap.js");
 const { seedRostecKnowledge } = await import("../services/education/seedRostecKnowledge.js");
 const {
     expandCollegeKnowledgeQuery,
@@ -22,7 +21,6 @@ await createCompany(companyId, {
     ownerUid: "owner",
     settings: { education: { organisationType: "college", college: { enabled: true } } },
 });
-await bootstrapRostecCollegeProfile(companyId);
 await seedRostecKnowledge(companyId);
 
 assert.ok(expandCollegeKnowledgeQuery("Whst subjects fo u offer?").includes("programmes"));

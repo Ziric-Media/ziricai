@@ -84,10 +84,10 @@ export async function ensureCompanyChatThread(uid, companyId, consumerProfile = 
     let messages = getUserConversationMessages(conv.id);
     if (!messages.length) {
         let greeting = buildCompanySarahGreeting(preferredName, conv.companyName);
-        if (await shouldRunEducareSchoolChat(companyId)) {
-            greeting = buildEducareCompanySarahGreeting(preferredName, conv.companyName);
-        } else if (await shouldRunCollegeReceptionChat(companyId)) {
+        if (await shouldRunCollegeReceptionChat(companyId)) {
             greeting = buildCollegeCompanySarahGreeting(preferredName, conv.companyName);
+        } else if (await shouldRunEducareSchoolChat(companyId)) {
+            greeting = buildEducareCompanySarahGreeting(preferredName, conv.companyName);
         } else if (await shouldRunSachAccountingChat(companyId)) {
             greeting = buildSachCompanySarahGreeting(preferredName, conv.companyName);
         }
@@ -266,9 +266,9 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
     try {
         const useAutomotive = await shouldRunAutomotiveSalesChat(companyId);
         const useDental = !useAutomotive && (await shouldRunDentalReceptionChat(companyId));
-        const useEducare = !useAutomotive && !useDental && (await shouldRunEducareReceptionChat(companyId));
-        const useCollege =
-            !useAutomotive && !useDental && !useEducare && (await shouldRunCollegeReceptionChat(companyId));
+        const useCollege = !useAutomotive && !useDental && (await shouldRunCollegeReceptionChat(companyId));
+        const useEducare =
+            !useAutomotive && !useDental && !useCollege && (await shouldRunEducareReceptionChat(companyId));
         const useSachAccounting =
             !useAutomotive &&
             !useDental &&
@@ -310,6 +310,21 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
                 conversationId: conv.id,
             });
             reply = dentalTurn.reply || "Thanks for your message.";
+        } else if (useCollege) {
+            const liveName =
+                consumerProfile.preferredName ||
+                consumerProfile.firstName ||
+                consumerProfile.displayName ||
+                conv.consumerDisplayName;
+            collegeTurn = await runCompanySarahCollegeTurn({
+                companyId,
+                companyName: conv.companyName,
+                consumerDisplayName: liveName,
+                consumerProfile,
+                text: customerText,
+                history,
+            });
+            reply = collegeTurn.reply || "Thanks for your message.";
         } else if (useEducare) {
             const liveName =
                 consumerProfile.preferredName ||
@@ -329,21 +344,6 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
             });
             reply = educareTurn.reply || "Thanks for your message.";
             uiHints = extractEducareUiHints(educareTurn.toolResults || []);
-        } else if (useCollege) {
-            const liveName =
-                consumerProfile.preferredName ||
-                consumerProfile.firstName ||
-                consumerProfile.displayName ||
-                conv.consumerDisplayName;
-            collegeTurn = await runCompanySarahCollegeTurn({
-                companyId,
-                companyName: conv.companyName,
-                consumerDisplayName: liveName,
-                consumerProfile,
-                text: customerText,
-                history,
-            });
-            reply = collegeTurn.reply || "Thanks for your message.";
         } else if (useSachAccounting) {
             const liveName =
                 consumerProfile.preferredName ||

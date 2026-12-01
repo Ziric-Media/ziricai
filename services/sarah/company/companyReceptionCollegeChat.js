@@ -92,6 +92,7 @@ export async function runCompanySarahCollegeTurn(params) {
         tools: [],
         executeTool: async () => ({ ok: false, message: "No tools" }),
         maxToolRounds: 0,
+        maxTokens: 900,
     });
 
     return {

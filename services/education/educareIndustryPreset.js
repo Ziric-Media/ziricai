@@ -32,6 +32,7 @@ function isSchoolAdmissionChatTenant(companyId, company) {
  * @param {string} companyId
  */
 export async function shouldRunEducareSchoolChat(companyId) {
+    if (isCollegeInstitutionCompany(companyId)) return false;
     const company = await getPortalCompanyAsync(companyId).catch(() => null);
     const record = company?.company || company;
     if (isEducareSchoolCompany(companyId, record)) return true;
