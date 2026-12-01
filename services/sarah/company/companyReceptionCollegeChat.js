@@ -7,7 +7,6 @@ import { listAiEmployees } from "../../tenants/aiEmployeeService.js";
 import { shouldRunAutomotiveSalesChat } from "./companyReceptionAutomotiveChat.js";
 import { shouldRunDentalReceptionChat } from "./companyReceptionDentalChat.js";
 import { shouldRunEducareReceptionChat } from "./companyReceptionEducareChat.js";
-import { shouldRunEffInstitutionalReceptionChat } from "./companyReceptionEffChat.js";
 import { shouldRunSachAccountingReceptionChat } from "./companyReceptionSachAccountingChat.js";
 import {
     buildCollegeCompanySarahGreeting,
@@ -29,7 +28,6 @@ export async function shouldRunCollegeReceptionChat(companyId) {
     if (await shouldRunAutomotiveSalesChat(companyId)) return false;
     if (await shouldRunDentalReceptionChat(companyId)) return false;
     if (await shouldRunEducareReceptionChat(companyId)) return false;
-    if (await shouldRunEffInstitutionalReceptionChat(companyId)) return false;
     if (await shouldRunSachAccountingReceptionChat(companyId)) return false;
     return shouldRunCollegeInstitutionReceptionChat(companyId);
 }

@@ -2,7 +2,9 @@
  * Educare / school tenant detection for Company Sarah routing.
  */
 import { EDUCARE_COMPANY_ID } from "./educareDefaults.js";
-import { ST_AUGUSTINE_COMPANY_ID } from "./stAugustineDefaults.js";
+
+/** St Augustine school tenant (admission chat without full Educare pack). */
+const ST_AUGUSTINE_COMPANY_ID = "st-augustine";
 import { schoolRequiresVerifiedGuardians } from "./schoolGuardianService.js";
 import { isCollegeInstitutionCompany } from "./collegeInstitutionPreset.js";
 import { getPortalCompanyAsync } from "../portal/portalDemo.js";
