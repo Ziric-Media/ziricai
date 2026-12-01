@@ -74,13 +74,13 @@ export async function uploadKnowledgeForEmployee(companyId, params) {
 /**
  * RAG-lite context for inbound messages — uses employee-linked KB when available.
  */
-export async function retrieveAgentKnowledgeContext(companyId, queryText, employee = null) {
+export async function retrieveAgentKnowledgeContext(companyId, queryText, employee = null, options = {}) {
     const agent = employee || (await getDefaultAiEmployee(companyId));
     const knowledgeBaseId = await resolveKnowledgeBaseId(companyId, agent);
 
     const result = await searchKnowledgeForQuery(companyId, queryText, {
         knowledgeBaseId,
-        limit: 3,
+        limit: options.limit ?? 3,
     });
 
     return {
