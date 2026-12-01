@@ -91,13 +91,25 @@ export async function runCompanySarahCollegeTurn(params) {
         systemPrompt: `${basePrompt}\n\n${COLLEGE_SARAH_SYSTEM_PROMPT}\n\n${COLLEGE_RECEPTION_CHAT_RULES}\n\n${channelRules}${knowledgeBlock}`,
         tools: [],
         executeTool: async () => ({ ok: false, message: "No tools" }),
-        maxToolRounds: 0,
+        maxToolRounds: 1,
         maxTokens: 900,
     });
 
+    const weak =
+        !aiResult.reply ||
+        /^sorry, i couldn't generate a reply/i.test(aiResult.reply) ||
+        /^sorry, i'm having trouble/i.test(aiResult.reply);
+    const kbFallback =
+        weak && knowledgeBundle.context
+            ? "Here’s what we have on file for Rustenburg (provisional — admissions confirms intake and accreditation):\n\n" +
+              `${knowledgeBundle.context.slice(0, 3500)}\n\n` +
+              "Ask admissions to confirm fees and which programmes are running this intake."
+            : null;
+
     return {
         reply:
-            aiResult.reply ||
+            (!weak && aiResult.reply) ||
+            kbFallback ||
             "I can help with Rustenburg programmes (provisional list), applying, and contacts — what would you like to know?",
     };
 }

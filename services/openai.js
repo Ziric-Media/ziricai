@@ -125,7 +125,9 @@ export async function askAIWithTools(message, options = {}) {
 
     try {
         let round = 0;
-        while (round < maxToolRounds) {
+        /** At least one completion even when maxToolRounds is 0 (tool-free turns). */
+        const loopLimit = tools.length ? maxToolRounds : Math.max(1, maxToolRounds);
+        while (round < loopLimit) {
             const response = await openai.chat.completions.create({
                 model: process.env.OPENAI_MODEL || "gpt-4o-mini",
                 messages: currentMessages,
