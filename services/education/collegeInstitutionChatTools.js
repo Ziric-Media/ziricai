@@ -18,10 +18,19 @@ const ANCHOR_DOC_IDS = [
     "rostec-reg-001",
 ];
 
+export const COLLEGE_SARAH_FORMAT_RULES = `SARAH APP REPLY FORMAT (mandatory)
+- Write in Markdown: **bold** for section titles, campus name, programme category names, and important warnings.
+- Use bullet lists (- ) for every course name, fee line, and payment term — never bury catalogues or fee tables in a single paragraph.
+- Programme / subjects / courses: open with a short **Provisional** disclaimer (1–2 sentences), then list ALL categories from ROSTEC-PRG-RUST-001 with every course under each category (Engineering, Business, Health, National Certificate, Short Courses, Other).
+- Fees / costs: open with **Provisional — confirm with admissions before paying**, then show the category fee table AND the subject-count table from ROSTEC-FEE-RUST-001, then payment terms as bullets.
+- Mention DHET N1–N3 regulatory caveat (ROSTEC-REG-001) when discussing Engineering N1–N6 or N-level offerings.
+- Do not answer with vague "various programmes" — use the detailed lists in COMPANY KNOWLEDGE.
+- Keep disclaimers visible; still give the full advertised detail from the Rustenburg Jotform source.`;
+
 export const COLLEGE_RECEPTION_CHAT_RULES = `COLLEGE RECEPTION (Rustenburg pilot)
-- Answer from COMPANY KNOWLEDGE below — especially ROSTEC-PRG-RUST-001 for programmes/subjects/courses.
-- Provisional programme lists: say they are from the Rustenburg application form and need admissions confirmation for intake, accreditation and space.
-- Provisional fees (ROSTEC-FEE-RUST-001): summarise only with "confirm with admissions before paying" — never instruct payment or quote as final billing.
+- Answer from COMPANY KNOWLEDGE below — especially ROSTEC-PRG-RUST-001 for programmes/subjects/courses and ROSTEC-FEE-RUST-001 for fees.
+- Provisional programme lists: Rustenburg Jotform application form — admissions must confirm intake, accreditation, space, and N-level regulatory status.
+- Provisional fees: figures from the same form — always say admissions must confirm before paying; billing_use FORBIDDEN.
 - Never invent programmes, fees, timetables or attendance thresholds.
 - Guide application in Sarah App (Discover My College) but never approve admission.
 - Distinguish Rostec Technical FET College from Rosetec College of Health Sciences when relevant.`;
@@ -50,6 +59,43 @@ export function expandCollegeKnowledgeQuery(text) {
     return parts.join(" ");
 }
 
+function collegeWantsProgrammeDetail(text) {
+    return /\b(subject|subjects|course|courses|programme|programs?|qualification|study|offer|catalogue|field of study)\b/i.test(
+        String(text || "")
+    );
+}
+
+function collegeWantsFeeDetail(text) {
+    return /\b(fee|fees|cost|pay|tuition|registration|admission|how much|price|pricing)\b/i.test(String(text || ""));
+}
+
+const ANCHOR_CHAR_LIMIT = 14_000;
+
+function docBlock(d, limit = ANCHOR_CHAR_LIMIT) {
+    return `### ${d.title || d.id}\n${String(d.content || "").slice(0, limit)}`;
+}
+
+async function loadAnchorDocuments(companyId, knowledgeBaseId, ids) {
+    const want = [...ids];
+    if (!want.length) return "";
+
+    const stored = await listKnowledgeDocuments(companyId, { limit: 80, knowledgeBaseId }).catch(() => []);
+    const fromStore = want
+        .map((id) => stored.find((d) => String(d.id || "") === id))
+        .filter(Boolean);
+
+    if (fromStore.length >= want.length) {
+        return fromStore.map((d) => docBlock(d)).join("\n\n---\n\n");
+    }
+
+    const staticById = new Map(ROSTEC_KB_DOCUMENTS.map((d) => [String(d.id), d]));
+    return want
+        .map((id) => staticById.get(id))
+        .filter(Boolean)
+        .map((d) => docBlock(d))
+        .join("\n\n---\n\n");
+}
+
 /**
  * Strong KB bundle for college chat — search + anchor documents when match is thin.
  * @param {string} companyId
@@ -76,9 +122,7 @@ export async function retrieveCollegeInstitutionKnowledge(companyId, text) {
     if (context.length < 400) {
         const docs = await listKnowledgeDocuments(companyId, { limit: 80, knowledgeBaseId: bundle.knowledgeBaseId });
         const anchors = docs.filter((d) => ANCHOR_DOC_IDS.includes(String(d.id || "")));
-        const anchorBlock = anchors
-            .map((d) => `### ${d.title || d.id}\n${String(d.content || "").slice(0, 3200)}`)
-            .join("\n\n");
+        const anchorBlock = anchors.map((d) => docBlock(d, 8000)).join("\n\n");
         if (anchorBlock) {
             context = [anchorBlock, context].filter(Boolean).join("\n\n---\n\n");
         }
@@ -88,11 +132,30 @@ export async function retrieveCollegeInstitutionKnowledge(companyId, text) {
         const staticAnchors = ROSTEC_KB_DOCUMENTS.filter((d) =>
             ANCHOR_DOC_IDS.includes(String(d.id || ""))
         );
-        const staticBlock = staticAnchors
-            .map((d) => `### ${d.title || d.id}\n${String(d.content || "").slice(0, 3200)}`)
-            .join("\n\n");
+        const staticBlock = staticAnchors.map((d) => docBlock(d, 8000)).join("\n\n");
         if (staticBlock) {
             context = [staticBlock, context].filter(Boolean).join("\n\n---\n\n");
+        }
+    }
+
+    if (isCollegeInstitutionCompany(companyId)) {
+        const priority = new Set();
+        if (collegeWantsProgrammeDetail(text)) {
+            priority.add("rostec-prg-rust-001");
+            priority.add("rostec-reg-001");
+        }
+        if (collegeWantsFeeDetail(text)) {
+            priority.add("rostec-fee-rust-001");
+        }
+        if (collegeWantsProgrammeDetail(text) && collegeWantsFeeDetail(text)) {
+            priority.add("rostec-fee-rust-001");
+            priority.add("rostec-prg-rust-001");
+        }
+        if (priority.size) {
+            const block = await loadAnchorDocuments(companyId, bundle.knowledgeBaseId, [...priority]);
+            if (block) {
+                context = [block, context].filter(Boolean).join("\n\n---\n\n");
+            }
         }
     }
 

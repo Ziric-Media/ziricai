@@ -11,6 +11,7 @@ import { shouldRunSachAccountingReceptionChat } from "./companyReceptionSachAcco
 import {
     buildCollegeCompanySarahGreeting,
     COLLEGE_RECEPTION_CHAT_RULES,
+    COLLEGE_SARAH_FORMAT_RULES,
     COLLEGE_SARAH_SYSTEM_PROMPT,
     retrieveCollegeInstitutionKnowledge,
     shouldRunCollegeInstitutionReceptionChat,
@@ -66,14 +67,14 @@ export async function runCompanySarahCollegeTurn(params) {
     });
 
     const knowledgeBlock = knowledgeBundle.context
-        ? `\n\nCOMPANY KNOWLEDGE (use for factual answers — note verification labels in each document):\n${knowledgeBundle.context.slice(0, 14000)}`
+        ? `\n\nCOMPANY KNOWLEDGE (authoritative for this reply — include full programme/fee detail when asked):\n${knowledgeBundle.context.slice(0, 22000)}`
         : "\n\nCOMPANY KNOWLEDGE: empty — tell the user admissions will confirm; do not claim absence of programmes.";
 
     const channelRules = [
         `CHANNEL: Sarah App consumer chat with ${companyName} (college institution).`,
         SARAH_SOLE_CONTACT_RULES,
         `Visitor display name: ${displayName}.`,
-        "For programmes/subjects/courses: summarize categories from ROSTEC-PRG-RUST-001 with provisional disclaimer.",
+        "Output must render well in Sarah App: Markdown **bold** section headers and - bullet lists.",
         "Never say you have no information if COMPANY KNOWLEDGE contains programme or campus material.",
         "Do not confuse this chat with personal ZiricAI platform support.",
     ].join("\n");
@@ -88,11 +89,11 @@ export async function runCompanySarahCollegeTurn(params) {
 
     const aiResult = await askAIWithTools(text, {
         history: chatHistory,
-        systemPrompt: `${basePrompt}\n\n${COLLEGE_SARAH_SYSTEM_PROMPT}\n\n${COLLEGE_RECEPTION_CHAT_RULES}\n\n${channelRules}${knowledgeBlock}`,
+        systemPrompt: `${basePrompt}\n\n${COLLEGE_SARAH_SYSTEM_PROMPT}\n\n${COLLEGE_RECEPTION_CHAT_RULES}\n\n${COLLEGE_SARAH_FORMAT_RULES}\n\n${channelRules}${knowledgeBlock}`,
         tools: [],
         executeTool: async () => ({ ok: false, message: "No tools" }),
         maxToolRounds: 1,
-        maxTokens: 900,
+        maxTokens: 1400,
     });
 
     const weak =

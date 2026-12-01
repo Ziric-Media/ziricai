@@ -1,6 +1,6 @@
 /** Rosetec institutional KB — collections and governance (v1 research draft). */
 
-export const ROSTEC_KB_VERSION = "rostec-kb-v1.1-provisional-rustenburg";
+export const ROSTEC_KB_VERSION = "rostec-kb-v1.2-provisional-rustenburg-detail";
 
 /** Twelve Knowledge Centre collections (portal / Sarah routing). */
 export const ROSTEC_KB_COLLECTIONS = Object.freeze([
@@ -55,5 +55,10 @@ ACADEMIC & ATTENDANCE:
 
 WHEN INFORMATION IS MISSING:
 Say clearly that the college must confirm, and refer to Rustenburg admissions (public listed tel 014 594 2243 until college supplies an updated directory).
+
+FORMATTING (Sarah App):
+- Use Markdown **bold** headings and bullet lists for programmes and fees — not long plain paragraphs.
+- Programme answers must list every category and course from ROSTEC-PRG-RUST-001 after a brief provisional disclaimer.
+- Fee answers must include both fee tables and payment-term bullets from ROSTEC-FEE-RUST-001 after a confirm-before-paying disclaimer.
 
 TONE: Professional, accurate, transparent about verification status.`;

@@ -303,29 +303,37 @@ If ROSTEC-FEE-RUST-001 provisional figures exist, you may mention they appear on
         verification: V.PROVISIONAL_PUBLISHED,
         source: "Online registration form labelled Rostec College – Rustenburg Campus (Jotform)",
         owner: "Rustenburg admissions / academic planning",
-        content: `rustenburg_offered: provisional_published_online
+        content: `Source: Online registration form labelled Rostec College – Rustenburg Campus (Jotform). rustenburg_offered: provisional_published_online
 
-QUALIFICATION: Campus-labelled application form choices — NOT proof of current intake, availability, or accreditation. Confirm N1–N3 regulatory status before recommending engineering N1–N3.
+QUALIFICATION: Campus-labelled form choices — useful evidence of advertised options; NOT proof of current intake, places, or accreditation per qualification.
 
-Engineering Studies (as listed on form):
-Electrical (Heavy-duty & Light Current) N1–N6; Boilermaker N1–N6; Mechanical (Motor & Diesel) N1–N6; Fitting and Turning N1–N6; Civil Engineering N1–N6; Chemical Engineering N1–N6; Water and Waste-water Treatment.
+REGULATORY (DHET / ROSTEC-REG-001): November 2026 register materials note N1–N3 phased out for private colleges; N4–N6 and SETA programmes have distinct registration/accreditation. Verify each programme before enrolment advice — especially Engineering N1–N3.
 
-Business Studies (N4–N6 on form):
-Educare; Hospitality & Catering; Medical Secretary; Clothing Production; Business Management; Financial Management; Human Resources; Marketing Management; Management Assistance; Public Management; Public Relations; Travel & Tourism; Sound Engineering.
+**Engineering Studies** (form lists N1–N6 where shown):
+- Electrical (Heavy-duty & Light Current) N1–N6
+- Boilermaker N1–N6
+- Mechanical (Motor & Diesel) N1–N6
+- Fitting and Turning N1–N6
+- Civil Engineering N1–N6
+- Chemical Engineering N1–N6
+- Water and Waste-water Treatment
 
-School of Health Science (on form):
-Social Auxiliary Level 4; Community Health Work Level 4.
+**Business Studies** (N4–N6 on form):
+- Educare; Hospitality & Catering; Medical Secretary; Clothing Production; Business Management; Financial Management; Human Resources; Marketing Management; Management Assistance; Public Management; Public Relations; Travel & Tourism; Sound Engineering
 
-National Certificate (on form):
-End-user Computing; IT Technical Support; IT System Development; Safety in Society; Tactical Road Traffic Operations.
+**School of Health Science**:
+- Social Auxiliary Level 4; Community Health Work Level 4
 
-Short Courses (on form):
-Microsoft Office; Pastel; Call Centre Training; Bookkeeping.
+**National Certificate**:
+- End-user Computing; IT Technical Support; IT System Development; Safety in Society; Tactical Road Traffic Operations
 
-Other (on form):
-Matric Rewrite/Upgrade with subject selection.
+**Short Courses**:
+- Microsoft Office; Pastel; Call Centre Training; Bookkeeping
 
-Sarah: present as "advertised on the Rustenburg application form — confirm with admissions whether your chosen programme is currently offered, accredited and has space."`,
+**Other**:
+- Matric Rewrite/Upgrade with subject selection
+
+Sarah: after provisional disclaimer, reproduce the full category lists above in Markdown bullets — do not summarise away course names.`,
     }),
 
     doc({
@@ -336,32 +344,32 @@ Sarah: present as "advertised on the Rustenburg application form — confirm wit
         verification: V.PROVISIONAL_PUBLISHED,
         source: "Rustenburg-labelled online registration form (Jotform)",
         owner: "Rosetec Finance",
-        content: `billing_use: FORBIDDEN until institution_approved
+        content: `Source: Rustenburg-labelled online registration form (Jotform). billing_use: FORBIDDEN until institution_approved
 
-Published on form (confirm current year with admissions before payment):
+Confirm current validity with admissions before quoting amounts or accepting payment.
 
-Category totals (registration / admission / tuition pattern):
-• Business Studies — R300 / R1,500 / R800 × 11 months
-• Engineering Studies — R300 / R1,500 / R800 × 11 months
-• National Certificate — R300 / R1,800 / R1,200 × 12 months
-• Amended Senior Certificate — 1 subject — R500 / R1,000 / R500 × 6 months
-• Amended Senior Certificate — 2+ subjects — R500 / R1,000 / R900 × 6 months
-• Health — R500 / R3,000 / R1,500 × 12 months
+**Fee schedule by programme category** (Registration / Admission / Tuition):
+- Business Studies — R300 / R1,500 / R800 × 11 months
+- Engineering Studies — R300 / R1,500 / R800 × 11 months
+- National Certificate — R300 / R1,800 / R1,200 × 12 months
+- Amended Senior Certificate — 1 subject — R500 / R1,000 / R500 × 6 months
+- Amended Senior Certificate — 2+ subjects — R500 / R1,000 / R900 × 6 months
+- Health — R500 / R3,000 / R1,500 × 12 months
 
-Subject-count table (Matric-related on form):
-1 subject — R500 / R500 / R300 × 12 months
-2 subjects — R500 / R500 / R600 × 12 months
-3 subjects — R500 / R800 / R700 × 12 months
-4+ subjects — R500 / R1,000 / R800 × 12 months
+**Subject-count table** (Matric-related on form):
+- 1 subject — R500 / R500 / R300 × 12 months
+- 2 subjects — R500 / R500 / R600 × 12 months
+- 3 subjects — R500 / R800 / R700 × 12 months
+- 4+ subjects — R500 / R1,000 / R800 × 12 months
 
-Payment terms stated on form (paraphrase — confirm official policy):
-• Registration and admission fees non-refundable, payable upfront.
-• Tuition refunds subject to stated cancellation conditions.
-• Outstanding fees may affect access to final examinations or assessments.
-• External SETA assessment fees may not be included in tuition.
-• International applicants: proof of funds; 50% annual-fee deposit stated on form.
+**Payment terms on form** (confirm official policy with admissions):
+- Registration and admission fees are non-refundable and payable upfront.
+- Tuition refunds are subject to the stated cancellation conditions.
+- Outstanding fees may affect access to final examinations or assessments.
+- External SETA assessment fees may not be included in tuition.
+- International applicants: proof of funds; 50% annual-fee deposit stated on form.
 
-Sarah may summarise these ONLY with: "figures published on the online application form — contact Rustenburg admissions to confirm current fees before you pay." Never generate payment requests from this record.`,
+Sarah: present both tables in full with Markdown bullets after "provisional — confirm before paying". Never generate payment links or invoices from this record.`,
     }),
 
     doc({
