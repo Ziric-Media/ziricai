@@ -57,12 +57,23 @@ import {
     buildSachCompanySarahGreeting,
     extractSachUiHints,
 } from "./companyReceptionSachAccountingChat.js";
+import {
+    runCompanySarahEffInstitutionalTurn,
+    shouldRunEffInstitutionalReceptionChat,
+    buildEffCompanySarahGreeting,
+    extractEffUiHints,
+} from "./companyReceptionEffChat.js";
 import { shouldRunSachAccountingChat } from "../../consulting/sachAccountingIndustryPreset.js";
 import {
     buildEducareCompanySarahGreeting,
     extractEducareUiHints,
 } from "../../education/educareSchoolChatTools.js";
 import { shouldRunEducareSchoolChat } from "../../education/educareIndustryPreset.js";
+import {
+    runCompanySarahCollegeTurn,
+    shouldRunCollegeReceptionChat,
+    buildCollegeCompanySarahGreeting,
+} from "./companyReceptionCollegeChat.js";
 import { retrieveAgentKnowledgeContext } from "../../ai-core/aiCoreBridge.js";
 
 /**
@@ -81,6 +92,10 @@ export async function ensureCompanyChatThread(uid, companyId, consumerProfile = 
         let greeting = buildCompanySarahGreeting(preferredName, conv.companyName);
         if (await shouldRunEducareSchoolChat(companyId)) {
             greeting = buildEducareCompanySarahGreeting(preferredName, conv.companyName);
+        } else if (await shouldRunCollegeReceptionChat(companyId)) {
+            greeting = buildCollegeCompanySarahGreeting(preferredName, conv.companyName);
+        } else if (await shouldRunEffInstitutionalReceptionChat(companyId)) {
+            greeting = buildEffCompanySarahGreeting(conv.companyName);
         } else if (await shouldRunSachAccountingChat(companyId)) {
             greeting = buildSachCompanySarahGreeting(preferredName, conv.companyName);
         }
@@ -252,15 +267,30 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
     let automotiveTurn = null;
     let dentalTurn = null;
     let educareTurn = null;
+    let collegeTurn = null;
     let sachTurn = null;
+    let effTurn = null;
     let uiHints = [];
 
     try {
         const useAutomotive = await shouldRunAutomotiveSalesChat(companyId);
         const useDental = !useAutomotive && (await shouldRunDentalReceptionChat(companyId));
         const useEducare = !useAutomotive && !useDental && (await shouldRunEducareReceptionChat(companyId));
+        const useCollege =
+            !useAutomotive && !useDental && !useEducare && (await shouldRunCollegeReceptionChat(companyId));
+        const useEffInstitutional =
+            !useAutomotive &&
+            !useDental &&
+            !useEducare &&
+            !useCollege &&
+            (await shouldRunEffInstitutionalReceptionChat(companyId));
         const useSachAccounting =
-            !useAutomotive && !useDental && !useEducare && (await shouldRunSachAccountingReceptionChat(companyId));
+            !useAutomotive &&
+            !useDental &&
+            !useEducare &&
+            !useCollege &&
+            !useEffInstitutional &&
+            (await shouldRunSachAccountingReceptionChat(companyId));
         if (useAutomotive) {
             automotiveTurn = await runCompanySarahAutomotiveTurn({
                 uid,
@@ -315,6 +345,40 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
             });
             reply = educareTurn.reply || "Thanks for your message.";
             uiHints = extractEducareUiHints(educareTurn.toolResults || []);
+        } else if (useCollege) {
+            const liveName =
+                consumerProfile.preferredName ||
+                consumerProfile.firstName ||
+                consumerProfile.displayName ||
+                conv.consumerDisplayName;
+            collegeTurn = await runCompanySarahCollegeTurn({
+                companyId,
+                companyName: conv.companyName,
+                consumerDisplayName: liveName,
+                consumerProfile,
+                text: customerText,
+                history,
+            });
+            reply = collegeTurn.reply || "Thanks for your message.";
+        } else if (useEffInstitutional) {
+            const liveName =
+                consumerProfile.preferredName ||
+                consumerProfile.firstName ||
+                consumerProfile.displayName ||
+                conv.consumerDisplayName;
+            effTurn = await runCompanySarahEffInstitutionalTurn({
+                uid,
+                companyId,
+                companyName: conv.companyName,
+                consumerDisplayName: liveName,
+                consumerProfile,
+                conversationId: conv.id,
+                text: customerText,
+                history,
+                attachments: enriched.attachments,
+            });
+            reply = effTurn.reply || "Thanks for your message.";
+            uiHints = extractEffUiHints(effTurn.toolResults || []);
         } else if (useSachAccounting) {
             const liveName =
                 consumerProfile.preferredName ||

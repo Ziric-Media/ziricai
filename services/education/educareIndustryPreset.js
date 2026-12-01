@@ -2,7 +2,9 @@
  * Educare / school tenant detection for Company Sarah routing.
  */
 import { EDUCARE_COMPANY_ID } from "./educareDefaults.js";
+import { ST_AUGUSTINE_COMPANY_ID } from "./stAugustineDefaults.js";
 import { schoolRequiresVerifiedGuardians } from "./schoolGuardianService.js";
+import { isCollegeInstitutionCompany } from "./collegeInstitutionPreset.js";
 import { getPortalCompanyAsync } from "../portal/portalDemo.js";
 
 /**
@@ -10,8 +12,18 @@ import { getPortalCompanyAsync } from "../portal/portalDemo.js";
  * @param {object|null} [company]
  */
 export function isEducareSchoolCompany(companyId, company = null) {
+    if (isCollegeInstitutionCompany(companyId, company)) return false;
     if (companyId === EDUCARE_COMPANY_ID) return true;
     return schoolRequiresVerifiedGuardians(company);
+}
+
+function isSchoolAdmissionChatTenant(companyId, company) {
+    if (isCollegeInstitutionCompany(companyId, company)) return false;
+    if (!company) return companyId === ST_AUGUSTINE_COMPANY_ID;
+    if (companyId === ST_AUGUSTINE_COMPANY_ID) return true;
+    if (company.settings?.education?.admissionsEnabled !== true) return false;
+    const org = String(company.organisationType || "").toLowerCase();
+    return org === "school" || Boolean(company.settings?.education?.schoolType);
 }
 
 /**
@@ -20,5 +32,6 @@ export function isEducareSchoolCompany(companyId, company = null) {
 export async function shouldRunEducareSchoolChat(companyId) {
     const company = await getPortalCompanyAsync(companyId).catch(() => null);
     const record = company?.company || company;
-    return isEducareSchoolCompany(companyId, record);
+    if (isEducareSchoolCompany(companyId, record)) return true;
+    return isSchoolAdmissionChatTenant(companyId, record);
 }
