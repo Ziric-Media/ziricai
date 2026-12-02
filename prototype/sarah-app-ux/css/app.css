@@ -9467,9 +9467,35 @@ body.is-feed-comment-open .proto-toast {
   animation: snewsTextShine 2.4s ease-in-out infinite;
 }
 .snews-loading-sub {
-  margin: 0;
+  margin: 6px 0 0;
   font-size: 0.82rem;
   color: #94a3b8;
+  text-align: center;
+  max-width: 280px;
+}
+.snews-loading-promo {
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  width: 100%;
+  max-width: 320px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 55%, #e0e7ff 100%);
+  border: 1px solid #ddd6fe;
+  text-align: left;
+}
+.snews-loading-promo-kicker {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6d28d9;
+}
+.snews-loading-promo-text {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #475569;
 }
 @keyframes snewsSpin {
   to { transform: rotate(360deg); }

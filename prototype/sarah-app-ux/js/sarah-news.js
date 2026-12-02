@@ -730,6 +730,11 @@
             <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
           </div>
           <p class="snews-loading-title">${escapeHtml(title || 'Preparing Sarah News…')}</p>
+          <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
+          <div class="snews-loading-promo" aria-hidden="true">
+            <p class="snews-loading-promo-kicker">Today's edition</p>
+            <p class="snews-loading-promo-text">Headlines with context — tuned to your regions and interests.</p>
+          </div>
           <ol class="snews-load-steps" aria-label="Loading stages">${steps}</ol>
         </div>
       </div>`;

@@ -182,6 +182,11 @@
               <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
             </div>
             <p class="snews-loading-title">Preparing Sarah News…</p>
+            <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
+            <div class="snews-loading-promo" aria-hidden="true">
+              <p class="snews-loading-promo-kicker">Today's edition</p>
+              <p class="snews-loading-promo-text">Headlines with context — tuned to your regions and interests.</p>
+            </div>
             <ol class="snews-load-steps" aria-label="Loading stages">
             <li class="snews-load-step is-active"><span class="snews-load-step-dot" aria-hidden="true"></span>Reading publisher feeds</li>
             <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Compiling your briefing</li>
@@ -331,8 +336,75 @@
         </div>
 
         <div class="ms-panel" data-ms-panel="tasks" role="tabpanel" hidden>
-          <p class="ms-work-quota st-quota" id="msWorkQuota" role="status"></p>
-          <div id="stRoot" class="st-root" aria-label="Sarah Tasks"></div>
+          <div class="st-surface-banner" role="tablist" aria-label="Study or Work tasks">
+            <button type="button" class="st-surface-card is-active" role="tab" data-st-surface="study" aria-selected="true" id="stSurfaceStudy">
+              <span class="st-surface-kicker">Study</span>
+              <span class="st-surface-title">Tasks &amp; preparation</span>
+              <span class="st-surface-desc">Reminders, checklists, exams, routines</span>
+            </button>
+            <button type="button" class="st-surface-card" role="tab" data-st-surface="work" aria-selected="false" id="stSurfaceWork">
+              <span class="st-surface-kicker">Work</span>
+              <span class="st-surface-title">Sarah Work</span>
+              <span class="st-surface-desc">Assignments Sarah runs for you</span>
+            </button>
+          </div>
+          <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden></p>
+          <div id="stStudySurface" class="st-surface-panel is-active" data-st-surface-panel="study">
+            <div id="stRoot" class="st-root" aria-label="Sarah Study Tasks"></div>
+          </div>
+          <div id="stWorkSurface" class="st-surface-panel hidden" data-st-surface-panel="work" hidden>
+            <h5 class="ms-headline">Tell Sarah what to get done</h5>
+            <p class="ms-work-lead">Delegate outcomes — bookings, follow-ups, research, and multi-step assignments.</p>
+            <div class="ms-action-grid">
+              <article class="ms-card ms-card--primary">
+                <h3 class="ms-card-title">Run a task with Sarah</h3>
+                <p class="ms-card-desc">Describe the outcome — approve a booking, nudge a business, or plan your week.</p>
+                <button type="button" class="ms-pill-btn" id="msStartWorkTask">
+                  New work item
+                  <svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </button>
+              </article>
+              <div class="ms-card-stack">
+                <button type="button" class="ms-card ms-card--mini" data-ms-work-prompt="Approve my SmileMore booking and remind me if they don't reply.">
+                  <span class="ms-mini-icon" aria-hidden="true">
+                    <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><path d="M9 12l2 2 4-4"/></svg>
+                  </span>
+                  <span class="ms-mini-label">Approve booking</span>
+                  <span class="ms-mini-arrow" aria-hidden="true">
+                    <svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24"><path d="M7 17L17 7M17 7H9M17 7v8"/></svg>
+                  </span>
+                </button>
+                <button type="button" class="ms-card ms-card--mini" data-ms-work-prompt="Follow up with Central Motors about my test drive request.">
+                  <span class="ms-mini-icon" aria-hidden="true">
+                    <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z"/></svg>
+                  </span>
+                  <span class="ms-mini-label">Follow up</span>
+                  <span class="ms-mini-arrow" aria-hidden="true">
+                    <svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24"><path d="M7 17L17 7M17 7H9M17 7v8"/></svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+            <section class="sw-home-dashboard hidden" id="msWorkDashboard" aria-label="Sarah Work dashboard" hidden>
+              <article class="sw-home-ai-card" id="msWorkDaySummary">
+                <span class="sw-home-ai-kicker">Today</span>
+                <p class="sw-home-ai-text"></p>
+              </article>
+              <div class="sw-home-stats" id="msWorkStats" role="list"></div>
+              <div class="sw-home-cap-chips" id="msWorkCapabilityChips" role="list" aria-label="Assignments by capability"></div>
+              <header class="sw-home-section-head">
+                <h3>Priority assignments</h3>
+              </header>
+              <ul class="sw-home-priority-list" id="msWorkPriorityList"></ul>
+            </section>
+            <section class="ms-history">
+              <header class="ms-section-head">
+                <h3>All assignments</h3>
+                <button type="button" class="ms-link-btn" data-ms-mode="chat">Open Chat</button>
+              </header>
+              <div class="ms-history-list" id="msHistoryList"></div>
+            </section>
+          </div>
         </div>
 
         <div class="ms-panel" data-ms-panel="knowledge" role="tabpanel" hidden>

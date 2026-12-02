@@ -2895,10 +2895,7 @@ function applyMySarahPanel(panel, prompt) {
     hideNotificationDetail();
   }
   if (panel === 'tasks') {
-    void refreshWorkQuotaState().then(() => {
-      renderWorkQuotaBanner();
-      void initSarahTasksPanel();
-    });
+    syncSarahTasksSurfaceUi();
   }
   if (panel === 'home' || panel === 'tasks') renderMsDrawerRecents();
 
@@ -2924,6 +2921,53 @@ function goToMySarahHome(prompt) {
 }
 
 const MS_LAST_PANEL_KEY = 'sarah.home.lastMsPanel';
+const SARAH_TASKS_SURFACE_KEY = 'sarah.tasks.surface.v1';
+
+function getSarahTasksSurface() {
+  try {
+    const v = sessionStorage.getItem(SARAH_TASKS_SURFACE_KEY);
+    if (v === 'work' || v === 'study') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'study';
+}
+
+function setSarahTasksSurface(surface) {
+  const next = surface === 'work' ? 'work' : 'study';
+  try {
+    sessionStorage.setItem(SARAH_TASKS_SURFACE_KEY, next);
+  } catch {
+    /* ignore */
+  }
+  syncSarahTasksSurfaceUi();
+}
+
+function syncSarahTasksSurfaceUi() {
+  const surface = getSarahTasksSurface();
+  const study = document.getElementById('stStudySurface');
+  const work = document.getElementById('stWorkSurface');
+  const quota = document.getElementById('msWorkQuota');
+  const studyOn = surface === 'study';
+  study?.classList.toggle('hidden', !studyOn);
+  if (study) study.hidden = !studyOn;
+  work?.classList.toggle('hidden', !studyOn);
+  if (work) work.hidden = studyOn;
+  quota?.classList.toggle('hidden', studyOn);
+  if (quota) quota.hidden = studyOn;
+  document.querySelectorAll('[data-st-surface]').forEach((btn) => {
+    const on = btn.getAttribute('data-st-surface') === surface;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (studyOn) void initSarahTasksPanel();
+  else {
+    void refreshWorkQuotaState().then(() => {
+      renderWorkQuotaBanner();
+      void renderSarahWorkHomeDashboard();
+    });
+  }
+}
 
 function showWorkTasksHub(prompt = '') {
   void loadSarahTasksModule();
@@ -2962,6 +3006,7 @@ async function openSarahTaskFromDeepLink(taskId) {
 }
 
 function goToMySarahWork(prompt) {
+  setSarahTasksSurface('work');
   showWorkTasksHub(prompt || '');
 }
 
@@ -11610,7 +11655,13 @@ function bindMySarahInteractions() {
   document.getElementById('msStartWorkTask')?.addEventListener('click', () => startNewWorkThread());
 
   document.getElementById('msDrawerOpen')?.addEventListener('click', () => openMsDrawer());
-  document.getElementById('msHomeSarahTasksBtn')?.addEventListener('click', () => showWorkTasksHub());
+  document.getElementById('msHomeSarahTasksBtn')?.addEventListener('click', () => {
+    setSarahTasksSurface('study');
+    showWorkTasksHub();
+  });
+  document.querySelectorAll('[data-st-surface]').forEach((btn) => {
+    btn.addEventListener('click', () => setSarahTasksSurface(btn.getAttribute('data-st-surface')));
+  });
   document.getElementById('msSubmoduleBack')?.addEventListener('click', () => goToMySarahHome());
   document.getElementById('msDrawerClose')?.addEventListener('click', () => closeMsDrawer());
   document.getElementById('msDrawerBackdrop')?.addEventListener('click', () => closeMsDrawer());
@@ -14795,7 +14846,6 @@ async function renderCompanyDetail(companyId) {
             ${DISCOVER_SVG.pin}
             <span>${escapeHtml(String(company.distanceKm))} km</span>
           </p>`}
-          ${company.address ? `<p class="company-address">${escapeHtml(company.address)}</p>` : company.locationLabel ? `<p class="company-address">${escapeHtml(company.locationLabel)}</p>` : ''}
         </div>
         <button type="button" class="company-fav-lg" data-fav-toggle aria-label="Favorite">${DISCOVER_SVG.heart}</button>
       </header>
@@ -14838,7 +14888,7 @@ async function renderCompanyDetail(companyId) {
       }
 
       ${
-        contactRows.length
+        !company.live && contactRows.length
           ? `<section class="company-block company-section company-contact">
         <h2>Contact</h2>
         <div class="company-contact-list">${contactHtml}</div>
@@ -14847,7 +14897,7 @@ async function renderCompanyDetail(companyId) {
       }
 
       ${
-        (company.hours || []).length
+        !company.live && (company.hours || []).length
           ? `<section class="company-block company-section company-hours">
         <button type="button" class="company-hours-toggle" id="companyHoursToggle" aria-expanded="true">
           <span>Business Hours</span>
