@@ -1,22 +1,14 @@
 /**
- * College / FET institution tenant detection (Rosetec pilot first).
+ * Back-compat re-exports — use collegeIndustryPreset.js for new work.
  */
-export const ROSTEC_COLLEGE_COMPANY_ID = "rostec-college";
-
-/**
- * @param {string} companyId
- * @param {object|null} [company]
- */
-export function isCollegeInstitutionCompany(companyId, company = null) {
-    const id = String(companyId || "").trim();
-    if (id === ROSTEC_COLLEGE_COMPANY_ID) return true;
-    if (!company) return false;
-
-    const edu = company.settings?.education;
-    if (edu?.college?.enabled === true) return true;
-    const org = String(edu?.organisationType || company.organisationType || "").toLowerCase();
-    if (org === "college") return true;
-    const industry = String(company.industry || "").toLowerCase();
-    if (industry === "college" || industry === "fet college") return true;
-    return false;
-}
+export {
+    COLLEGE_EDUCATION_PROFILES,
+    COLLEGE_INDUSTRY_PRESET_ID,
+    COLLEGE_INDUSTRY_PRESET_VERSION,
+    COLLEGE_ONBOARDING_STEPS,
+    COLLEGE_PILOT_REGISTRY,
+    ROSTEC_COLLEGE_COMPANY_ID,
+    defaultCollegeTenantSettings,
+    findCollegePilotByCompanyId,
+    isCollegeInstitutionCompany,
+} from "./collegeIndustryPreset.js";

@@ -4,19 +4,28 @@
 import { listKnowledgeDocuments } from "../tenants/knowledgeService.js";
 import { retrieveAgentKnowledgeContext } from "../ai-core/aiCoreBridge.js";
 import { getDefaultAiEmployee } from "../tenants/aiEmployeeService.js";
-import { ROSTEC_KB_DOCUMENTS, ROSTEC_SARAH_SYSTEM_PROMPT } from "../storage/rostecCollegeKnowledge.js";
+import { ROSTEC_SARAH_SYSTEM_PROMPT } from "../storage/rostecCollegeKnowledge.js";
 import { isCollegeInstitutionCompany } from "./collegeInstitutionPreset.js";
+import { resolveCollegeKbPackForCompany } from "./collegeKbPackRegistry.js";
 import { getCompany } from "../tenants/companyService.js";
 
 export { ROSTEC_SARAH_SYSTEM_PROMPT as COLLEGE_SARAH_SYSTEM_PROMPT };
 
-const ANCHOR_DOC_IDS = [
+const DEFAULT_COLLEGE_ANCHOR_DOC_IDS = [
     "rostec-prg-rust-001",
     "rostec-fee-rust-001",
     "rostec-adm-rust-001",
     "rostec-cam-001",
     "rostec-reg-001",
 ];
+
+function collegeAnchorDocIds(companyId) {
+    return resolveCollegeKbPackForCompany(companyId)?.anchorDocIds || DEFAULT_COLLEGE_ANCHOR_DOC_IDS;
+}
+
+function collegePackDocuments(companyId) {
+    return resolveCollegeKbPackForCompany(companyId)?.documents || [];
+}
 
 export const COLLEGE_SARAH_FORMAT_RULES = `SARAH APP REPLY FORMAT (mandatory)
 - Write in Markdown: **bold** for section titles, campus name, programme category names, and important warnings.
@@ -121,7 +130,8 @@ export async function retrieveCollegeInstitutionKnowledge(companyId, text) {
     let context = wide.context || bundle.context || "";
     if (context.length < 400) {
         const docs = await listKnowledgeDocuments(companyId, { limit: 80, knowledgeBaseId: bundle.knowledgeBaseId });
-        const anchors = docs.filter((d) => ANCHOR_DOC_IDS.includes(String(d.id || "")));
+        const anchorIds = collegeAnchorDocIds(companyId);
+        const anchors = docs.filter((d) => anchorIds.includes(String(d.id || "")));
         const anchorBlock = anchors.map((d) => docBlock(d, 8000)).join("\n\n");
         if (anchorBlock) {
             context = [anchorBlock, context].filter(Boolean).join("\n\n---\n\n");
@@ -129,8 +139,9 @@ export async function retrieveCollegeInstitutionKnowledge(companyId, text) {
     }
 
     if (context.length < 400 && isCollegeInstitutionCompany(companyId)) {
-        const staticAnchors = ROSTEC_KB_DOCUMENTS.filter((d) =>
-            ANCHOR_DOC_IDS.includes(String(d.id || ""))
+        const anchorIds = collegeAnchorDocIds(companyId);
+        const staticAnchors = collegePackDocuments(companyId).filter((d) =>
+            anchorIds.includes(String(d.id || ""))
         );
         const staticBlock = staticAnchors.map((d) => docBlock(d, 8000)).join("\n\n");
         if (staticBlock) {
@@ -140,17 +151,15 @@ export async function retrieveCollegeInstitutionKnowledge(companyId, text) {
 
     if (isCollegeInstitutionCompany(companyId)) {
         const priority = new Set();
+        const anchorIds = collegeAnchorDocIds(companyId);
+        const prg = anchorIds.find((id) => /prg|programme/i.test(id)) || anchorIds[0];
+        const fee = anchorIds.find((id) => /fee/i.test(id));
+        const reg = anchorIds.find((id) => /reg/i.test(id));
         if (collegeWantsProgrammeDetail(text)) {
-            priority.add("rostec-prg-rust-001");
-            priority.add("rostec-reg-001");
+            if (prg) priority.add(prg);
+            if (reg) priority.add(reg);
         }
-        if (collegeWantsFeeDetail(text)) {
-            priority.add("rostec-fee-rust-001");
-        }
-        if (collegeWantsProgrammeDetail(text) && collegeWantsFeeDetail(text)) {
-            priority.add("rostec-fee-rust-001");
-            priority.add("rostec-prg-rust-001");
-        }
+        if (collegeWantsFeeDetail(text) && fee) priority.add(fee);
         if (priority.size) {
             const block = await loadAnchorDocuments(companyId, bundle.knowledgeBaseId, [...priority]);
             if (block) {

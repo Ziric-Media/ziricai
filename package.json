@@ -141,6 +141,9 @@
         "verify:rostec-suite": "npm run verify:rostec-01 && npm run verify:rostec-02 && npm run verify:rostec-03 && npm run verify:rostec-04 && npm run verify:rostec-05 && npm run verify:rostec-06",
         "publish:rostec-listing": "node scripts/publish-rostec-listing.mjs",
         "seed:rostec-knowledge": "node scripts/seed-rostec-knowledge.mjs",
+        "seed:college-knowledge": "node scripts/seed-college-knowledge.mjs",
+        "onboard:college": "node scripts/onboard-college-institution.mjs",
+        "verify:college-preset": "node test/college-industry-preset.test.mjs",
         "seed:educare-knowledge": "node scripts/seed-educare-knowledge.mjs",
         "ingest:eff-official": "node scripts/ingest-eff-official-sources.mjs",
         "verify:eff-knowledge-acceptance": "node test/eff-knowledge-acceptance.test.mjs"
