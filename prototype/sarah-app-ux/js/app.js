@@ -1183,6 +1183,14 @@ function handlePushPayload(payload = {}) {
     const taskId = decodeURIComponent(deepLink.slice('tasks/'.length).split('/')[0] || '').trim();
     if (taskId) void openSarahTaskFromDeepLink(taskId);
   }
+  if (deepLink.startsWith('discover/')) {
+    const companyId = decodeURIComponent(deepLink.slice('discover/'.length).split('/')[0] || '').trim();
+    if (companyId) openDiscoverCompany(companyId);
+  }
+  const workSessionId = String(data.workSessionId || data.sessionId || '').trim();
+  if (workSessionId && typeof globalThis.setRoute === 'function') {
+    globalThis.setRoute(`chat-thread/${workSessionId}`);
+  }
   const kind =
     rawType === 'sarah_reminder' || rawType === 'reminders' || rawType.includes('reminder') || channel === 'reminders'
       ? 'reminder'
@@ -2028,6 +2036,7 @@ const VIEWS = [
 const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
 const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
 const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
+const SARAH_PENDING_TASK_DEEPLINK_KEY = 'sarah.pending-task-deeplink.v1';
 
 const MW01_DEMO_STORAGE_KEY = 'sarah.prototype.myWallet.demo.v1';
 const SYP01_DEMO_STORAGE_KEY = 'sarah.prototype.sarahPay.demo.v1';
@@ -2445,6 +2454,17 @@ function parseHomeSubRoute(raw) {
   }
   if (legacy === 'knowledge' || legacy === 'home/knowledge') {
     return { route: 'home', msPanel: 'knowledge', knowledgeCategory: null };
+  }
+  if (legacy.startsWith('home/tasks/open/')) {
+    const taskId = decodeURIComponent(legacy.slice('home/tasks/open/'.length).split('/')[0] || '').trim();
+    if (taskId) {
+      try {
+        sessionStorage.setItem(SARAH_PENDING_TASK_DEEPLINK_KEY, taskId);
+      } catch {
+        /* ignore */
+      }
+    }
+    return { route: 'home', msPanel: 'tasks' };
   }
   if (legacy === 'home/tasks' || legacy === 'home/work' || legacy === 'my-sarah/tasks' || legacy === 'my-sarah/work') {
     return { route: 'home', msPanel: 'tasks' };
@@ -4375,7 +4395,13 @@ function populateRegisterDetailsForm(profile) {
   };
   set('firstName', profile.firstName || profile.preferredName || '');
   set('lastName', profile.lastName || '');
-  set('email', profile.email || window.SarahLive?.getConsumerProfile?.()?.email || '');
+  set(
+    'email',
+    profile.email ||
+      window.SarahLive?.getSignedInEmail?.() ||
+      window.SarahLive?.getConsumerProfile?.()?.email ||
+      ''
+  );
   set('city', profile.city || '');
   set('country', profile.country || '');
   const local = loadPersonalIdentity();
@@ -4396,6 +4422,29 @@ function renderRegisterDetails() {
   populateRegisterDetailsForm(profile);
   const statusEl = document.getElementById('registerDetailsStatus');
   if (statusEl) statusEl.textContent = '';
+  if (window.SarahLive?.ensureConsumerReady) {
+    void (async () => {
+      if (statusEl) statusEl.textContent = 'Linking your Sarah account…';
+      const ready = await window.SarahLive.waitForLiveSession?.(10000);
+      if (ready?.error) {
+        if (statusEl) statusEl.textContent = ready.error;
+        return;
+      }
+      const boot = await window.SarahLive.ensureConsumerReady();
+      if (boot.error) {
+        if (statusEl) statusEl.textContent = boot.error;
+        return;
+      }
+      const next = window.SarahLive.getConsumerProfile?.() || {};
+      populateRegisterDetailsForm(next);
+      if (consumerRegistrationComplete(next)) {
+        if (statusEl) statusEl.textContent = '';
+        setRoute('home');
+        return;
+      }
+      if (statusEl) statusEl.textContent = '';
+    })();
+  }
 }
 
 function clearLegacySampleProfileAvatar() {
@@ -5868,8 +5917,42 @@ function buildClientWorkWorkspace(thread) {
 
 function getThreadWorkWorkspace(thread) {
   const ws = thread?.workWorkspace;
-  if (ws && typeof ws === 'object' && (ws.milestones?.length || ws.objective || ws.capability)) return ws;
-  return buildClientWorkWorkspace(thread || {});
+  let base;
+  if (ws && typeof ws === 'object' && (ws.milestones?.length || ws.objective || ws.capability)) {
+    base = { ...ws };
+  } else {
+    base = buildClientWorkWorkspace(thread || {});
+  }
+  if (
+    !base.deliverables?.length &&
+    (thread?.workCompleted || thread?.workCompletedAt || thread?.workReport?.markdown)
+  ) {
+    base = { ...base, deliverables: buildClientWorkDeliverables(thread) };
+  }
+  return base;
+}
+
+async function hydrateWorkDeliverablesForThread(threadId) {
+  const rt = getSarahRuntime();
+  const thread = rt.threads[threadId];
+  if (!thread?.work) return null;
+  let ws = getThreadWorkWorkspace(thread);
+  if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalWorkDeliverables) {
+    const res = await window.SarahLive.fetchPersonalWorkDeliverables(threadId);
+    if (!res.error) {
+      if (Array.isArray(res.deliverables) && res.deliverables.length) {
+        ws = { ...ws, deliverables: res.deliverables };
+      }
+      if (Array.isArray(res.files) && res.files.length) {
+        ws = { ...ws, files: res.files };
+      }
+    }
+  }
+  if (!ws.deliverables?.length) {
+    ws = { ...ws, deliverables: buildClientWorkDeliverables(thread) };
+  }
+  thread.workWorkspace = ws;
+  return ws;
 }
 
 function getWorkWorkspaceTab(threadId) {
@@ -6098,6 +6181,11 @@ function syncWorkWorkspaceUi(ctx) {
   panelEl.classList.toggle('hidden', isConversation);
   if (!isConversation) {
     panelEl.innerHTML = renderWorkWorkspacePanelMarkup(ws, tab, ctx.id);
+    if (tab === 'deliverables' && personalSarahLiveActive() && !(ws.deliverables?.length)) {
+      void hydrateWorkDeliverablesForThread(ctx.id).then((next) => {
+        if (next?.deliverables?.length) syncWorkWorkspaceUi(getActiveThreadContext());
+      });
+    }
     panelEl.querySelector('[data-work-open-report]')?.addEventListener('click', (e) => {
       const sid = e.currentTarget.getAttribute('data-work-open-report');
       if (sid) void openWorkReport(sid);
@@ -6156,6 +6244,10 @@ if (!window.__workWsTabsBound) {
     if (!id || !tab) return;
     setWorkWorkspaceTab(id, tab);
     const ctx = getActiveThreadContext();
+    if (tab === 'deliverables') {
+      void hydrateWorkDeliverablesForThread(id).then(() => syncWorkWorkspaceUi(getActiveThreadContext()));
+      return;
+    }
     syncWorkWorkspaceUi(ctx);
     if (tab === 'conversation') renderThread();
   });
@@ -6182,6 +6274,7 @@ async function pollWorkSessionUntilSettled(threadId, { maxMs = 600_000 } = {}) {
       renderThread();
       if (s.workCompletedAt) {
         setWorkWorkspaceTab(threadId, 'deliverables');
+        await hydrateWorkDeliverablesForThread(threadId);
         showProtoToast('Sarah Work task completed — open Deliverables for your report.');
         void refreshLiveNotifications();
       } else if (s.workPausedAt) {
@@ -15014,6 +15107,17 @@ function bindSarahLiveAuth() {
       return;
     }
     if (status) status.textContent = 'Saving…';
+    const session = await window.SarahLive.waitForLiveSession?.(12000);
+    if (session?.error) {
+      if (status) status.textContent = session.error;
+      return;
+    }
+    const ready = await window.SarahLive.ensureConsumerReady?.();
+    if (ready?.error) {
+      if (status) status.textContent = ready.error;
+      return;
+    }
+    await window.SarahLive.ensureFreshAuthToken?.();
     const patch = {
       firstName,
       lastName,
@@ -15376,6 +15480,15 @@ async function bootSarahAppShell() {
     location.hash = signedIn ? 'home' : 'welcome';
   }
   activateView();
+  try {
+    const pendingTask = sessionStorage.getItem(SARAH_PENDING_TASK_DEEPLINK_KEY);
+    if (pendingTask) {
+      sessionStorage.removeItem(SARAH_PENDING_TASK_DEEPLINK_KEY);
+      void openSarahTaskFromDeepLink(pendingTask);
+    }
+  } catch {
+    /* ignore */
+  }
   window.addEventListener('hashchange', persistRouteFromHash);
   persistRouteFromHash();
   void maybeCompleteCheckoutReturn();

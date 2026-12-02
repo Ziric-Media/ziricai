@@ -89,7 +89,7 @@ async function withAuthHeaders(options = {}) {
       auth.authStateReady(),
       new Promise((_, reject) => setTimeout(() => reject(new Error('AUTH_READY_TIMEOUT')), 8000)),
     ]).catch(() => null);
-    const user = auth.currentUser;
+    const user = auth.currentUser || signedInUser;
     if (user) {
       const token = await Promise.race([
         user.getIdToken(),
@@ -120,7 +120,7 @@ export function formatSarahApiError(error) {
 }
 
 async function apiRequest(path, options = {}) {
-  const { silent = false, timeoutMs = 28000, ...fetchOptions } = options;
+  const { silent = false, timeoutMs = 28000, __authRetry = false, ...fetchOptions } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -129,12 +129,19 @@ async function apiRequest(path, options = {}) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const { message, code } = normalizeApiErrorBody(data, res.status);
-      return {
+      const out = {
         error: message,
         code,
         status: res.status,
         data,
       };
+      if (res.status === 401 && !__authRetry && (code === 'UNAUTHORIZED' || /authentication required/i.test(message))) {
+        const refreshed = await ensureFreshAuthToken();
+        if (!refreshed.error) {
+          return apiRequest(path, { ...options, __authRetry: true });
+        }
+      }
+      return out;
     }
     return { data, status: res.status };
   } catch (err) {
@@ -284,11 +291,30 @@ export async function uploadProfilePhoto(file) {
 }
 
 export async function patchConsumerProfile(patch = {}) {
-  const res = await apiRequest('/api/users/profile', {
+  let res = await apiRequest('/api/users/profile', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
+  if (
+    res.error &&
+    (res.code === 'CONSUMER_PROFILE_REQUIRED' || res.status === 403) &&
+    signedInUser
+  ) {
+    try {
+      await ensureConsumerProfile({
+        email: signedInUser.email || undefined,
+        popiaConsentVersion: POPIA_CONSENT_VERSION,
+      });
+    } catch {
+      /* retry patch below if bootstrap succeeded */
+    }
+    res = await apiRequest('/api/users/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  }
   if (!res.error) {
     consumerProfile = res.data?.profile || consumerProfile;
     notifyAuth();
@@ -394,6 +420,12 @@ export async function waitForLiveSession(maxMs = 12000) {
 
 export function getConsumerProfile() {
   return consumerProfile;
+}
+
+export function getSignedInEmail() {
+  return (
+    String(signedInUser?.email || auth?.currentUser?.email || consumerProfile?.email || '').trim() || ''
+  );
 }
 
 export function getSessionId() {
@@ -1566,6 +1598,7 @@ function mountPublicApi() {
     waitForLiveSession,
     ensureFreshAuthToken,
     getConsumerProfile,
+    getSignedInEmail,
     getAuthUid: () => signedInUser?.uid || auth?.currentUser?.uid || consumerProfile?.uid || null,
     getSessionId,
     fetchActiveSession,

@@ -1028,7 +1028,8 @@
         window.location.reload();
       });
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('/sw.js?v=97').catch(function (err) {
+        var swPath = new URL('sw.js', window.location.href).pathname;
+        navigator.serviceWorker.register(swPath + '?v=99').catch(function (err) {
           console.warn('Service worker registration failed', err);
         });
       });
