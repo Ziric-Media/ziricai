@@ -1923,6 +1923,7 @@ const VIEWS = [
 ];
 const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
 const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
+const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
 
 const MW01_DEMO_STORAGE_KEY = 'sarah.prototype.myWallet.demo.v1';
 const SYP01_DEMO_STORAGE_KEY = 'sarah.prototype.sarahPay.demo.v1';
@@ -2464,6 +2465,109 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
   </article>`;
 }
 
+function rememberSignedInRoute(route) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.isSignedIn?.()) return;
+  const base = String(route || '').split('/')[0];
+  if (!base || base === 'welcome' || base === 'auth' || base === 'register-details') return;
+  try {
+    sessionStorage.setItem(SARAH_ROUTE_RESTORE_KEY, String(route));
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistRouteFromHash() {
+  const raw = (location.hash || '').replace(/^#/, '');
+  if (!raw) return;
+  const base = raw.split('/')[0];
+  if (base === 'welcome' || base === 'auth' || base === 'register-details') return;
+  rememberSignedInRoute(raw);
+}
+
+async function waitForSarahAuthReady({ timeoutMs = 14_000 } = {}) {
+  if (!window.SarahLive?.isLiveEnabled?.()) {
+    return { signedIn: false, profile: null };
+  }
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (window.SarahLive.isAuthReady?.()) {
+      const signedIn = Boolean(window.SarahLive.isSignedIn?.());
+      let profile = window.SarahLive.getConsumerProfile?.() || null;
+      if (signedIn) {
+        await window.SarahLive.refreshConsumerProfile?.();
+        profile = window.SarahLive.getConsumerProfile?.() || profile;
+      }
+      return { signedIn, profile };
+    }
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  return {
+    signedIn: Boolean(window.SarahLive?.isSignedIn?.()),
+    profile: window.SarahLive?.getConsumerProfile?.() || null,
+  };
+}
+
+async function resolveInitialRouteForBoot() {
+  if (!personalSarahLiveActive()) {
+    if (!location.hash) location.hash = 'welcome';
+    return;
+  }
+  const { signedIn, profile } = await waitForSarahAuthReady();
+  const { route } = parseLocationHash();
+  if (signedIn) {
+    const landingOnAuthGate = !location.hash || route === 'welcome' || route === 'auth';
+    if (landingOnAuthGate) {
+      let dest = 'home';
+      try {
+        const saved = sessionStorage.getItem(SARAH_ROUTE_RESTORE_KEY);
+        if (saved && saved !== 'welcome' && saved !== 'auth') dest = saved;
+      } catch {
+        /* ignore */
+      }
+      if (!consumerRegistrationComplete(profile)) dest = 'register-details';
+      location.hash = dest.replace(/^#/, '');
+      await syncPersonalSarahSessionsFromServer({ force: true, silent: true });
+    }
+    return;
+  }
+  if (!location.hash) location.hash = 'welcome';
+}
+
+function syncThreadComposeStackHeight() {
+  const view = document.querySelector('.view.is-active[data-view="chat-thread"]');
+  const zone = document.getElementById('threadComposeZone');
+  if (!view || !zone) return;
+  const height = Math.ceil(zone.getBoundingClientRect().height);
+  const stack = Math.max(68, Math.min(height + 6, 132));
+  view.style.setProperty('--thread-compose-stack', `${stack}px`);
+}
+
+function bindThreadComposeStackObserverOnce() {
+  if (window.__threadComposeStackBound) return;
+  window.__threadComposeStackBound = true;
+  const run = () => syncThreadComposeStackHeight();
+  window.addEventListener('resize', run);
+  window.addEventListener('orientationchange', run);
+  window.addEventListener('hashchange', run);
+  if (window.ResizeObserver) {
+    const zone = document.getElementById('threadComposeZone');
+    if (zone) {
+      const ro = new ResizeObserver(run);
+      ro.observe(zone);
+    }
+  }
+}
+
+const workPollInflight = new Set();
+
+function ensureWorkSessionPolling(threadId, { maxMs = 600_000 } = {}) {
+  if (!threadId || workPollInflight.has(threadId)) return;
+  const thread = getSarahRuntime().threads[threadId];
+  if (!thread?.work || !thread.workSubmitted || thread.workCompleted || thread.workCancelled || thread.workPaused) return;
+  workPollInflight.add(threadId);
+  void pollWorkSessionUntilSettled(threadId, { maxMs }).finally(() => workPollInflight.delete(threadId));
+}
+
 function setRoute(route) {
   if (route === 'knowledge') {
     setMySarahPanel('knowledge');
@@ -2471,6 +2575,7 @@ function setRoute(route) {
   }
   if (route === 'status') route = 'home';
   if (!VIEWS.includes(route)) route = 'welcome';
+  rememberSignedInRoute(route);
   const prev = parseLocationHash();
   if (route === 'chat-thread' && prev.route !== 'chat-thread') {
     const rt = getSarahRuntime();
@@ -4209,13 +4314,20 @@ async function loadPersonalThreadFromServer(threadId) {
   if (!personalSarahLiveActive()) return true;
   const rt = getSarahRuntime();
   const thread = rt.threads[threadId];
-  if (thread?.messagesLoaded) return true;
+  const needsRefresh =
+    !thread?.messagesLoaded ||
+    (thread?.work && thread.workSubmitted && !thread.workCompleted && !thread.workPaused && !thread.workCancelled);
+  if (!needsRefresh) return true;
   const res = await window.SarahLive.fetchPersonalSession(threadId);
   if (res.error) {
     showProtoToast(res.error);
     return false;
   }
   upsertPersonalThreadFromSession(res.session, { partial: false });
+  const s = res.session;
+  if (s?.workSubmittedAt && !s.workCompletedAt && !s.workPausedAt && !s.workCancelledAt) {
+    ensureWorkSessionPolling(threadId);
+  }
   return true;
 }
 
@@ -5658,13 +5770,19 @@ if (!window.__workWsTabsBound) {
   });
 }
 
-async function pollWorkSessionUntilSettled(threadId, { maxMs = 120_000 } = {}) {
+async function pollWorkSessionUntilSettled(threadId, { maxMs = 600_000 } = {}) {
   if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalSession) return;
   const started = Date.now();
   const tick = async () => {
-    if (Date.now() - started > maxMs) return;
+    if (Date.now() - started > maxMs) {
+      showProtoToast('Still working — open Deliverables or pull to refresh in a moment.');
+      return;
+    }
     const res = await window.SarahLive.fetchPersonalSession(threadId);
-    if (res.error || !res.session) return;
+    if (res.error || !res.session) {
+      setTimeout(() => void tick(), 3200);
+      return;
+    }
     upsertPersonalThreadFromSession(res.session, { partial: false });
     const s = res.session;
     if (s.workCompletedAt || s.workPausedAt || s.workCancelledAt) {
@@ -5672,17 +5790,28 @@ async function pollWorkSessionUntilSettled(threadId, { maxMs = 120_000 } = {}) {
       syncWorkWorkspaceUi(getActiveThreadContext());
       renderThread();
       if (s.workCompletedAt) {
-        showProtoToast('Sarah Work task completed — see My Notifications.');
+        setWorkWorkspaceTab(threadId, 'deliverables');
+        showProtoToast('Sarah Work task completed — open Deliverables for your report.');
         void refreshLiveNotifications();
       } else if (s.workPausedAt) {
-        showProtoToast(s.workPauseReason || 'Sarah Work paused — top up credits or revise and submit again.');
+        const approvals = Array.isArray(s.workWorkspace?.approvals)
+          ? s.workWorkspace.approvals.filter((a) => a.status === 'pending')
+          : [];
+        if (approvals.length) {
+          setWorkWorkspaceTab(threadId, 'approvals');
+          showProtoToast('Sarah needs your approval before she can finish — check Approvals.');
+        } else {
+          showProtoToast(s.workPauseReason || 'Sarah Work paused — top up credits or revise and submit again.');
+        }
         void refreshSarahPlanUsageUi(['billing', 'profile']);
       }
       return;
     }
-    setTimeout(() => void tick(), 2800);
+    syncWorkWorkspaceUi(getActiveThreadContext());
+    const delay = Date.now() - started < 90_000 ? 2200 : 3500;
+    setTimeout(() => void tick(), delay);
   };
-  setTimeout(() => void tick(), 2500);
+  setTimeout(() => void tick(), 1200);
 }
 
 async function submitWorkTaskForThread(threadId) {
@@ -5717,7 +5846,7 @@ async function submitWorkTaskForThread(threadId) {
     await refreshWorkQuotaState();
     renderWorkQuotaBanner();
     showProtoToast('Task submitted — Sarah is working on it.');
-    void pollWorkSessionUntilSettled(threadId);
+    ensureWorkSessionPolling(threadId);
     void refreshSarahPlanUsageUi(['billing', 'profile']);
     if (document.querySelector('.my-sarah-view')?.dataset.msPanel === 'home') void renderSarahHomeIntelligence();
     return true;
@@ -12248,7 +12377,10 @@ function renderThread() {
     }
   }
   const footnote = document.getElementById('threadFootnote');
-  if (footnote) footnote.classList.toggle('hidden', isPersonal);
+  if (footnote) {
+    const hideFootnote = isPersonal || consumerChatLiveActive();
+    footnote.classList.toggle('hidden', hideFootnote);
+  }
 
   const composeForm = document.getElementById('threadComposeForm');
   const composeInput = document.getElementById('threadComposeInput');
@@ -12294,6 +12426,13 @@ function renderThread() {
   });
   syncThreadWorkSubmitBar();
   syncWorkWorkspaceUi(ctx);
+  bindThreadComposeStackObserverOnce();
+  requestAnimationFrame(() => syncThreadComposeStackHeight());
+  const rtPoll = getSarahRuntime();
+  const active = rtPoll.threads[rtPoll.activeThreadId];
+  if (active?.work && active.workSubmitted && !active.workCompleted && !active.workPaused && !active.workCancelled) {
+    ensureWorkSessionPolling(rtPoll.activeThreadId);
+  }
 }
 
 function activateView() {
@@ -14494,28 +14633,42 @@ function init() {
     window.__sarahGreetingClock = window.setInterval(syncSarahTimeGreetings, 60_000);
   }
 
-  if (!location.hash) location.hash = 'welcome';
+}
+
+async function bootSarahAppShell() {
+  bindStatusInteractionDelegates();
+  if (!window.__sarahAppBooted) {
+    window.__sarahAppBooted = true;
+    init();
+  }
+  bindSarahLiveAuth();
+  await resolveInitialRouteForBoot();
+  if (!location.hash) {
+    const signedIn = personalSarahLiveActive() && window.SarahLive?.isSignedIn?.();
+    location.hash = signedIn ? 'home' : 'welcome';
+  }
   activateView();
+  window.addEventListener('hashchange', persistRouteFromHash);
+  persistRouteFromHash();
+  void maybeCompleteCheckoutReturn();
+  if (window.SarahLive?.isLiveEnabled?.()) {
+    document.getElementById('authMockContinue')?.classList.add('hidden');
+  } else {
+    document.getElementById('authMockContinue')?.classList.remove('hidden');
+  }
+  updatePersonalSarahLiveUi();
 }
 
 function bootSarahApp() {
-  try {
-    bindStatusInteractionDelegates();
-    if (!window.__sarahAppBooted) {
-      window.__sarahAppBooted = true;
-      init();
-    }
-    bindSarahLiveAuth();
-    void maybeCompleteCheckoutReturn();
-    if (window.SarahLive?.isLiveEnabled?.()) {
-      document.getElementById('authMockContinue')?.classList.add('hidden');
-    } else {
-      document.getElementById('authMockContinue')?.classList.remove('hidden');
-    }
-    updatePersonalSarahLiveUi();
-  } finally {
-    window.dismissAppBootSplash?.();
-  }
+  void bootSarahAppShell()
+    .catch((err) => {
+      console.warn('[SarahApp] boot', err);
+      if (!location.hash) location.hash = 'welcome';
+      activateView();
+    })
+    .finally(() => {
+      window.dismissAppBootSplash?.();
+    });
 }
 
 window.addEventListener('sarah-live-ready', bootSarahApp);

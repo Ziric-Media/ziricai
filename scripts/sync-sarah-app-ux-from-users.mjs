@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+/**
+ * One-way sync: users/ → prototype/sarah-app-ux/ (Sarah App deploy source of truth).
+ * Run after editing users/ directly, before commit + npm run deploy:sarah.
+ */
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const USERS = path.join(ROOT, 'users');
+const PROTOTYPE = path.join(ROOT, 'prototype', 'sarah-app-ux');
+
+const COPY_PATHS = [
+  'js/app.js',
+  'js/boot-inline.js',
+  'js/live-bridge.mjs',
+  'js/mock-data.js',
+  'js/icons.js',
+  'js/sarah-news.js',
+  'js/sna-reminders.mjs',
+  'js/thread-rich-text.js',
+  'js/sarah-behavior-options.js',
+  'js/push-fcm.mjs',
+  'css/app.css',
+  'css/design-system.css',
+  'css/icons.css',
+  'offline.html',
+  'manifest.webmanifest',
+];
+
+function copyIfExists(rel) {
+  const from = path.join(USERS, rel);
+  const to = path.join(PROTOTYPE, rel);
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  console.log('sync', rel);
+}
+
+function stripPrepareArtifacts(html) {
+  return html
+    .replace(/\?v=[^"'&\s]+/g, '')
+    .replace(/\?v=5/g, '')
+    .replace(/<script src="js\/site-config\.js"><\/script>\s*/gi, '')
+    .replace(/\r\n/g, '\n');
+}
+
+function syncIndex() {
+  const from = path.join(USERS, 'index.html');
+  const to = path.join(PROTOTYPE, 'index.html');
+  if (!fs.existsSync(from)) return;
+  let html = stripPrepareArtifacts(fs.readFileSync(from, 'utf8'));
+  html = html.replace(/<title>Sarah<\/title>/i, '<title>Sarah</title>');
+  html = html.replace(/Sarah — UX Prototype/i, 'Sarah');
+  fs.writeFileSync(to, html, 'utf8');
+  console.log('sync index.html');
+}
+
+function syncAvatarSvg() {
+  const from = path.join(USERS, 'assets', 'sarah-avatar.svg');
+  const to = path.join(PROTOTYPE, 'assets', 'sarah-avatar.svg');
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  console.log('sync assets/sarah-avatar.svg');
+}
+
+if (!fs.existsSync(PROTOTYPE)) {
+  console.error('prototype/sarah-app-ux missing');
+  process.exit(1);
+}
+
+for (const rel of COPY_PATHS) copyIfExists(rel);
+syncIndex();
+syncAvatarSvg();
+console.log('Sarah UX source synced from users/ → prototype/sarah-app-ux/');

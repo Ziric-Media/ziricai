@@ -6,7 +6,8 @@
     "scripts": {
         "prepare:sites": "node scripts/prepare-sites.js",
         "prepare:users": "node scripts/prepare-sites.js users",
-        "deploy:sarah": "npm run prepare:users && cd users && netlify deploy --prod --dir . --no-build",
+        "sync:sarah-ux": "node scripts/sync-sarah-app-ux-from-users.mjs",
+        "deploy:sarah": "node scripts/verify-sarah-deploy-source.mjs && npm run prepare:users && cd users && netlify deploy --prod --dir . --no-build",
         "deploy:app": "node scripts/prepare-sites.js app && cd app && netlify deploy --prod --dir . --no-build",
         "verify:twa-assetlinks": "node scripts/verify-twa-assetlinks.mjs",
         "twa:bootstrap-signing": "powershell -ExecutionPolicy Bypass -File scripts/sarah-twa-bootstrap-signing.ps1",

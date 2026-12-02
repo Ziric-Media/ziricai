@@ -53,10 +53,10 @@
     }
   </style>
   <meta name="apple-mobile-web-app-title" content="Sarah" />
-  <title>Sarah — UX Prototype</title>
+  <title>Sarah</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="assets/favicon.png" type="image/png" />
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=5" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -1035,10 +1035,11 @@
       "imports": {
         "firebase/app": "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js",
         "firebase/auth": "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js",
-        "firebase/messaging": "https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js"
+        "firebase/firestore": "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js",
+        "firebase/storage": "https://www.gstatic.com/firebasejs/12.15.0/firebase-storage.js"
       }
     }
-  </script>
+    </script>
   <script src="js/ziricai-config.js"></script>
   <script type="module" src="js/live-bridge.mjs"></script>
   <!-- Classic scripts (mock UI works on file://; live Sarah needs http + API) -->
