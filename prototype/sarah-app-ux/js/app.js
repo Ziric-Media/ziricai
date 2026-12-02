@@ -48,12 +48,28 @@ function prototypeAsset(path) {
   return prototypeAssetBase ? prototypeAssetBase + rel : rel;
 }
 
+function businessListingAvatarFallback() {
+  return MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg';
+}
+
 function resolveItemAvatar(item) {
-  if (!item) return MOCK_USER.avatar;
+  if (!item) return businessListingAvatarFallback();
+  if (item.sarahPersonal || item.isSarahPersonal) return SARAH_AVATAR_SRC;
+  if (String(item.conversationKind || '').toLowerCase() === 'personal_sarah') return SARAH_AVATAR_SRC;
   if (item.avatar) return item.avatar;
   const map = COMPANY_AVATARS || {};
   if (item.avatarKey && map[item.avatarKey]) return map[item.avatarKey];
-  return MOCK_USER.avatar;
+  const companyId = item.companyId || (item.company ? item.id : null) || item.id;
+  if (companyId && (item.company || item.companyId || isBusinessChatRow(item))) {
+    const co = discoverFind(companyId);
+    if (co?.avatar) return co.avatar;
+    if (co?.image) return co.image;
+  }
+  if (item.logoUrl) {
+    const resolved = resolveListingMediaUrl(item.logoUrl);
+    if (resolved) return resolved;
+  }
+  return businessListingAvatarFallback();
 }
 
 const FEED_ENGAGEMENT_STORAGE_KEY = 'sarah.feed.engagement.v2';
@@ -934,6 +950,10 @@ function scanNewLiveNotifications(items) {
     known.add(id);
     if (!announce || n.read) continue;
     const row = mapLiveNotifToRow(n);
+    if (row.kind === 'task') {
+      void tryOsPushAlert(row.title, row.body);
+      continue;
+    }
     void attentionForSubscriberNotif(row.kind, {
       id: row.id,
       title: row.title,
@@ -1115,6 +1135,7 @@ function classifyLiveNotif(n) {
   const ch = String(n.channel || '').toLowerCase();
   const type = String(n.type || '').toLowerCase();
   if (ch === 'announcements' || type.includes('announcement')) return 'announcement';
+  if (type.includes('task') || ch === 'tasks' || type === 'task_update') return 'task';
   if (type.includes('work') || ch === 'sarah_work') return 'work';
   if (type.includes('reminder') || ch === 'reminders' || ch === 'sarah_reminders') return 'reminder';
   if (type.includes('usage') || ch === 'sarah_usage' || type === 'usage_alert') return 'usage';
@@ -1158,9 +1179,15 @@ function handlePushPayload(payload = {}) {
   if (deepLink.startsWith('news') && typeof globalThis.setRoute === 'function') {
     globalThis.setRoute('news');
   }
+  if (deepLink.startsWith('tasks/')) {
+    const taskId = decodeURIComponent(deepLink.slice('tasks/'.length).split('/')[0] || '').trim();
+    if (taskId) void openSarahTaskFromDeepLink(taskId);
+  }
   const kind =
     rawType === 'sarah_reminder' || rawType === 'reminders' || rawType.includes('reminder') || channel === 'reminders'
       ? 'reminder'
+      : rawType === 'sarah_task' || channel === 'tasks' || rawType.includes('task')
+        ? 'task'
       : rawType.includes('announcement') || channel === 'announcements'
         ? 'announcement'
         : rawType === 'sarah_usage' || rawType.includes('usage')
@@ -1168,7 +1195,9 @@ function handlePushPayload(payload = {}) {
           : 'notification';
   const prefs = { ...defaultSnaGlobalPrefs(), ...(loadSnaGlobalPrefs() || {}) };
   const org = data.orgName || data.organisationName || '';
-  if (kind === 'reminder' && prefs.reminders !== false) {
+  if (kind === 'task') {
+    void tryOsPushAlert(title, body);
+  } else if (kind === 'reminder' && prefs.reminders !== false) {
     void attentionForSubscriberNotif('reminder', { id, title, body: body || title, org });
   } else if (kind === 'announcement' && prefs.announcements !== false) {
     void attentionForSubscriberNotif('announcement', { id, title, body: body || title, org });
@@ -1199,10 +1228,13 @@ function mapLiveNotifToRow(n) {
   const org = n.organisation?.displayName || 'Organisation';
   const kind = classifyLiveNotif(n);
   const id = n.notificationId;
+  const logoUrl =
+    n.organisation?.logoUrl || n.organisation?.avatarUrl || n.organisation?.imageUrl || null;
   return {
     id,
     kind,
     org,
+    logoUrl,
     title: n.title || 'Update',
     body: n.body || '',
     createdAt: Date.parse(n.createdAt) || Date.now(),
@@ -1211,14 +1243,18 @@ function mapLiveNotifToRow(n) {
     live: true,
     viaPush: isPushStarred(id),
     actionLabel:
-      kind === 'work'
-        ? 'View report'
-        : kind === 'reminder'
-          ? 'Open reminder'
-          : kind === 'usage'
-            ? 'View plan'
-            : 'View details',
+      kind === 'task'
+        ? 'Open task'
+        : kind === 'work'
+          ? 'View report'
+          : kind === 'reminder'
+            ? 'Open reminder'
+            : kind === 'usage'
+              ? 'View plan'
+              : 'View details',
     threadId: n.workSessionId || null,
+    taskId: n.taskId || null,
+    deepLink: n.deepLink || null,
   };
 }
 
@@ -1275,6 +1311,29 @@ function inboxOrgInitial(org) {
   return t ? t.charAt(0).toUpperCase() : '?';
 }
 
+function inboxUsesSarahAvatar(n) {
+  const kind = String(n?.kind || '');
+  if (kind === 'work' || kind === 'reminder' || kind === 'usage') return true;
+  const org = String(n?.org || '').toLowerCase();
+  if (/personal sarah|^sarah\b|sarah work|sarah reminders|sarah news/i.test(org)) return true;
+  return false;
+}
+
+function inboxRowAvatarHtml(n) {
+  if (inboxUsesSarahAvatar(n)) {
+    return `<img class="sna-row-avatar sna-row-avatar--img sarah-brand-img" src="${escapeHtml(
+      prototypeAsset(SARAH_AVATAR_SRC)
+    )}" alt="" width="40" height="40" decoding="async" />`;
+  }
+  const logo = n.logoUrl || n.thumb;
+  if (logo) {
+    return `<img class="sna-row-avatar sna-row-avatar--img" src="${escapeHtml(
+      prototypeAsset(resolveListingMediaUrl(logo))
+    )}" alt="" width="40" height="40" ${profileImgOnError(MOCK_PROFILE.avatarFallback)} />`;
+  }
+  return `<span class="sna-row-avatar" aria-hidden="true">${escapeHtml(inboxOrgInitial(n.org))}</span>`;
+}
+
 function renderMyNotificationsPanel() {
   const host = document.getElementById('snaNotifList');
   if (!host) return;
@@ -1302,7 +1361,7 @@ function renderMyNotificationsPanel() {
       const badge = rowKindBadge(n);
       return `${groupHtml}
     <button type="button" class="sna-row ${n.unread ? 'is-unread' : ''}" data-sna-id="${escapeHtml(n.id)}" data-sna-kind="${escapeHtml(n.kind)}">
-      <span class="sna-row-avatar" aria-hidden="true">${escapeHtml(inboxOrgInitial(n.org))}</span>
+      ${inboxRowAvatarHtml(n)}
       <span class="sna-row-body">
         <span class="sna-row-org">${escapeHtml(n.org || '')}</span>
         <span class="sna-row-title">${escapeHtml(n.title || '')}</span>
@@ -1350,6 +1409,19 @@ function showNotificationDetail(row) {
     actionBtn.textContent = label;
     actionBtn.classList.toggle('hidden', false);
     actionBtn.onclick = async () => {
+      if (row.kind === 'task') {
+        const taskId =
+          row.taskId ||
+          (String(row.deepLink || '').toLowerCase().startsWith('tasks/')
+            ? row.deepLink.slice('tasks/'.length).split('/')[0]
+            : '');
+        if (taskId) {
+          hideNotificationDetail();
+          closeMsDrawer();
+          await openSarahTaskFromDeepLink(taskId);
+        }
+        return;
+      }
       if (isWork) {
         const sessionId = row.threadId || row.workSessionId;
         if (sessionId) await openWorkReport(sessionId);
@@ -1424,6 +1496,16 @@ async function openInboxNotification(id, kind) {
     if (!res?.error && typeof res.unread === 'number') liveNotifs.unread = res.unread;
   }
   syncNotificationBadge();
+  if (row?.kind === 'task') {
+    const taskId =
+      row.taskId ||
+      (String(row.deepLink || '').toLowerCase().startsWith('tasks/') ? row.deepLink.slice('tasks/'.length).split('/')[0] : '');
+    if (taskId) {
+      closeMsDrawer();
+      void openSarahTaskFromDeepLink(taskId);
+      return;
+    }
+  }
   if (row) {
     if (row.live && kind === 'work') {
       const liveRow = liveNotifs.items.find((n) => n.notificationId === id);
@@ -1592,15 +1674,27 @@ function bindSnaPrefsUi() {
   });
 }
 
-function tryOsPushAlert(title, body) {
+async function tryOsPushAlert(title, body) {
   const prefs = { ...defaultSnaGlobalPrefs(), ...(loadSnaGlobalPrefs() || {}) };
   if (prefs.quietHours) {
     const h = new Date().getHours();
     if (h >= 22 || h < 7) return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const payload = { body, tag: `sarah-${Date.now()}`, icon: '/assets/sarah-avatar.svg', badge: '/assets/sarah-avatar.svg' };
   try {
-    new Notification(title, { body, tag: `sarah-${Date.now()}` });
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg?.showNotification) {
+        await reg.showNotification(title, payload);
+        return;
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+  try {
+    new Notification(title, payload);
   } catch {
     /* ignore */
   }
@@ -1655,15 +1749,23 @@ function renderLiveNotifications(host) {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.liveNotifId;
       const item = liveNotifs.items.find((n) => n.notificationId === id);
-      if (!item || item.read) return;
-      item.read = true;
-      liveNotifs.unread = Math.max(0, liveNotifs.unread - 1);
-      btn.classList.remove('is-unread');
-      syncNotificationBadge();
-      const res = await window.SarahLive.markNotificationsRead({ ids: [id] });
-      if (!res.error && typeof res.unread === 'number') {
-        liveNotifs.unread = res.unread;
+      if (!item) return;
+      if (!item.read) {
+        item.read = true;
+        liveNotifs.unread = Math.max(0, liveNotifs.unread - 1);
+        btn.classList.remove('is-unread');
         syncNotificationBadge();
+        const res = await window.SarahLive.markNotificationsRead({ ids: [id] });
+        if (!res.error && typeof res.unread === 'number') {
+          liveNotifs.unread = res.unread;
+          syncNotificationBadge();
+        }
+      }
+      const dl = String(item.deepLink || '').toLowerCase();
+      const taskId = item.taskId || (dl.startsWith('tasks/') ? dl.slice('tasks/'.length).split('/')[0] : '');
+      if (taskId) {
+        closeProtoNotifSheet();
+        void openSarahTaskFromDeepLink(taskId);
       }
     });
   });
@@ -1732,6 +1834,8 @@ function bindProtoSearchAndNotif() {
   document.getElementById('protoSearchInput')?.addEventListener('input', (e) => {
     renderProtoSearchResults(e.target.value.trim().toLowerCase());
   });
+
+  bindChatsPanelTabsOnce();
 
   const chatsTabSearchEl = document.getElementById('chatsTabSearchInput');
   chatsTabSearchEl?.addEventListener('input', () => {
@@ -2450,16 +2554,11 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
   if (message.retryable && message.retryText) {
     retry = `<button type="button" class="thread-retry-btn" data-retry-send="${escapeHtml(message.retryText)}">Retry</button>`;
   }
-  const creditNote =
-    isPersonal && Number.isFinite(Number(message.creditsUsed))
-      ? `<p class="thread-credit-footnote" title="Credits metered for this Sarah reply">−${escapeHtml(formatSarahCredits(message.creditsUsed))} credits</p>`
-      : '';
   const recPanel = isPersonal && message.recommendationsUi ? renderRecommendationsUiMarkup(message.recommendationsUi) : '';
   return `<article class="thread-turn thread-turn--assistant">
     <div class="thread-msg thread-msg--assistant">
       <div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>
       ${recPanel}
-      ${creditNote}
       ${retry}
     </div>
   </article>`;
@@ -2724,7 +2823,7 @@ const MS_PANEL_DISPLAY_TITLES = {
   wallet: 'Wallet',
   pay: 'Pay',
   organisations: 'Organisations',
-  tasks: 'Work',
+  tasks: 'Sarah Tasks',
   billing: 'Billing',
   notifications: 'My Notifications',
 };
@@ -2748,7 +2847,7 @@ function applyMySarahPanel(panel, prompt) {
   const compose = document.getElementById('personalChatForm');
   const composeInput = document.getElementById('personalChatInput');
   const showCompose =
-    panel === 'home' || panel === 'tasks' || panel === 'organisations' || panel === 'wallet' || panel === 'pay';
+    panel === 'home' || panel === 'organisations' || panel === 'wallet' || panel === 'pay';
   compose?.classList.toggle('hidden', !showCompose);
   if (composeInput) {
     if (panel === 'tasks') composeInput.placeholder = 'Tell Sarah what to do…';
@@ -2778,7 +2877,7 @@ function applyMySarahPanel(panel, prompt) {
   if (panel === 'tasks') {
     void refreshWorkQuotaState().then(() => {
       renderWorkQuotaBanner();
-      void renderSarahWorkHomeDashboard();
+      void initSarahTasksPanel();
     });
   }
   if (panel === 'home' || panel === 'tasks') renderMsDrawerRecents();
@@ -2807,6 +2906,7 @@ function goToMySarahHome(prompt) {
 const MS_LAST_PANEL_KEY = 'sarah.home.lastMsPanel';
 
 function showWorkTasksHub(prompt = '') {
+  void loadSarahTasksModule();
   try {
     sessionStorage.setItem(MS_LAST_PANEL_KEY, 'tasks');
   } catch {
@@ -2817,6 +2917,15 @@ function showWorkTasksHub(prompt = '') {
     location.hash = hash;
   }
   applyMySarahPanel('tasks', prompt || '');
+}
+
+async function openSarahTaskFromDeepLink(taskId) {
+  const id = String(taskId || '').trim();
+  if (!id) return;
+  if (getRoute() !== 'home') setRoute('home');
+  showWorkTasksHub();
+  const mod = await loadSarahTasksModule();
+  mod.openSarahTaskWorkspace?.(id);
 }
 
 function goToMySarahWork(prompt) {
@@ -2959,7 +3068,7 @@ function getEffectiveUserAvatar() {
   if (cached) return cached;
   const local = loadStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY);
   if (local) return local;
-  return MOCK_USER.avatar;
+  return SARAH_AVATAR_SRC;
 }
 
 function getEffectiveProfileCover() {
@@ -3189,7 +3298,7 @@ function applyStoredProfileMedia() {
       img.onerror = function onAvatarErr() {
         if (this.dataset.fb) return;
         this.dataset.fb = '1';
-        this.src = prototypeAsset(MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg');
+        this.src = prototypeAsset(SARAH_AVATAR_SRC);
       };
     });
 }
@@ -3751,7 +3860,9 @@ function getPersonalThreadPreview(thread) {
   return 'Start a conversation with Personal Sarah';
 }
 
-function listPersonalThreads() {
+function listPersonalThreads(opts = {}) {
+  const chatOnly = Boolean(opts.chatOnly);
+  const workOnly = Boolean(opts.workOnly);
   if (personalSarahUsesMockThreads()) ensurePersonalThreadsSeeded();
   const rt = getSarahRuntime();
   const ids = personalSarahUsesMockThreads()
@@ -3761,12 +3872,15 @@ function listPersonalThreads() {
     .map((id) => {
       const thread = rt.threads[id];
       if (!thread || thread.kind !== 'personal') return null;
+      if (chatOnly && thread.work) return null;
+      if (workOnly && !thread.work) return null;
       return {
         id,
         title: getPersonalThreadHeadline(thread),
         time: thread.timeLabel || formatPersonalThreadTime(thread.lastMessageAt) || '',
         preview: getPersonalThreadPreview(thread),
         lastMessageAt: thread.lastMessageAt || 0,
+        work: Boolean(thread.work),
       };
     })
     .filter(Boolean);
@@ -3862,24 +3976,35 @@ function mapFederatedConversationToChatRow(c) {
     .trim()
     .replace(/\s+/g, '_');
   const isBusiness = kind === 'person_to_business';
+  const label = c.displayLabel || c.companyName || c.title || '';
+  const isPersonalSarah =
+    !isBusiness &&
+    (kind.includes('personal') || /personal\s+sarah|^my\s+sarah/i.test(String(label || '')));
   const companyId = c.companyId || '';
   const convId = c.id || '';
   const id = isBusiness ? companyId || convId : convId || companyId;
   const rawLogo = c.logoUrl || c.avatarUrl || null;
-  const avatar = rawLogo ? resolveListingMediaUrl(rawLogo) : null;
+  let avatar = isPersonalSarah ? SARAH_AVATAR_SRC : rawLogo ? resolveListingMediaUrl(rawLogo) : null;
+  if (!avatar && isBusiness && companyId) {
+    const co = discoverFind(companyId);
+    if (co?.avatar) avatar = co.avatar;
+    else if (co?.image) avatar = co.image;
+  }
   return {
     id,
     convId,
-    conversationKind: kind,
-    name: c.displayLabel || c.companyName || c.title || id || 'Chat',
+    conversationKind: isPersonalSarah ? 'personal_sarah' : kind,
+    name: label || id || 'Chat',
     preview: c.preview || c.lastMessagePreview || 'Tap to open',
     time: formatPersonalThreadTime(c.lastMessageAt) || '',
     online: false,
     avatarKey: avatar ? null : isBusiness ? guessCompanyAvatarKey(companyId, c.displayLabel) : null,
     avatar,
+    sarahPersonal: isPersonalSarah,
     company: isBusiness,
     snId: c.snId || null,
     api: true,
+    lastMessageAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) || 0 : 0,
   };
 }
 
@@ -3974,6 +4099,9 @@ const companyThreadFetchInflight = new Map();
 /** @type {object[]|null} */
 let chatsListMemoryCache = null;
 let chatsTabSearchDebounceTimer = null;
+let activeChatsPanel = 'sarah';
+/** @type {{ businessChats: object[], sarahChatRows: object[], orgSection?: string }|null} */
+let chatsListPanelCache = null;
 
 function loadChatsListSessionCache() {
   if (chatsListMemoryCache?.length) return chatsListMemoryCache;
@@ -4038,6 +4166,10 @@ async function openChatFromList(chatId, rowEl) {
   const kind = rowEl?.dataset?.kind || '';
   const convId = rowEl?.dataset?.convId || chatId;
   const isCompany = rowEl?.dataset?.company !== '0';
+  if (!isCompany && (kind === 'personal_sarah' || rowEl?.dataset?.personalSarah === '1')) {
+    openPersonalSarahThread(convId || chatId);
+    return;
+  }
   const targetId = isCompany ? chatId || 'smilemore-demo' : convId;
   rt.activeThreadId = targetId;
   if (consumerChatLiveActive()) {
@@ -4160,7 +4292,7 @@ function syncSarahTimeGreetings() {
 function consumerDisplayFirstName(profile) {
   if (!profile) return '';
   return String(
-    profile.preferredName || profile.firstName || profile.displayName || profile.fullName || profile.name || ''
+    profile.firstName || profile.preferredName || profile.displayName || profile.fullName || profile.name || ''
   )
     .trim()
     .split(/\s+/)[0];
@@ -4203,15 +4335,22 @@ async function syncConsumerProfileToPersonalKnowledge(profile, extras = {}) {
 async function routeAfterConsumerAuth(profile) {
   const p = profile || window.SarahLive?.getConsumerProfile?.();
   applyConsumerProfileToUi(p);
-  if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
-    await syncPersonalSarahSessionsFromServer({ force: true });
-    if (!consumerRegistrationComplete(p)) {
-      setRoute('register-details');
-      return;
+  if (!consumerRegistrationComplete(p)) {
+    if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
+      await syncPersonalSarahSessionsFromServer({ force: true });
     }
-    await syncConsumerProfileToPersonalKnowledge(p);
+    setRoute('register-details');
+    return;
   }
   setRoute('home');
+  void renderSarahHomeIntelligence();
+  if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
+    void (async () => {
+      await syncPersonalSarahSessionsFromServer({ force: true });
+      await syncConsumerProfileToPersonalKnowledge(p);
+      void renderSarahHomeIntelligence();
+    })();
+  }
 }
 
 function populateRegisterDetailsForm(profile) {
@@ -4246,18 +4385,43 @@ function renderRegisterDetails() {
   if (statusEl) statusEl.textContent = '';
 }
 
+function clearLegacySampleProfileAvatar() {
+  try {
+    const raw = localStorage.getItem(PROFILE_AVATAR_STORAGE_KEY) || '';
+    if (/spencer-avatar|profile\/spencer/i.test(raw)) {
+      localStorage.removeItem(PROFILE_AVATAR_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function applyConsumerProfileToUi(profile) {
   if (!profile) return;
-  const name = profile.preferredName || profile.firstName || MOCK_USER.name;
-  MOCK_USER.name = name;
+  if (!String(profile.photoURL || '').trim()) clearLegacySampleProfileAvatar();
+  const first = consumerDisplayFirstName(profile) || 'Member';
+  const full =
+    [profile.firstName, profile.lastName].filter(Boolean).join(' ') ||
+    profile.fullName ||
+    profile.preferredName ||
+    first;
+  MOCK_USER.name = first;
   if (profile.email) MOCK_USER.email = profile.email;
-  syncUserAvatars();
-  document.querySelectorAll('[data-profile-name][data-profile-kind="persona"], [data-profile-name]:not([data-profile-kind])').forEach((el) => {
-    el.textContent = name;
+  document.querySelectorAll('[data-profile-name-mode="first"], .ms-drawer-user-name').forEach((el) => {
+    el.textContent = first;
+  });
+  document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
+    el.textContent = full;
+  });
+  document.querySelectorAll('[data-profile-name]:not([data-profile-name-mode="first"])').forEach((el) => {
+    if (el.classList.contains('ms-drawer-user-name')) return;
+    if (el.dataset.profileKind === 'business') return;
+    el.textContent = full;
   });
   syncSarahTimeGreetings();
   syncUserAvatars();
   applyStoredProfileMedia();
+  void syncSarahPlanLabels();
 }
 
 async function syncPersonalSarahSessionsFromServer({ force = false, silent = false } = {}) {
@@ -4694,6 +4858,7 @@ async function deliverPersonalSarahMessage(text, opts) {
         showProtoToast('Sarah Work task completed — see My Notifications.');
         void refreshLiveNotifications();
       }
+      void applyPersonalReminderSideEffects(res.actions, trimmed);
       void refreshSarahPlanUsageUi();
     }
     renderThread();
@@ -4995,6 +5160,219 @@ function buildClientWorkActivity(thread) {
     acts.push({ kind: 'cancel', kindLabel: 'Cancelled', label: 'Assignment cancelled', at: new Date().toISOString() });
   }
   return acts.slice(-48);
+}
+
+function formatWorkReminderDue(dueAt) {
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return String(dueAt || '');
+  try {
+    const now = Date.now();
+    const sameDay = new Date(ms).toDateString() === new Date(now).toDateString();
+    const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: false });
+    if (sameDay) return `Today · ${timeFmt.format(ms)}`;
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    if (new Date(ms).toDateString() === tomorrow.toDateString()) {
+      return `Tomorrow · ${timeFmt.format(ms)}`;
+    }
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: false,
+    }).format(ms);
+  } catch {
+    return new Date(ms).toLocaleString();
+  }
+}
+
+function workReminderCardHtml(r, { done = false } = {}) {
+  const when = formatWorkReminderDue(r.dueAt);
+  const status = done ? 'Completed' : 'Scheduled';
+  const modifier = done ? 'ms-work-reminder-card--done' : 'ms-work-reminder-card--upcoming';
+  return `<li class="ms-work-reminder-card ${modifier}">
+    <span class="ms-work-reminder-icon" aria-hidden="true">
+      <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>
+    </span>
+    <div class="ms-work-reminder-body">
+      <span class="ms-work-reminder-title">${escapeHtml(r.title || 'Reminder')}</span>
+      <span class="ms-work-reminder-meta">
+        <span class="ms-work-reminder-pill">${status}</span>
+        <time class="ms-work-reminder-when" datetime="${escapeHtml(String(r.dueAt || ''))}">${escapeHtml(when)}</time>
+      </span>
+    </div>
+  </li>`;
+}
+
+function reminderActionSucceeded(actions) {
+  return (actions || []).some((a) => a.tool === 'createPersonalReminder' && a.success && a.data?.taskId);
+}
+
+async function ensureClientReminderFromMessage(userText, actions = []) {
+  if (reminderActionSucceeded(actions)) return null;
+  if (!/\b(remind|reminder|alarm|remember to)\b/i.test(String(userText || ''))) return null;
+  if (!personalSarahLiveActive() || !window.SarahLive?.createPersonalReminder) return null;
+  const title = String(userText || '')
+    .replace(/\b(remind(?: me)?(?: to| as(?: an?)? alarm)?)\b/i, '')
+    .trim()
+    .slice(0, 120);
+  const res = await window.SarahLive.createPersonalReminder({
+    title: title || 'Reminder',
+    dueAt: userText,
+    notes: userText,
+  });
+  if (res.error) return null;
+  return res.reminder || null;
+}
+
+let sarahTasksModulePromise = null;
+
+function loadSarahTasksModule() {
+  if (!sarahTasksModulePromise) {
+    sarahTasksModulePromise = import('./sarah-tasks.mjs');
+  }
+  return sarahTasksModulePromise;
+}
+
+function sarahTasksHubOptions() {
+  return {
+    escapeHtml,
+    toast: showProtoToast,
+    fetchReminders: (opts) => window.SarahLive?.fetchPersonalReminders?.(opts),
+    fetchTasks: (opts) => window.SarahLive?.fetchPersonalSarahTasks?.(opts),
+    createReminder: (body) => window.SarahLive?.createPersonalReminder?.(body),
+    createTask: (body) => window.SarahLive?.createPersonalSarahTask?.(body),
+    updateTask: (id, patch) => window.SarahLive?.updatePersonalSarahTask?.(id, patch),
+    fetchTaskWorkspace: (id) => window.SarahLive?.fetchPersonalSarahTaskWorkspace?.(id),
+    sendTaskMessage: (id, message) => window.SarahLive?.sendPersonalSarahTaskMessage?.(id, message),
+    regenerateTaskIntelligence: (id) => window.SarahLive?.regeneratePersonalSarahTaskIntelligence?.(id),
+    fetchTaskPersonalisation: () => window.SarahLive?.fetchTaskPersonalisation?.(),
+    saveTaskTemplate: (id, name) => window.SarahLive?.savePersonalTaskTemplate?.(id, name),
+    createTaskFromTemplate: (templateId, body) => window.SarahLive?.createPersonalTaskFromTemplate?.(templateId, body),
+    createTaskFromRoutine: (taskType, body) => window.SarahLive?.createPersonalTaskFromRoutine?.(taskType, body),
+    onReminderCreated: async (rem) => {
+      if (rem?.id) {
+        try {
+          const alarm = await import('./sna-reminders.mjs');
+          alarm.syncServerReminderSchedule({
+            id: rem.id,
+            title: rem.title,
+            body: rem.notes || rem.title,
+            dueAt: rem.dueAt,
+          });
+        } catch {
+          /* ignore */
+        }
+      }
+      void refreshLiveNotifications();
+      syncNotificationBadge();
+    },
+    onDelegate: (payload) => {
+      const prompt = typeof payload === 'string' ? payload : payload?.prompt || '';
+      showProtoToast(prompt ? 'Opening Sarah Work…' : 'Opening Sarah Work chat…');
+      void startNewWorkThread(prompt);
+    },
+  };
+}
+
+let sarahTasksHubReady = false;
+
+async function initSarahTasksPanel() {
+  const mod = await loadSarahTasksModule();
+  const opts = sarahTasksHubOptions();
+  if (sarahTasksHubReady) {
+    mod.mountSarahTasksHub(opts, { preserveNavigation: true });
+    mod.refreshSarahTasksHub({ forceReminders: true });
+    return;
+  }
+  mod.mountSarahTasksHub(opts);
+  sarahTasksHubReady = true;
+}
+
+async function refreshSarahTasksPanelIfOpen() {
+  if (document.querySelector('.my-sarah-view')?.dataset.msPanel !== 'tasks') return;
+  const mod = await loadSarahTasksModule();
+  mod.mountSarahTasksHub(sarahTasksHubOptions(), { preserveNavigation: true });
+  mod.refreshSarahTasksHub({ forceReminders: true });
+}
+
+async function applyPersonalReminderSideEffects(actions = [], userText = '') {
+  let reminder = (actions || []).find((a) => a.tool === 'createPersonalReminder' && a.success)?.data;
+  if (!reminder?.taskId) {
+    const saved = await ensureClientReminderFromMessage(userText, actions);
+    if (saved) reminder = { taskId: saved.id, dueAt: saved.dueAt, title: saved.title };
+  }
+  if (!reminder?.taskId) return;
+  try {
+    const alarm = await import('./sna-reminders.mjs');
+    alarm.syncServerReminderSchedule({
+      id: reminder.taskId,
+      title: reminder.title,
+      body: reminder.notes || reminder.title || userText,
+      dueAt: reminder.dueAt,
+    });
+  } catch {
+    /* ignore */
+  }
+  void refreshLiveNotifications();
+  void renderWorkRemindersList();
+  void refreshSarahTasksPanelIfOpen();
+  syncNotificationBadge();
+  if (document.querySelector('.my-sarah-view')?.dataset.msPanel === 'tasks') {
+    showProtoToast('Reminder saved — see Sarah Tasks and My Notifications → Reminders.');
+  }
+}
+
+async function renderWorkRemindersList() {
+  const listEl = document.getElementById('msWorkRemindersList');
+  const leadEl = document.getElementById('msWorkRemindersLead');
+  if (!listEl) return;
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalReminders) {
+    listEl.innerHTML = '<li class="ms-work-reminder-empty">Sign in to save and track reminders here.</li>';
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalReminders({ limit: 30 });
+  if (res.error) {
+    listEl.innerHTML = '<li class="ms-work-reminder-empty">Could not load reminders right now.</li>';
+    return;
+  }
+  const now = Date.now();
+  const rows = (res.reminders || []).slice().sort((a, b) => Date.parse(a.dueAt || 0) - Date.parse(b.dueAt || 0));
+  const scheduled = rows.filter((r) => r.status === 'scheduled');
+  const upcoming = scheduled.filter((r) => Date.parse(r.dueAt || 0) >= now - 60_000);
+  const overdue = scheduled.filter((r) => Date.parse(r.dueAt || 0) < now - 60_000);
+  const recent = rows.filter((r) => r.status === 'fired').slice(-4).reverse();
+  const upcomingCount = upcoming.length;
+  if (leadEl) {
+    if (upcomingCount) {
+      leadEl.textContent = `${upcomingCount} upcoming — alarm + push at the due time.`;
+    } else if (scheduled.length) {
+      leadEl.textContent = `${scheduled.length} waiting to fire — open Sarah near the due time or we’ll catch up on the next poll.`;
+    } else {
+      leadEl.textContent = 'Ask Sarah to remind you, or tap Set reminder.';
+    }
+  }
+  if (!scheduled.length && !recent.length) {
+    listEl.innerHTML =
+      '<li class="ms-work-reminder-empty">No reminders yet. Tap <strong>Set reminder</strong> or tell Sarah when to alert you.</li>';
+    return;
+  }
+  const parts = [];
+  if (overdue.length) {
+    parts.push(`<li class="ms-work-reminder-group-label">Needs attention</li>`);
+    parts.push(...overdue.map((r) => workReminderCardHtml(r)));
+  }
+  if (upcoming.length) {
+    parts.push(`<li class="ms-work-reminder-group-label">${overdue.length ? 'Upcoming' : 'Scheduled'}</li>`);
+    parts.push(...upcoming.map((r) => workReminderCardHtml(r)));
+  }
+  if (recent.length) {
+    parts.push(`<li class="ms-work-reminder-group-label">Recently completed</li>`);
+    parts.push(...recent.map((r) => workReminderCardHtml(r, { done: true })));
+  }
+  listEl.innerHTML = parts.join('');
 }
 
 async function renderSarahWorkHomeDashboard() {
@@ -5917,8 +6295,9 @@ async function cancelWorkTaskForThread(threadId) {
   return true;
 }
 
-async function startNewWorkThread() {
+async function startNewWorkThread(prompt = '') {
   goToMySarahWork('');
+  const text = String(prompt || '').trim();
   if (personalSarahLiveActive()) {
     const res = await window.SarahLive.createPersonalSession({ title: 'New work item', mode: 'work' });
     if (res.error) {
@@ -5927,10 +6306,12 @@ async function startNewWorkThread() {
     }
     const id = upsertPersonalThreadFromSession(res.session, { partial: false });
     await openPersonalSarahThread(id);
+    if (text) await deliverPersonalSarahMessage(text, { threadId: id, work: true });
     return;
   }
   const id = createPersonalThread('', { work: true });
-  openPersonalSarahThread(id);
+  await openPersonalSarahThread(id);
+  if (text) await deliverPersonalSarahMessage(text, { threadId: id, work: true });
 }
 
 function schedulePrototypeWorkCompletion(threadId) {
@@ -5968,19 +6349,24 @@ function finalizePrototypeWorkTask(threadId) {
 const GALLERY_SIZE = 6;
 
 function getCompanyGallery(company) {
-  if (company.live && !(company.gallery && company.gallery.length)) return [];
-  let items = company.gallery && company.gallery.length ? [...company.gallery] : [];
+  const raw = company.gallery && company.gallery.length ? company.gallery : [];
+  let items = raw
+    .map((g) => (typeof g === 'string' ? g : g?.imageUrl || g?.src || ''))
+    .map((u) => String(u || '').trim())
+    .filter(Boolean);
   if (!items.length && company.image) items = [company.image];
-  if (items.length) {
-    while (items.length < GALLERY_SIZE) {
-      items.push(items[items.length % items.length]);
-    }
+  if (!items.length) return [];
+  if (company.live) return items.slice(0, GALLERY_SIZE);
+  while (items.length < GALLERY_SIZE) {
+    items.push(items[items.length % items.length]);
   }
   return items.slice(0, GALLERY_SIZE);
 }
 
 function getCompanyProducts(company) {
-  if (company.products && company.products.length) return sortDiscoverProducts(company.products);
+  if (company.products && company.products.length) {
+    return company.live ? company.products : sortDiscoverProducts(company.products);
+  }
   if (company.live) return [];
   return [
     {
@@ -6111,7 +6497,14 @@ function upsertRuntimeChat(entry) {
 }
 
 function companyAvatarUrl(company) {
-  return resolveItemAvatar(company) || company.image || '';
+  if (!company) return businessListingAvatarFallback();
+  if (company.avatar) return company.avatar;
+  if (company.logoUrl) {
+    const resolved = resolveListingMediaUrl(company.logoUrl);
+    if (resolved) return resolved;
+  }
+  if (company.image) return company.image;
+  return businessListingAvatarFallback();
 }
 
 function isCompanyFollowed(companyId) {
@@ -6346,10 +6739,167 @@ async function refreshChatsTabOrgSearch(rawQuery) {
   chatsTabOrgSearch.companies = filterDiscoverListings(MOCK_DISCOVER_COMPANIES || [], 'all', q);
 }
 
+function isBusinessChatRow(c) {
+  if (c?.company) return true;
+  const kind = String(c?.conversationKind || '').toLowerCase().replace(/\s+/g, '_');
+  return kind === 'person_to_business';
+}
+
+function isSarahSideChatRow(c) {
+  if (c?.sarahPersonal || c?.isSarahPersonal) return true;
+  const kind = String(c?.conversationKind || '').toLowerCase().replace(/\s+/g, '_');
+  if (kind === 'personal_sarah') return true;
+  return !isBusinessChatRow(c);
+}
+
+function mapPersonalThreadToChatRow(t) {
+  return {
+    id: t.id,
+    convId: t.id,
+    name: t.title || 'Personal Sarah',
+    preview: t.preview || 'Tap to open',
+    time: t.time || '',
+    online: false,
+    avatar: SARAH_AVATAR_SRC,
+    sarahPersonal: true,
+    company: false,
+    conversationKind: 'personal_sarah',
+    api: true,
+    lastMessageAt: t.lastMessageAt || 0,
+  };
+}
+
+function buildChatsPanelHtml(panel, businessChats, sarahChatRows, orgSection = '') {
+  if (panel === 'sarah') {
+    return sarahChatRows.length
+      ? sarahChatRows.map((c) => renderChatRowHtml(c)).join('')
+      : '<p class="chats-list-empty chats-list-empty--section">No Sarah chats yet. Open My Sarah to start talking with Personal Sarah.</p>';
+  }
+  const businessSection = businessChats.length
+    ? businessChats.map((c) => renderChatRowHtml(c)).join('')
+    : '<p class="chats-list-empty chats-list-empty--section">No business conversations yet. Search for a business to message Company Sarah.</p>';
+  return `${businessSection}${orgSection}`;
+}
+
+function paintChatsPanelFromCache() {
+  const host = document.getElementById('chatsList');
+  const q = (document.getElementById('chatsTabSearchInput')?.value || '').trim();
+  if (!host || !chatsListPanelCache || q) return false;
+  syncChatsPanelChrome(false);
+  host.innerHTML = buildChatsPanelHtml(
+    activeChatsPanel,
+    chatsListPanelCache.businessChats,
+    chatsListPanelCache.sarahChatRows,
+    chatsListPanelCache.orgSection || ''
+  );
+  host.dataset.chatsPanel = activeChatsPanel;
+  bindChatsListInteractions(host);
+  return true;
+}
+
+function bindChatsPanelTabsOnce() {
+  const wrap = document.getElementById('chatsSegmentWrap');
+  if (!wrap || wrap.dataset.bound === '1') return;
+  wrap.dataset.bound = '1';
+  wrap.querySelectorAll('[data-chats-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-chats-panel') === 'sarah' ? 'sarah' : 'business';
+      if (next === activeChatsPanel) return;
+      activeChatsPanel = next;
+      wrap.querySelectorAll('[data-chats-panel]').forEach((b) => {
+        const on = b.getAttribute('data-chats-panel') === activeChatsPanel;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      if (paintChatsPanelFromCache()) return;
+      void renderChatsList({ force: true });
+    });
+  });
+}
+
+function syncChatsPanelChrome(searching) {
+  const wrap = document.getElementById('chatsSegmentWrap');
+  if (wrap) wrap.classList.toggle('hidden', Boolean(searching));
+  if (!searching) {
+    const wrapEl = document.getElementById('chatsSegmentWrap');
+    wrapEl?.querySelectorAll('[data-chats-panel]').forEach((b) => {
+      const on = b.getAttribute('data-chats-panel') === activeChatsPanel;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+}
+
+function mergeSarahChatRows(federated, personalThreads) {
+  const byId = new Map();
+  federated.filter(isSarahSideChatRow).forEach((c) => byId.set(String(c.convId || c.id), c));
+  personalThreads.forEach((t) => {
+    const row = mapPersonalThreadToChatRow(t);
+    const key = String(row.id);
+    const existing = byId.get(key);
+    if (!existing) byId.set(key, row);
+    else {
+      byId.set(key, {
+        ...existing,
+        ...row,
+        name: row.name || existing.name,
+        preview: row.preview || existing.preview,
+        time: row.time || existing.time,
+        lastMessageAt: Math.max(row.lastMessageAt || 0, existing.lastMessageAt || 0),
+      });
+    }
+  });
+  return Array.from(byId.values()).sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0));
+}
+
+function chatRowAvatarFallback(c) {
+  if (c?.sarahPersonal || c?.conversationKind === 'personal_sarah') return SARAH_AVATAR_SRC;
+  if (c?.company) {
+    const co = discoverFind(c.companyId || c.id);
+    if (co?.avatar) return co.avatar;
+    if (co?.image) return co.image;
+    if (co?.imageFallback) return co.imageFallback;
+  }
+  return (c?.avatarKey && COMPANY_AVATARS?.[c.avatarKey]) || businessListingAvatarFallback();
+}
+
+function resolveChatRowAvatarSrc(item) {
+  const row = enrichBusinessChatRowAvatar(item);
+  const raw = row?.avatar || resolveItemAvatar(row);
+  if (!raw) return prototypeAsset(businessListingAvatarFallback());
+  if (/^https?:\/\//i.test(raw) || /^data:|^blob:/i.test(raw)) return raw;
+  const resolved = resolveListingMediaUrl(raw) || raw;
+  return prototypeAsset(resolved);
+}
+
+function enrichBusinessChatRowAvatar(row) {
+  if (!row || (!row.company && !isBusinessChatRow(row))) return row;
+  const companyId = String(row.companyId || row.id || '').trim();
+  let avatar = row.avatar || row.logoUrl || null;
+  const co = companyId ? discoverFind(companyId) : null;
+  if (co?.avatar) avatar = co.avatar;
+  else if (co?.image && !avatar) avatar = co.image;
+  if (avatar && !/^https?:\/\//i.test(avatar)) {
+    avatar = resolveListingMediaUrl(avatar) || avatar;
+  }
+  return { ...row, companyId: companyId || row.companyId, avatar, company: true };
+}
+
+function chatRowAvatarImgAttrs(c) {
+  const primary = escapeHtml(resolveChatRowAvatarSrc(c));
+  const fb1 = escapeHtml(prototypeAsset(chatRowAvatarFallback(c)));
+  const fb2 = escapeHtml(prototypeAsset(businessListingAvatarFallback()));
+  return `src="${primary}" alt="" width="52" height="52" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fb==='2')return;if(this.dataset.fb==='1'){this.dataset.fb='2';this.src='${fb2}';return}this.dataset.fb='1';this.src='${fb1}'"`;
+}
+
 function renderChatRowHtml(c) {
+  const personalSarah = c.sarahPersonal || c.conversationKind === 'personal_sarah';
+  const avatarAttrs = personalSarah
+    ? `src="${escapeHtml(prototypeAsset(SARAH_AVATAR_SRC))}" alt="" width="52" height="52" ${profileImgOnError(SARAH_AVATAR_SRC)}`
+    : chatRowAvatarImgAttrs(c);
   return `
-    <div class="chat-row" data-open-thread="${escapeHtml(c.id)}" data-company="${c.company ? '1' : '0'}" data-company-id="${escapeHtml(c.company ? c.id : '')}" data-conv-id="${escapeHtml(c.convId || '')}" data-kind="${escapeHtml(c.conversationKind || '')}" role="button" tabindex="0">
-      <img class="avatar avatar-sm chat-row-avatar" src="${escapeHtml(prototypeAsset(resolveItemAvatar(c)))}" alt="" width="44" height="44" ${profileImgOnError((c.avatarKey && COMPANY_AVATARS?.[c.avatarKey]) || MOCK_PROFILE.avatarFallback)} />
+    <div class="chat-row" data-open-thread="${escapeHtml(c.id)}" data-company="${c.company ? '1' : '0'}" data-personal-sarah="${personalSarah ? '1' : '0'}" data-company-id="${escapeHtml(c.company ? c.id : '')}" data-conv-id="${escapeHtml(c.convId || c.id || '')}" data-kind="${escapeHtml(c.conversationKind || '')}" role="button" tabindex="0">
+      <img class="avatar chat-row-avatar" ${avatarAttrs} />
       <div class="meta">
         <div class="name">${escapeHtml(c.name)}${c.company ? ` ${verifiedBadge}` : ''}</div>
         <div class="preview">${escapeHtml(c.preview)}</div>
@@ -6362,7 +6912,7 @@ function renderChatsTabOrgRowHtml(company) {
   const preview = company.address || company.categoryLabel || 'Sarah Network business';
   return `
     <div class="chat-row chat-row--org" data-start-company-chat="${escapeHtml(company.id)}" role="button" tabindex="0">
-      <img class="avatar avatar-sm chat-row-avatar" src="${escapeHtml(prototypeAsset(companyAvatarUrl(company)))}" alt="" width="44" height="44" ${profileImgOnError(company.imageFallback || MOCK_PROFILE.avatarFallback)} />
+      <img class="avatar chat-row-avatar" ${chatRowAvatarImgAttrs({ company: true, companyId: company.id, id: company.id, avatar: companyAvatarUrl(company) })} />
       <div class="meta">
         <div class="name">${escapeHtml(company.name)}${company.verified ? ` ${verifiedBadge}` : ''}</div>
         <div class="preview">${escapeHtml(preview)}</div>
@@ -6394,17 +6944,19 @@ function bindChatsListInteractions(host) {
   });
 }
 
-async function renderChatsList() {
+async function renderChatsList(opts = {}) {
   const host = document.getElementById('chatsList');
   if (!host) return;
   const qRaw = (document.getElementById('chatsTabSearchInput')?.value || '').trim();
   const q = qRaw.toLowerCase();
   const now = Date.now();
   if (
+    !opts.force &&
     !q &&
     chatsListLastFetchAt &&
     now - chatsListLastFetchAt < CHATS_LIST_FETCH_MIN_MS &&
-    host.querySelector('.chat-row, .chats-list-empty, .chats-list-hint')
+    host.querySelector('.chat-row, .chats-list-empty, .chats-list-hint') &&
+    host.dataset.chatsPanel === activeChatsPanel
   ) {
     return;
   }
@@ -6414,7 +6966,13 @@ async function renderChatsList() {
   if (!q && consumerChatLiveActive()) {
     const cached = loadChatsListSessionCache();
     if (cached.length && !host.querySelector('.chat-row')) {
-      host.innerHTML = cached.map((c) => renderChatRowHtml(c)).join('');
+      if (discoverLiveActive()) await ensureLiveDiscoverFresh();
+      const businessCached = cached.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+      const sarahCached = mergeSarahChatRows(cached, listPersonalThreads({ chatOnly: true }));
+      syncChatsPanelChrome(false);
+      chatsListPanelCache = { businessChats: businessCached, sarahChatRows: sarahCached, orgSection: '' };
+      host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessCached, sarahCached);
+      host.dataset.chatsPanel = activeChatsPanel;
       bindChatsListInteractions(host);
     } else if (!host.querySelector('.chat-row')) {
       host.innerHTML = '<p class="chats-list-hint">Loading your conversations…</p>';
@@ -6442,6 +7000,18 @@ async function renderChatsList() {
     });
   }
 
+  let sarahChatRows = [];
+  let businessChats = chats;
+  if (!q) {
+    if (discoverLiveActive()) await ensureLiveDiscoverFresh();
+    if (personalSarahLiveActive()) {
+      await syncPersonalSarahSessionsFromServer({ silent: true });
+      if (gen !== chatsListLoadGen) return;
+    }
+    sarahChatRows = mergeSarahChatRows(chats, listPersonalThreads({ chatOnly: true }));
+    businessChats = chats.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+  }
+
   let orgSection = '';
   if (q.length >= 2) {
     await refreshChatsTabOrgSearch(qRaw);
@@ -6457,13 +7027,18 @@ async function renderChatsList() {
     }
   }
 
-  const chatSection =
-    chats.length || !q
+  const chatSection = q
+    ? chats.length
       ? chats.map((c) => renderChatRowHtml(c)).join('')
-      : '<p class="chats-list-empty">No existing chats match that search.</p>';
+      : '<p class="chats-list-empty">No existing chats match that search.</p>'
+  : '';
 
-  if (!q && !chats.length) {
-    host.innerHTML = '<p class="chats-list-empty">Your conversations will appear here. Search for a business to start chatting with Company Sarah.</p>';
+  syncChatsPanelChrome(q);
+
+  if (!q) {
+    chatsListPanelCache = { businessChats, sarahChatRows, orgSection };
+    host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessChats, sarahChatRows, orgSection);
+    host.dataset.chatsPanel = activeChatsPanel;
   } else if (!chats.length && !orgSection && q.length >= 2 && !chatsTabOrgSearch.loading) {
     host.innerHTML =
       '<p class="chats-list-empty">No chats or businesses match that search. Try another name or open Discover.</p>';
@@ -10929,6 +11504,7 @@ function bindMySarahInteractions() {
   document.getElementById('msStartWorkTask')?.addEventListener('click', () => startNewWorkThread());
 
   document.getElementById('msDrawerOpen')?.addEventListener('click', () => openMsDrawer());
+  document.getElementById('msHomeSarahTasksBtn')?.addEventListener('click', () => showWorkTasksHub());
   document.getElementById('msSubmoduleBack')?.addEventListener('click', () => goToMySarahHome());
   document.getElementById('msDrawerClose')?.addEventListener('click', () => closeMsDrawer());
   document.getElementById('msDrawerBackdrop')?.addEventListener('click', () => closeMsDrawer());
@@ -10997,7 +11573,7 @@ function renderMySarahHistoryFromThreads() {
   if (!historyHost || personalSarahUsesMockThreads()) return;
   const msPanel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
   if (msPanel === 'tasks') return;
-  const threads = listPersonalThreads().slice(0, 8);
+  const threads = listPersonalThreads({ chatOnly: true }).slice(0, 8);
   if (!threads.length) {
     historyHost.innerHTML = '<p class="ms-thread-empty" style="padding:8px 12px">No chats yet — start a conversation below.</p>';
     return;
@@ -11033,12 +11609,18 @@ function renderMsDrawerRecents() {
     host.innerHTML = '<p class="ms-thread-empty" style="padding:8px 12px">Loading conversations…</p>';
     return;
   }
-  const threads = listPersonalThreads();
+  const panel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
+  const threads = listPersonalThreads({
+    chatOnly: panel !== 'tasks',
+    workOnly: panel === 'tasks',
+  });
   const rt = getSarahRuntime();
   const activeId = rt.activeThreadId || '';
   if (!threads.length) {
     host.innerHTML =
-      '<p class="ms-thread-empty" style="padding:8px 12px">No chats yet — tap <strong>New chat</strong> or send a message from Home.</p>';
+      panel === 'tasks'
+        ? '<p class="ms-thread-empty" style="padding:8px 12px">No work threads yet — tap <strong>New work item</strong>.</p>'
+        : '<p class="ms-thread-empty" style="padding:8px 12px">No chats yet — tap <strong>New chat</strong> or send a message from Home.</p>';
     return;
   }
   host.innerHTML = threads
@@ -11582,6 +12164,8 @@ function selectHomeCardsForGrid(primary, extra, prefs, mode) {
 
 async function activateSarahHomeCard(card) {
   const action = card?.action;
+  if (bindSarahHomeCardAction(card)) return;
+
   const work = msHomeCardMode() === 'work';
   const message = homeCardLaunchMessage(card);
 
@@ -11686,14 +12270,62 @@ function dismissSarahHomeCard(cardId) {
   void renderSarahHomeIntelligence();
 }
 
+const SARAH_HOME_CARDS_CACHE_KEY = 'sarah.home.cardsCache.v1';
+
+function readSarahHomeCardsCache(mode) {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(SARAH_HOME_CARDS_CACHE_KEY) || '{}');
+    return raw[mode === 'work' ? 'work' : 'chat'] || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSarahHomeCardsCache(mode, payload) {
+  try {
+    const key = mode === 'work' ? 'work' : 'chat';
+    const raw = JSON.parse(sessionStorage.getItem(SARAH_HOME_CARDS_CACHE_KEY) || '{}');
+    raw[key] = {
+      cards: payload.cards || [],
+      moreCards: payload.moreCards || [],
+      greeting: payload.greeting || null,
+      cachedAt: Date.now(),
+    };
+    sessionStorage.setItem(SARAH_HOME_CARDS_CACHE_KEY, JSON.stringify(raw));
+  } catch {
+    /* ignore */
+  }
+}
+
+function paintSarahHomeQuickGrid(quickHost, cards, { showDismiss = true } = {}) {
+  if (!quickHost) return;
+  quickHost.innerHTML = (cards || [])
+    .slice(0, HOME_CARD_GRID_SIZE)
+    .map((q) => renderHomeCardMarkup(q, { showDismiss }))
+    .join('');
+  bindHomeCardClicks(quickHost);
+}
+
+function normalizeHomeCardDisplayLines(lines) {
+  const raw = Array.isArray(lines) ? lines : [];
+  const trimmed = raw
+    .map((line) => {
+      const t = String(line || '').replace(/\s+/g, ' ').trim();
+      if (!t) return '';
+      if (t.length <= 54) return t;
+      const slice = t.slice(0, 54);
+      const cutAt = slice.lastIndexOf(' ');
+      return `${cutAt > 26 ? slice.slice(0, cutAt) : slice}…`;
+    })
+    .filter(Boolean)
+    .slice(0, 2);
+  return trimmed.length ? trimmed : ['Tap to open'];
+}
+
 function renderHomeCardMarkup(q, { showDismiss = false } = {}) {
-  const statements = Array.isArray(q.lines)
-    ? q.lines
-    : Array.isArray(q.statements)
-      ? q.statements
-      : q.subtitle
-        ? [q.subtitle]
-        : [];
+  const statements = normalizeHomeCardDisplayLines(
+    Array.isArray(q.lines) ? q.lines : Array.isArray(q.statements) ? q.statements : q.subtitle ? [q.subtitle] : []
+  );
   const statementLines = statements.map((line) => `<li class="ms-quick-sub">${escapeHtml(line)}</li>`).join('');
   const reason = q.reason ? `<p class="ms-quick-reason">${escapeHtml(q.reason)}</p>` : '';
   const prompt = q.prompt || '';
@@ -11737,9 +12369,6 @@ async function renderSarahHomeIntelligence() {
   const greetingEl = document.querySelector('.ms-greeting-bubble');
   if (!quickHost) return;
 
-  let cards = MOCK_MY_SARAH_QUICK;
-  let moreCards = [];
-  let greeting = null;
   const mode = msHomeCardMode();
   const live = personalSarahLiveActive() && window.SarahLive?.fetchSarahHomeCards;
 
@@ -11747,32 +12376,43 @@ async function renderSarahHomeIntelligence() {
   const prefs = readLocalSarahHomePrefs();
   if (staticBox) staticBox.checked = Boolean(prefs.staticHome);
 
-  if (live) {
-    const res = await window.SarahLive.fetchSarahHomeCards(mode);
-    if (!res.error) {
-      moreCards = res.moreCards || [];
-      greeting = res.greeting;
-      cards = selectHomeCardsForGrid(res.cards || [], moreCards, prefs, mode);
-    }
-  } else {
-    cards = selectHomeCardsForGrid(MOCK_MY_SARAH_QUICK, MOCK_MY_SARAH_QUICK_EXTRA, prefs, mode);
-  }
+  const cached = live ? readSarahHomeCardsCache(mode) : null;
+  let moreCards = cached?.moreCards || [];
+  let cards = selectHomeCardsForGrid(
+    cached?.cards?.length ? cached.cards : MOCK_MY_SARAH_QUICK,
+    cached?.cards?.length ? moreCards : MOCK_MY_SARAH_QUICK_EXTRA,
+    prefs,
+    mode
+  );
 
   const liveProfile = window.SarahLive?.getConsumerProfile?.();
   const greetName = consumerDisplayFirstName(liveProfile) || MOCK_USER.name;
 
-  if (greetingEl) greetingEl.textContent = sarahHomeGreetingText(greetName);
+  if (greetingEl) {
+    greetingEl.textContent = sarahHomeGreetingText(greetName);
+  }
 
-  quickHost.innerHTML = cards
-    .slice(0, HOME_CARD_GRID_SIZE)
-    .map((q) => renderHomeCardMarkup(q, { showDismiss: true }))
-    .join('');
-  bindHomeCardClicks(quickHost);
+  paintSarahHomeQuickGrid(quickHost, cards, { showDismiss: Boolean(live) });
 
   if (moreHost) {
     moreHost.classList.add('hidden');
     moreHost.innerHTML = '';
   }
+
+  if (!live) {
+    return;
+  }
+
+  const res = await window.SarahLive.fetchSarahHomeCards(mode);
+  if (res.error) return;
+
+  writeSarahHomeCardsCache(mode, res);
+  moreCards = res.moreCards || [];
+  cards = selectHomeCardsForGrid(res.cards || [], moreCards, prefs, mode);
+  if (greetingEl) {
+    greetingEl.textContent = res.greeting || sarahHomeGreetingText(greetName);
+  }
+  paintSarahHomeQuickGrid(quickHost, cards, { showDismiss: true });
 }
 
 if (!window.__sarahHomeStaticBound) {
@@ -11927,10 +12567,35 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
   </section>`;
 }
 
+async function syncSarahPlanLabels() {
+  const snap = await fetchSarahPlanUsageSnapshot();
+  const label = snap.tierName || 'Sarah Free';
+  document.querySelectorAll('[data-sarah-plan-label], .ms-drawer-user-plan').forEach((el) => {
+    el.textContent = label;
+  });
+  if (snap.tierId) {
+    MOCK_SARAH_BILLING_TIERS.forEach((t) => {
+      t.current = t.id === snap.tierId;
+    });
+  }
+  return snap;
+}
+
 async function fetchSarahPlanUsageSnapshot() {
   let tierName = currentBillingTier().name;
   let tierId = currentBillingTier().id;
   let skuId = SARAH_TIER_SKU[tierId] || SARAH_TIER_SKU.free;
+
+  if (personalSarahLiveActive() && window.SarahLive?.fetchMySubscription) {
+    const subRes = await window.SarahLive.fetchMySubscription();
+    const liveSku = subRes?.subscription?.skuId || subRes?.entitlement?.skuId;
+    if (liveSku) {
+      skuId = liveSku;
+      tierId = tierIdFromSkuId(liveSku);
+      const tier = MOCK_SARAH_BILLING_TIERS.find((t) => t.id === tierId);
+      if (tier?.name) tierName = tier.name;
+    }
+  }
 
   if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalQuota) {
     const res = await window.SarahLive.fetchPersonalQuota();
@@ -12191,6 +12856,15 @@ async function refreshSarahPlanUsageUi(surfaces) {
 
   if (!want.size) return;
   const snap = await fetchSarahPlanUsageSnapshot();
+  const label = snap.tierName || 'Sarah Free';
+  document.querySelectorAll('[data-sarah-plan-label], .ms-drawer-user-plan').forEach((el) => {
+    el.textContent = label;
+  });
+  if (snap.tierId) {
+    MOCK_SARAH_BILLING_TIERS.forEach((t) => {
+      t.current = t.id === snap.tierId;
+    });
+  }
 
   if (want.has('billing')) {
     const el = document.getElementById('msBillingUsage');
@@ -12435,8 +13109,11 @@ function renderThread() {
   }
 }
 
+let lastActivatedRoute = '';
+
 function activateView() {
   const { route, msPanel } = parseLocationHash();
+  const reopeningChatsFromThread = route === 'chats' && lastActivatedRoute === 'chat-thread';
 
   document.querySelectorAll('.view').forEach((v) => {
     v.classList.toggle('is-active', v.dataset.view === route);
@@ -12455,7 +13132,7 @@ function activateView() {
   const paintRoute = () => {
     if (route === 'register-details') renderRegisterDetails();
 
-    if (route === 'chats') renderChatsList();
+    if (route === 'chats') void renderChatsList({ force: reopeningChatsFromThread });
     if (route === 'home') {
       syncUserAvatars();
       renderMySarahPage();
@@ -12518,6 +13195,7 @@ function activateView() {
   } else {
     requestAnimationFrame(paintRoute);
   }
+  lastActivatedRoute = route;
 }
 
 function formatProfileCount(n) {
@@ -13180,6 +13858,7 @@ function openDiscoverCompany(id) {
   if (!id) return;
   location.hash = `discover/${id}`;
 }
+globalThis.openDiscoverCompany = openDiscoverCompany;
 
 /**
  * SNET-01b + public Discover: live mode = the Sarah Network directory (public listed businesses, readable signed
@@ -13499,9 +14178,9 @@ async function handleLiveUnsubscribe(companyId) {
 
 /** Map a /api/discover/companies card into the shape the Discover/detail renderers expect. */
 function mapLiveDiscoverCard(card) {
-  const fallbackImg = SARAH_AVATAR_SRC || 'assets/sarah-avatar.svg';
-  const cover = resolveListingMediaUrl(card.coverUrl || card.logoUrl) || fallbackImg;
-  const logo = resolveListingMediaUrl(card.logoUrl) || fallbackImg;
+  const listingFallback = businessListingAvatarFallback();
+  const cover = resolveListingMediaUrl(card.coverUrl || card.logoUrl) || listingFallback;
+  const logo = resolveListingMediaUrl(card.logoUrl) || listingFallback;
   return {
     id: card.companyId,
     companyId: card.companyId,
@@ -13516,17 +14195,17 @@ function mapLiveDiscoverCard(card) {
     locationLabel: card.location || '',
     verified: Boolean(card.verified),
     image: cover,
-    imageFallback: fallbackImg,
+    imageFallback: listingFallback,
     avatar: logo,
     gallery: (card.gallery || [])
       .map((g) => resolveListingMediaUrl(typeof g === 'string' ? g : g.imageUrl))
       .filter(Boolean),
-    products: sortDiscoverProducts(card.products || []).map((p) => ({
+    products: (card.products || []).map((p) => ({
       id: p.id || p.name,
       name: p.name,
       price: p.price || '',
-      image: resolveDiscoverProductImage(p.imageUrl, card.coverUrl || card.logoUrl),
-      imageFallback: prototypeAsset('assets/dental-products/fallback.svg'),
+      image: resolveDiscoverProductImage(p.imageUrl, card.logoUrl || card.coverUrl),
+      imageFallback: 'assets/dental-products/fallback.svg',
       description: p.description || '',
       promotion: p.promotion || '',
     })),
@@ -13557,6 +14236,24 @@ function discoverFind(id) {
   if (!key) return undefined;
   if (discoverLiveActive()) return liveDiscover.byId.get(key);
   return (MOCK_DISCOVER_COMPANIES || []).find((c) => c.id === key);
+}
+
+function mergeLiveDiscoverCompany(card) {
+  if (!card?.companyId) return null;
+  const mapped = mapLiveDiscoverCard(card);
+  liveDiscover.byId.set(mapped.id, mapped);
+  const idx = liveDiscover.companies.findIndex((c) => c.id === mapped.id);
+  if (idx >= 0) liveDiscover.companies[idx] = mapped;
+  else liveDiscover.companies.push(mapped);
+  return mapped;
+}
+
+async function fetchLiveDiscoverCompanyDetail(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id || !discoverLiveActive() || !window.SarahLive?.fetchDiscoverCompany) return null;
+  const res = await window.SarahLive.fetchDiscoverCompany(id);
+  if (res.error || !res.data?.company) return null;
+  return mergeLiveDiscoverCompany(res.data.company);
 }
 
 function discoverCategoriesSource() {
@@ -13883,10 +14580,18 @@ function renderDiscover() {
   });
 }
 
-function renderCompanyDetail(companyId) {
+async function renderCompanyDetail(companyId) {
   const root = document.getElementById('companyDetailRoot');
   if (!root) return;
-  const company = discoverFind(companyId);
+  let company = discoverFind(companyId);
+  if (discoverLiveActive() && companyId) {
+    if (!company) {
+      root.innerHTML = '<div class="company-detail-body"><p>Loading business…</p></div>';
+    }
+    await fetchLiveDiscoverCompanyDetail(companyId);
+    if (!liveDiscover.loaded) await refreshLiveDiscover();
+    company = discoverFind(companyId);
+  }
   if (!company && discoverLiveActive() && !liveDiscover.loaded) {
     root.innerHTML = '<div class="company-detail-body"><p>Loading business…</p></div>';
     ensureLiveDiscoverFresh();
@@ -13945,6 +14650,7 @@ function renderCompanyDetail(companyId) {
       return `
       <article class="product-card">
         <div class="product-card-media">
+          ${p.promotion ? `<span class="product-card-promo">${escapeHtml(p.promotion)}</span>` : ''}
           <img ${discoverImgAttrs(p.image || p.imageUrl, { imageFallback: p.imageFallback || 'assets/dental-products/fallback.svg' })} />
         </div>
         <div class="product-card-body">
@@ -14019,7 +14725,7 @@ function renderCompanyDetail(companyId) {
         products.length
           ? `<section class="company-block company-section company-products-block">
         <h2>Products</h2>
-        <p class="company-section-lead">Available to order — like items or buy through Sarah (mock checkout).</p>
+        <p class="company-section-lead">${company.live ? 'Services and offers published from this business on Sarah Network. Ask Company Sarah to order or book.' : 'Available to order — like items or buy through Sarah (mock checkout).'}</p>
         <div class="product-grid">${productsHtml}</div>
       </section>`
           : ''
@@ -14131,7 +14837,7 @@ function syncUserAvatars() {
       img.onerror = function onUserAvatarErr() {
         if (this.dataset.fb) return;
         this.dataset.fb = '1';
-        this.src = prototypeAsset(MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg');
+        this.src = prototypeAsset(SARAH_AVATAR_SRC);
       };
     }
   });
@@ -14299,7 +15005,7 @@ function bindSarahLiveAuth() {
       firstName,
       lastName,
       preferredName: firstName,
-      fullName: [firstName, lastName].join(' '),
+      fullName: [firstName, lastName].join(' ').trim(),
       city,
       country,
       onboardingCompletedAt: new Date().toISOString(),
@@ -14486,6 +15192,10 @@ function init() {
     .then((m) => m.initSarahReminders())
     .catch((err) => console.warn('[Sarah] reminders module', err));
 
+  document.getElementById('msWorkNewReminderBtn')?.addEventListener('click', () => {
+    goToMySarahWork('Remind me in 15 minutes — ');
+  });
+
   document.getElementById('msTryReminderDemo')?.addEventListener('click', async () => {
     const dueAt = new Date(Date.now() + 60_000).toISOString();
     if (personalSarahLiveActive() && window.SarahLive?.createPersonalReminder) {
@@ -14502,6 +15212,12 @@ function init() {
       if (rem?.dueAt) {
         import('./sna-reminders.mjs')
           .then((m) => {
+            m.syncServerReminderSchedule({
+              id: rem.id,
+              title: rem.title,
+              body: rem.notes,
+              dueAt: rem.dueAt,
+            });
             m.scheduleReminder({
               id: rem.id || `srv-${Date.now()}`,
               title: rem.title || 'Reminder',
@@ -14555,16 +15271,15 @@ function init() {
           markPushStarred(item.id);
           const title = item.title || 'Reminder';
           const body = item.notes || item.body || title;
-          if (prefs.reminders !== false) tryOsPushAlert(title, body);
-          if (!document.hidden) {
-            alarm.triggerServerReminderAlarm({ id: item.id, title, body });
-          }
+          if (prefs.reminders !== false) void tryOsPushAlert('Sarah Reminder', body || title);
+          alarm.triggerServerReminderAlarm({ id: item.id, title, body });
         }
       } catch {
         showProtoToast(`${res.delivered} reminder(s) due — check My Notifications.`);
       }
       syncNotificationBadge();
       if (isMyNotificationsOpen()) renderMyNotificationsPanel();
+      void refreshSarahTasksPanelIfOpen();
     };
     void pollServerReminders();
     setInterval(pollServerReminders, 15000);

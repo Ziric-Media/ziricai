@@ -586,6 +586,52 @@ export async function pollDuePersonalReminders() {
   return { delivered: res.data?.delivered ?? 0, items: res.data?.items || [] };
 }
 
+export async function fetchPersonalReminders({ limit = 50 } = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const cap = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const res = await apiRequest(`/api/personal-sarah/reminders?limit=${cap}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { reminders: res.data?.reminders || [] };
+}
+
+export async function fetchPersonalSarahTasks({ limit = 50, status } = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const cap = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  let path = `/api/personal-sarah/tasks?limit=${cap}`;
+  if (status) path += `&status=${encodeURIComponent(status)}`;
+  const res = await apiRequest(path, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { tasks: res.data?.tasks || [] };
+}
+
+export async function createPersonalSarahTask(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function updatePersonalSarahTask(taskId, patch = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
 export async function pollSarahNewsDelivery() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -698,7 +744,7 @@ export async function fetchSarahNewsStory(storyId, slot = '') {
   const q = slot ? `?slot=${encodeURIComponent(slot)}` : '';
   const res = await apiRequest(`/api/personal-sarah/news/stories/${id}${q}`, {
     silent: true,
-    timeoutMs: 120000,
+    timeoutMs: 25000,
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   const body = res.data || {};
@@ -852,6 +898,8 @@ export async function sendPersonalMessage(message, options = {}) {
     creditsLast: payload.creditsLast,
     creditsShadow: payload.creditsShadow,
     recommendationsUi: payload.recommendationsUi || null,
+    actions: Array.isArray(payload.actions) ? payload.actions : [],
+    workCompleted: Boolean(payload.workCompleted),
   };
 }
 
@@ -1064,6 +1112,12 @@ export async function fetchDiscoverCompanies({ q = '', category = '', limit = 50
   if (limit) params.set('limit', String(limit));
   const qs = params.toString();
   return apiRequest(`/api/discover/companies${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchDiscoverCompany(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}`);
 }
 
 /* ---------- SNET-11 — relationships (follow / subscribe) keyed by SN-ID ---------- */
@@ -1432,6 +1486,10 @@ function mountPublicApi() {
     resolvePersonalWorkApproval,
     fetchPersonalWorkEstimate,
     createPersonalReminder,
+    fetchPersonalReminders,
+    fetchPersonalSarahTasks,
+    createPersonalSarahTask,
+    updatePersonalSarahTask,
     pollDuePersonalReminders,
     pollSarahNewsDelivery,
     checkPersonalReminderGeofence,
@@ -1469,6 +1527,7 @@ function mountPublicApi() {
     resolveApiBase,
     fetchChatConversations,
     fetchDiscoverCompanies,
+    fetchDiscoverCompany,
     fetchStatusFeed,
     reactToStatusFeedPost,
     recordDiscoverProfileView,

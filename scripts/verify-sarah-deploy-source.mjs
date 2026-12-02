@@ -12,7 +12,13 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USERS = path.join(ROOT, 'users');
 const PROTOTYPE = path.join(ROOT, 'prototype', 'sarah-app-ux');
 
-const MUST_MATCH = ['js/app.js', 'js/boot-inline.js', 'css/app.css'];
+const MUST_MATCH = [
+  'js/app.js',
+  'js/boot-inline.js',
+  'js/sarah-tasks.mjs',
+  'css/app.css',
+  'css/st-tasks.css',
+];
 
 function hashFile(p) {
   return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');

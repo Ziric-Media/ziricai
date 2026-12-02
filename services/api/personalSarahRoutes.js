@@ -24,6 +24,10 @@ import { deliverGeofenceReminders } from "../sarah/personal/personalSarahGeofenc
 import {
     createPersonalReminderFromApi,
     listPersonalReminders,
+    createPersonalSarahTask,
+    listPersonalSarahTasks,
+    getPersonalSarahTask,
+    updatePersonalSarahTask,
 } from "../sarah/personal/personalSarahTaskStore.js";
 import { persistPersonalSarahSession } from "../sarah/personal/personalSarahSessionStore.js";
 import { getSarahNewsProfile, setSarahNewsProfile } from "../sarah/news/sarahNewsProfileService.js";
@@ -631,7 +635,18 @@ export async function handleCancelPersonalSarahWork(req, res) {
 
 export async function handleCreatePersonalSarahReminder(req, res) {
     try {
-        const task = await createPersonalReminderFromApi(req.consumerAuth.uid, req.body || {});
+        const uid = req.consumerAuth.uid;
+        const profile = req.consumerAuth.profile || {};
+        const timeZone = profile.timeZone || profile.timezone || "Africa/Johannesburg";
+        const task = await createPersonalReminderFromApi(uid, { ...(req.body || {}), timeZone });
+        try {
+            const { schedulePersonalTaskReminderNotifications } = await import(
+                "../sarah/personal/personalSarahTaskReminders.js"
+            );
+            await schedulePersonalTaskReminderNotifications(uid, task);
+        } catch (err) {
+            console.warn("[api/personal-sarah/reminders]", err?.message || err);
+        }
         res.status(201).json({ reminder: task });
     } catch (err) {
         const status = err.status || 500;
@@ -645,6 +660,309 @@ export async function handleListPersonalSarahReminders(req, res) {
         res.json({ reminders });
     } catch (err) {
         res.status(500).json({ error: err.message || "Could not list reminders", code: "REMINDER_LIST_ERROR" });
+    }
+}
+
+export async function handleCreatePersonalSarahTask(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const profile = req.consumerAuth.profile || {};
+        const timeZone = profile.timeZone || profile.timezone || "Africa/Johannesburg";
+        const body = { ...(req.body || {}), timeZone };
+        if (body.taskKind === "reminder" && body.dueAt) {
+            let dueAt = body.dueAt;
+            try {
+                const { resolveReminderDueAt } = await import("../sarah/personal/personalSarahTools.js");
+                dueAt = resolveReminderDueAt(body.dueAt, {
+                    userMessage: body.notes || body.dueAt,
+                    title: body.title,
+                    timeZone,
+                });
+            } catch {
+                /* keep raw */
+            }
+            body.dueAt = dueAt;
+            body.status = body.status || "scheduled";
+        }
+        let task = await createPersonalSarahTask(uid, body);
+        try {
+            const { applyTaskIntelligence } = await import("../sarah/personal/personalSarahTaskIntelligence.js");
+            task = await applyTaskIntelligence(uid, task);
+        } catch (err) {
+            console.warn("[api/personal-sarah/tasks]", "intelligence", err?.message || err);
+        }
+        const assignToSarah = body.assignToSarah !== false;
+        let assigned = null;
+        if (assignToSarah) {
+            try {
+                const { assignPersonalSarahTask } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+                assigned = await assignPersonalSarahTask(uid, task.id);
+            } catch (err) {
+                console.warn("[api/personal-sarah/tasks]", "assign", err?.message || err);
+            }
+        }
+        if (task.taskKind === "reminder" || task.type === "reminder" || (task.reminderSchedule || []).length) {
+            try {
+                const { schedulePersonalTaskReminderNotifications } = await import(
+                    "../sarah/personal/personalSarahTaskReminders.js"
+                );
+                await schedulePersonalTaskReminderNotifications(uid, task);
+            } catch (err) {
+                console.warn("[api/personal-sarah/tasks]", err?.message || err);
+            }
+        }
+        res.status(201).json({
+            task: assigned?.task || task,
+            session: assigned?.session ? { id: assigned.session.id, messages: assigned.session.messages } : null,
+        });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Could not create task", code: err.code || "TASK_CREATE_ERROR" });
+    }
+}
+
+export async function handleAssignPersonalSarahTask(req, res) {
+    try {
+        const { assignPersonalSarahTask } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+        const data = await assignPersonalSarahTask(req.consumerAuth.uid, req.params?.id);
+        res.json({
+            task: data.task,
+            session: data.session
+                ? {
+                      id: data.session.id,
+                      messages: data.session.messages,
+                      title: data.session.title,
+                  }
+                : null,
+        });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Assign failed", code: err.code || "TASK_ASSIGN_ERROR" });
+    }
+}
+
+export async function handlePersonalSarahTaskWorkspace(req, res) {
+    try {
+        const { getPersonalSarahTaskWorkspace } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+        const data = await getPersonalSarahTaskWorkspace(req.consumerAuth.uid, req.params?.id);
+        if (!data) return res.status(404).json({ error: "Task not found", code: "TASK_NOT_FOUND" });
+        res.json({
+            task: data.task,
+            session: data.session
+                ? {
+                      id: data.session.id,
+                      title: data.session.title,
+                      messages: data.session.messages || [],
+                  }
+                : null,
+            networkMatch: data.networkMatch || null,
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Workspace load failed", code: "TASK_WORKSPACE_ERROR" });
+    }
+}
+
+export async function handleGetTaskPersonalisation(req, res) {
+    try {
+        const { getTaskPersonalisation } = await import("../sarah/personal/personalSarahTaskPersonalisation.js");
+        const data = await getTaskPersonalisation(req.consumerAuth.uid);
+        res.json(data);
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Personalisation load failed", code: "TASK_PERSONALISATION_ERROR" });
+    }
+}
+
+export async function handleSaveTaskTemplate(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const task = await getPersonalSarahTask(uid, req.params?.id);
+        if (!task) return res.status(404).json({ error: "Task not found", code: "TASK_NOT_FOUND" });
+        const { saveTaskAsTemplate } = await import("../sarah/personal/personalSarahTaskPersonalisation.js");
+        const template = await saveTaskAsTemplate(uid, task, { name: req.body?.name });
+        res.status(201).json({ template });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Save template failed", code: err.code || "TEMPLATE_SAVE_ERROR" });
+    }
+}
+
+export async function handleCreateTaskFromTemplate(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const templateId = String(req.body?.templateId || "").trim();
+        if (!templateId) return res.status(400).json({ error: "templateId required", code: "TEMPLATE_ID_REQUIRED" });
+        const { createTaskFromTemplate } = await import("../sarah/personal/personalSarahTaskPersonalisation.js");
+        let task = await createTaskFromTemplate(uid, templateId, {
+            dueAt: req.body?.dueAt || null,
+            assignToSarah: req.body?.assignToSarah !== false,
+        });
+        try {
+            const { applyTaskIntelligence } = await import("../sarah/personal/personalSarahTaskIntelligence.js");
+            task = await applyTaskIntelligence(uid, task);
+        } catch {
+            /* ignore */
+        }
+        if (req.body?.assignToSarah !== false) {
+            try {
+                const { assignPersonalSarahTask } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+                const assigned = await assignPersonalSarahTask(uid, task.id);
+                task = assigned.task;
+            } catch (err) {
+                console.warn("[api/personal-sarah/tasks/from-template]", err?.message || err);
+            }
+        }
+        res.status(201).json({ task });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Create from template failed", code: err.code || "TEMPLATE_CREATE_ERROR" });
+    }
+}
+
+export async function handleCreateTaskFromRoutine(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const taskType = String(req.body?.taskType || "").trim();
+        if (!taskType) return res.status(400).json({ error: "taskType required", code: "ROUTINE_TYPE_REQUIRED" });
+        const { createTaskFromRoutine } = await import("../sarah/personal/personalSarahTaskPersonalisation.js");
+        let task = await createTaskFromRoutine(uid, taskType, {
+            dueAt: req.body?.dueAt || null,
+            categoryId: req.body?.categoryId,
+            taskKind: req.body?.taskKind,
+            assignToSarah: req.body?.assignToSarah !== false,
+        });
+        try {
+            const { applyTaskIntelligence } = await import("../sarah/personal/personalSarahTaskIntelligence.js");
+            task = await applyTaskIntelligence(uid, task);
+        } catch {
+            /* ignore */
+        }
+        if (req.body?.assignToSarah !== false) {
+            const { assignPersonalSarahTask } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+            const assigned = await assignPersonalSarahTask(uid, task.id);
+            task = assigned.task;
+        }
+        res.status(201).json({ task });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Routine create failed", code: err.code || "ROUTINE_CREATE_ERROR" });
+    }
+}
+
+export async function handleRegeneratePersonalSarahTaskIntelligence(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const task = await getPersonalSarahTask(uid, req.params?.id);
+        if (!task) return res.status(404).json({ error: "Task not found", code: "TASK_NOT_FOUND" });
+        const { applyTaskIntelligence } = await import("../sarah/personal/personalSarahTaskIntelligence.js");
+        const updated = await applyTaskIntelligence(uid, task);
+        res.json({ task: updated });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Intelligence refresh failed", code: "TASK_INTEL_ERROR" });
+    }
+}
+
+export async function handlePersonalSarahTaskNetworkSearch(req, res) {
+    try {
+        const q = String(req.query?.q || "").trim();
+        if (q.length < 2) return res.json({ matches: [], query: q, total: 0 });
+        const { matchOrganisationOnNetwork } = await import("../sarah/personal/personalSarahTaskNetworkMatch.js");
+        const data = await matchOrganisationOnNetwork(q, { limit: 8 });
+        res.json(data);
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Network search failed", code: "TASK_NETWORK_SEARCH_ERROR" });
+    }
+}
+
+export async function handlePersonalSarahTaskChat(req, res) {
+    try {
+        const message = String(req.body?.message || "").trim();
+        if (!message) return res.status(400).json({ error: "Message required", code: "MESSAGE_REQUIRED" });
+        const { handlePersonalSarahTaskMessage } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+        const data = await handlePersonalSarahTaskMessage(req.consumerAuth.uid, req.params?.id, message, {
+            uid: req.consumerAuth.uid,
+            consumerProfile: req.consumerAuth.profile || {},
+        });
+        res.json({
+            task: data.task,
+            reply: data.reply,
+            session: data.session
+                ? {
+                      id: data.session.id,
+                      messages: data.session.messages || [],
+                  }
+                : null,
+        });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Task chat failed", code: err.code || "TASK_CHAT_ERROR" });
+    }
+}
+
+export async function handleListPersonalSarahTasks(req, res) {
+    try {
+        const tasks = await listPersonalSarahTasks(req.consumerAuth.uid, {
+            limit: req.query.limit,
+            status: req.query.status,
+        });
+        res.json({ tasks });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Could not list tasks", code: "TASK_LIST_ERROR" });
+    }
+}
+
+export async function handleGetPersonalSarahTask(req, res) {
+    try {
+        const task = await getPersonalSarahTask(req.consumerAuth.uid, req.params?.id);
+        if (!task) return res.status(404).json({ error: "Task not found", code: "TASK_NOT_FOUND" });
+        res.json({ task });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Could not load task", code: "TASK_GET_ERROR" });
+    }
+}
+
+export async function handlePatchPersonalSarahTask(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const patch = req.body || {};
+        const task = await updatePersonalSarahTask(uid, req.params?.id, patch);
+        try {
+            const { notifyPersonalSarahTaskUpdate } = await import("../sarah/personal/personalSarahTaskOrchestrator.js");
+            const id = req.params?.id;
+            if (patch.lifecycleState === "completed" || patch.status === "completed") {
+                void notifyPersonalSarahTaskUpdate(uid, id, "You marked this task complete.", "Task completed");
+            } else if (patch.lifecycleState === "cancelled" || patch.status === "cancelled") {
+                void notifyPersonalSarahTaskUpdate(uid, id, "This task was cancelled.", "Task cancelled");
+            }
+        } catch {
+            /* ignore */
+        }
+        try {
+            const { recordTaskLearning } = await import("../sarah/personal/personalSarahTaskPersonalisation.js");
+            if (patch.lifecycleState === "completed" || patch.status === "completed") {
+                void recordTaskLearning(uid, task);
+            }
+        } catch {
+            /* ignore */
+        }
+        if (
+            patch.dueAt !== undefined ||
+            patch.reminderSchedule !== undefined ||
+            patch.status === "open" ||
+            patch.status === "scheduled"
+        ) {
+            try {
+                const { schedulePersonalTaskReminderNotifications } = await import(
+                    "../sarah/personal/personalSarahTaskReminders.js"
+                );
+                await schedulePersonalTaskReminderNotifications(uid, task);
+            } catch (err) {
+                console.warn("[api/personal-sarah/tasks/patch]", err?.message || err);
+            }
+        }
+        res.json({ task });
+    } catch (err) {
+        const status = err.status || 500;
+        res.status(status).json({ error: err.message || "Could not update task", code: err.code || "TASK_UPDATE_ERROR" });
     }
 }
 
@@ -782,6 +1100,20 @@ export function mountPersonalSarahRoutes(app) {
 
     app.post("/api/personal-sarah/reminders", requireConsumerScope(), handleCreatePersonalSarahReminder);
     app.get("/api/personal-sarah/reminders", requireConsumerScope(), handleListPersonalSarahReminders);
+
+    app.post("/api/personal-sarah/tasks", requireConsumerScope(), handleCreatePersonalSarahTask);
+    app.get("/api/personal-sarah/tasks", requireConsumerScope(), handleListPersonalSarahTasks);
+    app.get("/api/personal-sarah/tasks/network-search", requireConsumerScope(), handlePersonalSarahTaskNetworkSearch);
+    app.get("/api/personal-sarah/tasks/personalisation", requireConsumerScope(), handleGetTaskPersonalisation);
+    app.post("/api/personal-sarah/tasks/from-template", requireConsumerScope(), handleCreateTaskFromTemplate);
+    app.post("/api/personal-sarah/tasks/from-routine", requireConsumerScope(), handleCreateTaskFromRoutine);
+    app.post("/api/personal-sarah/tasks/:id/save-template", requireConsumerScope(), handleSaveTaskTemplate);
+    app.post("/api/personal-sarah/tasks/:id/intelligence", requireConsumerScope(), handleRegeneratePersonalSarahTaskIntelligence);
+    app.get("/api/personal-sarah/tasks/:id", requireConsumerScope(), handleGetPersonalSarahTask);
+    app.patch("/api/personal-sarah/tasks/:id", requireConsumerScope(), handlePatchPersonalSarahTask);
+    app.post("/api/personal-sarah/tasks/:id/assign", requireConsumerScope(), handleAssignPersonalSarahTask);
+    app.get("/api/personal-sarah/tasks/:id/workspace", requireConsumerScope(), handlePersonalSarahTaskWorkspace);
+    app.post("/api/personal-sarah/tasks/:id/chat", requireConsumerScope(), handlePersonalSarahTaskChat);
     app.get("/api/personal-sarah/reminders/due", requireConsumerScope(), handleDuePersonalSarahReminders);
 
     app.post("/api/personal-sarah/reminders/geo-check", requireConsumerScope(), handleGeofencePersonalSarahReminders);
