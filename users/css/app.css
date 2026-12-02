@@ -6040,7 +6040,7 @@ body.is-feed-comment-open {
 }
 
 .view.is-active[data-view='chat-thread'] {
-  --thread-compose-stack: 152px;
+  --thread-compose-stack: 88px;
 }
 
 .view.is-active[data-view='chat-thread'] .thread-screen-body {
@@ -6058,8 +6058,8 @@ body.is-feed-comment-open {
   left: -16px;
   right: -16px;
   bottom: 0;
-  height: calc(100% + 36px);
-  background: linear-gradient(180deg, transparent 0%, var(--color-bg) 42%);
+  height: calc(100% + 10px);
+  background: linear-gradient(180deg, transparent 0%, var(--color-bg) 28%);
   pointer-events: none;
   z-index: 0;
 }

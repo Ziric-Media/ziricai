@@ -57,6 +57,7 @@ import { getConsumerEntitlements } from "../revenue/entitlementEngine.js";
 import { auditLog } from "../audit/auditLog.js";
 import { enrichMessageWithAttachments } from "../users/chatAttachmentUnderstanding.js";
 import { getSarahHomeCards } from "../sarah/home/sarahHomeIntelligenceService.js";
+import { maybeKickPersonalSarahWorkRun } from "../sarah/personal/personalSarahWorkRunKick.js";
 
 const personalSarahRateLimit = authRateLimit("auth");
 
@@ -199,13 +200,14 @@ export async function handleGetPersonalSarahSession(req, res) {
         if (!sessionId) {
             return res.status(400).json({ error: "Session id required", code: "SESSION_ID_REQUIRED" });
         }
-        const session = await getPersonalSarahSessionForUser(req.consumerAuth.uid, sessionId);
+        let session = await getPersonalSarahSessionForUser(req.consumerAuth.uid, sessionId);
         if (!session) {
             return res.status(404).json({
                 error: "Conversation not found",
                 code: "SESSION_NOT_FOUND",
             });
         }
+        session = await maybeKickPersonalSarahWorkRun(session);
         res.json({ session: serializePersonalSarahSessionDetail(session) });
     } catch (err) {
         res.status(500).json({ error: err.message || "Failed to load session", code: "SESSION_LOAD_ERROR" });
@@ -291,6 +293,7 @@ export async function handleSubmitPersonalSarahWork(req, res) {
         session.workPausedAt = null;
         session.workPauseReason = null;
         session.status = "running";
+        syncWorkWorkspace(session);
         const approvalsCreated = ensureWorkApprovalsOnSubmit(session);
         appendWorkActivity(session, { kind: "submit", label: "You submitted this assignment to Sarah" });
         syncWorkWorkspace(session);

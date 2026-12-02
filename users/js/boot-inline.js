@@ -43,17 +43,7 @@
   window.dismissAppBootSplash = dismissAppBootSplash;
 
   function scheduleBootSplashDismiss() {
-    window.addEventListener('sarah-live-ready', dismissAppBootSplash);
-    window.addEventListener('sarah-live-skipped', dismissAppBootSplash);
-    window.addEventListener('pageshow', function (e) {
-      if (e.persisted) dismissAppBootSplash();
-    });
-    window.addEventListener('load', dismissAppBootSplash);
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', dismissAppBootSplash);
-    } else {
-      dismissAppBootSplash();
-    }
+    /* App dismisses splash after auth + route resolve; keep a hard failsafe only. */
     window.setTimeout(dismissAppBootSplash, BOOT_SPLASH_MAX_MS);
   }
   scheduleBootSplashDismiss();
