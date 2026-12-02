@@ -2922,6 +2922,19 @@ function showWorkTasksHub(prompt = '') {
 async function openSarahTaskFromDeepLink(taskId) {
   const id = String(taskId || '').trim();
   if (!id) return;
+  const { signedIn } = await waitForSarahAuthReady();
+  if (!signedIn) {
+    showProtoToast('Sign in to open this task.');
+    setRoute('auth');
+    return;
+  }
+  if (window.SarahLive?.fetchPersonalSarahTaskWorkspace) {
+    const probe = await window.SarahLive.fetchPersonalSarahTaskWorkspace(id);
+    if (probe?.error || !probe?.task) {
+      showProtoToast(probe?.error || 'Task not found or not available on your account.');
+      return;
+    }
+  }
   if (getRoute() !== 'home') setRoute('home');
   showWorkTasksHub();
   const mod = await loadSarahTasksModule();

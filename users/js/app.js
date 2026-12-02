@@ -950,6 +950,10 @@ function scanNewLiveNotifications(items) {
     known.add(id);
     if (!announce || n.read) continue;
     const row = mapLiveNotifToRow(n);
+    if (row.kind === 'task') {
+      void tryOsPushAlert(row.title, row.body);
+      continue;
+    }
     void attentionForSubscriberNotif(row.kind, {
       id: row.id,
       title: row.title,
@@ -1131,6 +1135,7 @@ function classifyLiveNotif(n) {
   const ch = String(n.channel || '').toLowerCase();
   const type = String(n.type || '').toLowerCase();
   if (ch === 'announcements' || type.includes('announcement')) return 'announcement';
+  if (type.includes('task') || ch === 'tasks' || type === 'task_update') return 'task';
   if (type.includes('work') || ch === 'sarah_work') return 'work';
   if (type.includes('reminder') || ch === 'reminders' || ch === 'sarah_reminders') return 'reminder';
   if (type.includes('usage') || ch === 'sarah_usage' || type === 'usage_alert') return 'usage';
@@ -1174,9 +1179,15 @@ function handlePushPayload(payload = {}) {
   if (deepLink.startsWith('news') && typeof globalThis.setRoute === 'function') {
     globalThis.setRoute('news');
   }
+  if (deepLink.startsWith('tasks/')) {
+    const taskId = decodeURIComponent(deepLink.slice('tasks/'.length).split('/')[0] || '').trim();
+    if (taskId) void openSarahTaskFromDeepLink(taskId);
+  }
   const kind =
     rawType === 'sarah_reminder' || rawType === 'reminders' || rawType.includes('reminder') || channel === 'reminders'
       ? 'reminder'
+      : rawType === 'sarah_task' || channel === 'tasks' || rawType.includes('task')
+        ? 'task'
       : rawType.includes('announcement') || channel === 'announcements'
         ? 'announcement'
         : rawType === 'sarah_usage' || rawType.includes('usage')
@@ -1184,7 +1195,9 @@ function handlePushPayload(payload = {}) {
           : 'notification';
   const prefs = { ...defaultSnaGlobalPrefs(), ...(loadSnaGlobalPrefs() || {}) };
   const org = data.orgName || data.organisationName || '';
-  if (kind === 'reminder' && prefs.reminders !== false) {
+  if (kind === 'task') {
+    void tryOsPushAlert(title, body);
+  } else if (kind === 'reminder' && prefs.reminders !== false) {
     void attentionForSubscriberNotif('reminder', { id, title, body: body || title, org });
   } else if (kind === 'announcement' && prefs.announcements !== false) {
     void attentionForSubscriberNotif('announcement', { id, title, body: body || title, org });
@@ -1230,14 +1243,18 @@ function mapLiveNotifToRow(n) {
     live: true,
     viaPush: isPushStarred(id),
     actionLabel:
-      kind === 'work'
-        ? 'View report'
-        : kind === 'reminder'
-          ? 'Open reminder'
-          : kind === 'usage'
-            ? 'View plan'
-            : 'View details',
+      kind === 'task'
+        ? 'Open task'
+        : kind === 'work'
+          ? 'View report'
+          : kind === 'reminder'
+            ? 'Open reminder'
+            : kind === 'usage'
+              ? 'View plan'
+              : 'View details',
     threadId: n.workSessionId || null,
+    taskId: n.taskId || null,
+    deepLink: n.deepLink || null,
   };
 }
 
@@ -1392,6 +1409,19 @@ function showNotificationDetail(row) {
     actionBtn.textContent = label;
     actionBtn.classList.toggle('hidden', false);
     actionBtn.onclick = async () => {
+      if (row.kind === 'task') {
+        const taskId =
+          row.taskId ||
+          (String(row.deepLink || '').toLowerCase().startsWith('tasks/')
+            ? row.deepLink.slice('tasks/'.length).split('/')[0]
+            : '');
+        if (taskId) {
+          hideNotificationDetail();
+          closeMsDrawer();
+          await openSarahTaskFromDeepLink(taskId);
+        }
+        return;
+      }
       if (isWork) {
         const sessionId = row.threadId || row.workSessionId;
         if (sessionId) await openWorkReport(sessionId);
@@ -1466,6 +1496,16 @@ async function openInboxNotification(id, kind) {
     if (!res?.error && typeof res.unread === 'number') liveNotifs.unread = res.unread;
   }
   syncNotificationBadge();
+  if (row?.kind === 'task') {
+    const taskId =
+      row.taskId ||
+      (String(row.deepLink || '').toLowerCase().startsWith('tasks/') ? row.deepLink.slice('tasks/'.length).split('/')[0] : '');
+    if (taskId) {
+      closeMsDrawer();
+      void openSarahTaskFromDeepLink(taskId);
+      return;
+    }
+  }
   if (row) {
     if (row.live && kind === 'work') {
       const liveRow = liveNotifs.items.find((n) => n.notificationId === id);
@@ -1709,15 +1749,23 @@ function renderLiveNotifications(host) {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.liveNotifId;
       const item = liveNotifs.items.find((n) => n.notificationId === id);
-      if (!item || item.read) return;
-      item.read = true;
-      liveNotifs.unread = Math.max(0, liveNotifs.unread - 1);
-      btn.classList.remove('is-unread');
-      syncNotificationBadge();
-      const res = await window.SarahLive.markNotificationsRead({ ids: [id] });
-      if (!res.error && typeof res.unread === 'number') {
-        liveNotifs.unread = res.unread;
+      if (!item) return;
+      if (!item.read) {
+        item.read = true;
+        liveNotifs.unread = Math.max(0, liveNotifs.unread - 1);
+        btn.classList.remove('is-unread');
         syncNotificationBadge();
+        const res = await window.SarahLive.markNotificationsRead({ ids: [id] });
+        if (!res.error && typeof res.unread === 'number') {
+          liveNotifs.unread = res.unread;
+          syncNotificationBadge();
+        }
+      }
+      const dl = String(item.deepLink || '').toLowerCase();
+      const taskId = item.taskId || (dl.startsWith('tasks/') ? dl.slice('tasks/'.length).split('/')[0] : '');
+      if (taskId) {
+        closeProtoNotifSheet();
+        void openSarahTaskFromDeepLink(taskId);
       }
     });
   });
@@ -2869,6 +2917,28 @@ function showWorkTasksHub(prompt = '') {
     location.hash = hash;
   }
   applyMySarahPanel('tasks', prompt || '');
+}
+
+async function openSarahTaskFromDeepLink(taskId) {
+  const id = String(taskId || '').trim();
+  if (!id) return;
+  const { signedIn } = await waitForSarahAuthReady();
+  if (!signedIn) {
+    showProtoToast('Sign in to open this task.');
+    setRoute('auth');
+    return;
+  }
+  if (window.SarahLive?.fetchPersonalSarahTaskWorkspace) {
+    const probe = await window.SarahLive.fetchPersonalSarahTaskWorkspace(id);
+    if (probe?.error || !probe?.task) {
+      showProtoToast(probe?.error || 'Task not found or not available on your account.');
+      return;
+    }
+  }
+  if (getRoute() !== 'home') setRoute('home');
+  showWorkTasksHub();
+  const mod = await loadSarahTasksModule();
+  mod.openSarahTaskWorkspace?.(id);
 }
 
 function goToMySarahWork(prompt) {
@@ -5188,6 +5258,13 @@ function sarahTasksHubOptions() {
     createReminder: (body) => window.SarahLive?.createPersonalReminder?.(body),
     createTask: (body) => window.SarahLive?.createPersonalSarahTask?.(body),
     updateTask: (id, patch) => window.SarahLive?.updatePersonalSarahTask?.(id, patch),
+    fetchTaskWorkspace: (id) => window.SarahLive?.fetchPersonalSarahTaskWorkspace?.(id),
+    sendTaskMessage: (id, message) => window.SarahLive?.sendPersonalSarahTaskMessage?.(id, message),
+    regenerateTaskIntelligence: (id) => window.SarahLive?.regeneratePersonalSarahTaskIntelligence?.(id),
+    fetchTaskPersonalisation: () => window.SarahLive?.fetchTaskPersonalisation?.(),
+    saveTaskTemplate: (id, name) => window.SarahLive?.savePersonalTaskTemplate?.(id, name),
+    createTaskFromTemplate: (templateId, body) => window.SarahLive?.createPersonalTaskFromTemplate?.(templateId, body),
+    createTaskFromRoutine: (taskType, body) => window.SarahLive?.createPersonalTaskFromRoutine?.(taskType, body),
     onReminderCreated: async (rem) => {
       if (rem?.id) {
         try {
@@ -13794,6 +13871,7 @@ function openDiscoverCompany(id) {
   if (!id) return;
   location.hash = `discover/${id}`;
 }
+globalThis.openDiscoverCompany = openDiscoverCompany;
 
 /**
  * SNET-01b + public Discover: live mode = the Sarah Network directory (public listed businesses, readable signed
@@ -15214,6 +15292,7 @@ function init() {
       }
       syncNotificationBadge();
       if (isMyNotificationsOpen()) renderMyNotificationsPanel();
+      void refreshSarahTasksPanelIfOpen();
     };
     void pollServerReminders();
     setInterval(pollServerReminders, 15000);

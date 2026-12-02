@@ -618,6 +618,104 @@ export async function createPersonalSarahTask(body = {}) {
   return { task: res.data?.task };
 }
 
+export async function fetchPersonalSarahTaskWorkspace(taskId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/workspace`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task, session: res.data?.session, networkMatch: res.data?.networkMatch || null };
+}
+
+export async function fetchTaskPersonalisation() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks/personalisation', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || {};
+}
+
+export async function savePersonalTaskTemplate(taskId, name) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/save-template`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(name ? { name } : {}),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { template: res.data?.template };
+}
+
+export async function createPersonalTaskFromTemplate(templateId, body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks/from-template', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ templateId, ...body }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function createPersonalTaskFromRoutine(taskType, body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks/from-routine', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ taskType, ...body }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function regeneratePersonalSarahTaskIntelligence(taskId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/intelligence`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function searchPersonalTaskOrganisations(q) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const query = String(q || '').trim();
+  if (query.length < 2) return { matches: [], query };
+  const res = await apiRequest(
+    `/api/personal-sarah/tasks/network-search?${new URLSearchParams({ q: query })}`,
+    { silent: true }
+  );
+  if (res.error) return { error: res.error, matches: [] };
+  return res.data || { matches: [] };
+}
+
+export async function sendPersonalSarahTaskMessage(taskId, message) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  const text = String(message || '').trim();
+  if (!id || !text) return { error: 'Task id and message required', code: 'TASK_CHAT_INVALID' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: text }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task, session: res.data?.session, reply: res.data?.reply };
+}
+
 export async function updatePersonalSarahTask(taskId, patch = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -1490,6 +1588,14 @@ function mountPublicApi() {
     fetchPersonalSarahTasks,
     createPersonalSarahTask,
     updatePersonalSarahTask,
+    fetchPersonalSarahTaskWorkspace,
+    searchPersonalTaskOrganisations,
+    regeneratePersonalSarahTaskIntelligence,
+    fetchTaskPersonalisation,
+    savePersonalTaskTemplate,
+    createPersonalTaskFromTemplate,
+    createPersonalTaskFromRoutine,
+    sendPersonalSarahTaskMessage,
     pollDuePersonalReminders,
     pollSarahNewsDelivery,
     checkPersonalReminderGeofence,

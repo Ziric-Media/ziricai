@@ -11,7 +11,11 @@ import {
   loadDepartureProfiles,
   saveDepartureProfiles,
   isExecutionTaskType,
+  schemaKeyFor,
 } from './sarah-tasks-catalog.mjs';
+import { bindTaskWorkspace, renderTaskWorkspace } from './sarah-task-workspace.mjs';
+import { GOV_ASSIST_OPTIONS, GOV_DEPARTMENTS, departmentById } from './sarah-government-directory.mjs';
+import { bindOrganisationNetworkLookup, orgMetaFromForm } from './sarah-task-network.mjs';
 
 const STORAGE_KEY = 'sarah.st.tasks.proto.v1';
 
@@ -60,17 +64,21 @@ const CATEGORIES = [
   },
 ];
 
-let view = 'hub'; // hub | categories | types | form | detail
+let view = 'hub'; // hub | categories | types | form | detail | workspace
 let tab = 'today';
 let categoryId = null;
 let formKind = null;
 let taskTypeId = null;
 let detailTaskId = null;
+let workspaceTaskId = null;
 let hooks = {};
 let cachedReminders = [];
 let remindersFetchedAt = 0;
 let remindersInflight = null;
 const REMINDER_CACHE_MS = 60_000;
+let cachedPersonalisation = null;
+let personalisationFetchedAt = 0;
+const PERSONALISATION_CACHE_MS = 120_000;
 
 function invalidateReminderCache() {
   remindersFetchedAt = 0;
@@ -111,18 +119,26 @@ function iconSvg(name) {
   return `<svg class="icon-svg icon-svg--md st-cat-icon" viewBox="0 0 24 24" aria-hidden="true">${map[name] || map.spark}</svg>`;
 }
 
+function taskStatusLabel(status) {
+  if (status === 'completed') return 'Done';
+  if (status === 'waiting') return 'Waiting';
+  if (status === 'cancelled') return 'Cancelled';
+  return 'Open';
+}
+
 function mapServerTask(t) {
   const raw = String(t?.status || '').toLowerCase();
   let status = 'open';
   if (raw === 'fired' || raw === 'completed') status = 'completed';
-  else if (raw === 'cancelled' || raw === 'dismissed') status = 'completed';
+  else if (raw === 'cancelled' || raw === 'dismissed') status = 'cancelled';
   else if (raw === 'waiting') status = 'waiting';
   else if (raw === 'scheduled') status = 'open';
   else if (raw) status = raw;
+  const displayDueAt = t.meta?.eventAt || t.meta?.meetingAt || t.dueAt;
   return {
     id: t.id,
     title: t.title,
-    dueAt: t.dueAt,
+    dueAt: displayDueAt || t.dueAt,
     status,
     kind: t.taskKind || t.type,
     categoryId: t.categoryId || (t.taskKind === 'reminder' ? 'reminders' : null),
@@ -133,8 +149,53 @@ function mapServerTask(t) {
     notes: t.notes,
     reminderSchedule: t.reminderSchedule,
     meta: t.meta,
+    lifecycleState: t.lifecycleState,
+    sessionId: t.sessionId,
+    sarahPhase: t.sarahPhase,
+    planSummary: t.planSummary,
+    timeline: t.timeline,
+    suggestions: t.suggestions,
+    artifacts: t.artifacts,
+    executionState: t.executionState,
     source: 'server',
   };
+}
+
+function goToTask(task) {
+  if (!task?.id) return;
+  if (String(task.id).startsWith('task-')) {
+    workspaceTaskId = task.id;
+    detailTaskId = null;
+    view = 'workspace';
+  } else {
+    detailTaskId = task.id;
+    workspaceTaskId = null;
+    view = 'detail';
+  }
+}
+
+function openWorkspaceAfterAssign(saved) {
+  if (!saved?.id) return false;
+  if (String(saved.id).startsWith('task-') && saved.sessionId) {
+    workspaceTaskId = saved.id;
+    view = 'workspace';
+    detailTaskId = null;
+    return true;
+  }
+  return false;
+}
+
+function finishTaskAssign(saved, { tab: nextTab = 'open', toast } = {}) {
+  if (!saved) return;
+  if (openWorkspaceAfterAssign(saved)) {
+    hooks.toast?.(toast || 'Assigned to Sarah — opening workspace…');
+    paint();
+    return;
+  }
+  hooks.toast?.(toast || 'Saved on this device — sign in on a paid plan to assign Sarah.');
+  view = 'hub';
+  tab = nextTab;
+  paint();
 }
 
 function mapLiveReminders(rows) {
@@ -170,13 +231,14 @@ async function ensureReminders({ force = false } = {}) {
 
 function allTasks(reminders) {
   const proto = loadProtoTasks().filter((t) => !t.hiddenInList);
+  const visible = (list) => list.filter((t) => t.status !== 'cancelled');
   if (hooks.fetchTasks && reminders.length) {
     const serverIds = new Set(reminders.map((t) => t.id));
     const shadowOnly = proto.filter((t) => t.meta?.reminderId && serverIds.has(t.meta.reminderId));
     const localOnly = proto.filter((t) => !serverIds.has(t.id) && !t.meta?.reminderId);
-    return [...reminders, ...shadowOnly, ...localOnly];
+    return visible([...reminders, ...shadowOnly, ...localOnly]);
   }
-  return [...proto, ...reminders];
+  return visible([...proto, ...reminders]);
 }
 
 function filterTab(tasks, which) {
@@ -185,24 +247,27 @@ function filterTab(tasks, which) {
   startToday.setHours(0, 0, 0, 0);
   const endToday = new Date(startToday);
   endToday.setDate(endToday.getDate() + 1);
+  const isActive = (t) => t.status !== 'cancelled' && t.status !== 'completed';
   if (which === 'today') {
     return tasks.filter((t) => {
       const ms = Date.parse(t.dueAt);
-      return t.status === 'open' && Number.isFinite(ms) && ms >= startToday.getTime() && ms < endToday.getTime();
+      return isActive(t) && (t.status === 'open' || t.status === 'waiting') && Number.isFinite(ms) && ms >= startToday.getTime() && ms < endToday.getTime();
     });
   }
   if (which === 'upcoming') {
     return tasks.filter((t) => {
       const ms = Date.parse(t.dueAt);
-      return t.status === 'open' && Number.isFinite(ms) && ms >= endToday.getTime();
+      return isActive(t) && (t.status === 'open' || t.status === 'waiting') && Number.isFinite(ms) && ms >= endToday.getTime();
     });
   }
   if (which === 'preparation') {
     return tasks.filter(
-      (t) => (t.categoryId === 'preparation' || t.taskKind === 'preparation') && t.status !== 'completed'
+      (t) => isActive(t) && (t.categoryId === 'preparation' || t.taskKind === 'preparation')
     );
   }
-  if (which === 'open') return tasks.filter((t) => t.status === 'open' || t.status === 'active');
+  if (which === 'open') {
+    return tasks.filter((t) => isActive(t) && (t.status === 'open' || t.status === 'active' || t.status === 'waiting'));
+  }
   if (which === 'waiting') return tasks.filter((t) => t.status === 'waiting');
   if (which === 'completed') return tasks.filter((t) => t.status === 'completed');
   if (which === 'templates') return [];
@@ -227,25 +292,75 @@ function relTime(ms) {
 }
 
 function buildNextActions(tasks) {
-  const open = tasks.filter((t) => t.status === 'open' || t.status === 'active');
+  const open = tasks.filter(
+    (t) => t.status !== 'cancelled' && (t.status === 'open' || t.status === 'active' || t.status === 'waiting')
+  );
   const actions = [];
   for (const t of open) {
+    if (t.lifecycleState === 'awaiting_approval') {
+      actions.push({ id: t.id, text: `Approve plan: ${t.title}` });
+      continue;
+    }
+    if (t.lifecycleState === 'awaiting_review') {
+      actions.push({ id: t.id, text: `Review draft: ${t.title}` });
+      continue;
+    }
+    let pushed = false;
     const due = Date.parse(t.dueAt);
     if (Number.isFinite(due)) {
       const diff = due - Date.now();
       if (diff > 0 && diff < 6 * 3600_000) {
         actions.push({ id: t.id, text: `${t.title} — in ${relTime(due)}` });
+        pushed = true;
       } else if (diff > 0 && diff < 48 * 3600_000) {
         actions.push({ id: t.id, text: `${t.title} — ${formatWhen(t.dueAt)}` });
+        pushed = true;
       }
     }
     if (Array.isArray(t.checklist) && t.checklist.length) {
       const pct = checklistProgress(t.checklist);
-      if (pct > 0 && pct < 100) actions.push({ id: t.id, text: `${t.title} checklist ${pct}% complete` });
-      else if (pct === 0) actions.push({ id: t.id, text: `Start preparing: ${t.title}` });
+      if (pct > 0 && pct < 100) {
+        actions.push({ id: t.id, text: `${t.title} checklist ${pct}% complete` });
+        pushed = true;
+      }
+      else if (pct === 0) {
+        actions.push({ id: t.id, text: `Start preparing: ${t.title}` });
+        pushed = true;
+      }
+    }
+    if (!pushed && Array.isArray(t.suggestions) && t.suggestions[0] && taskProgress(t) < 25) {
+      const raw = String(t.suggestions[0]);
+      const short = raw.length > 72 ? `${raw.slice(0, 71)}…` : raw;
+      actions.push({ id: t.id, text: short });
     }
   }
   return actions.slice(0, 4);
+}
+
+async function ensurePersonalisation() {
+  if (cachedPersonalisation && Date.now() - personalisationFetchedAt < PERSONALISATION_CACHE_MS) {
+    return cachedPersonalisation;
+  }
+  if (!hooks.fetchTaskPersonalisation) return { templates: [], routines: [] };
+  const res = await hooks.fetchTaskPersonalisation();
+  if (res?.error) return { templates: [], routines: [] };
+  cachedPersonalisation = res;
+  personalisationFetchedAt = Date.now();
+  return cachedPersonalisation;
+}
+
+function renderRoutinesStrip(personalisation) {
+  const routines = personalisation?.routines || [];
+  if (!routines.length) return '';
+  return `<section class="st-routines" aria-label="Your routines">
+    <h3 class="st-next-title">Your routines</h3>
+    <ul class="st-routines-list">${routines
+      .map(
+        (r) =>
+          `<li><button type="button" class="st-routine-btn" data-st-routine="${esc(r.taskType)}">${esc(r.label)} <span class="st-routine-count">×${r.count}</span></button></li>`
+      )
+      .join('')}</ul>
+  </section>`;
 }
 
 function renderNextActions(tasks) {
@@ -299,7 +414,7 @@ function renderTaskCards(tasks) {
       (t) => `<li class="st-task-card"><button type="button" class="st-task-card-btn" data-st-task="${esc(t.id)}">
         <div class="st-task-card-top">
           <span class="st-task-card-title">${esc(t.title)}</span>
-          <span class="st-task-card-status st-task-card-status--${esc(t.status)}">${esc(t.status === 'completed' ? 'Done' : 'Open')}</span>
+          <span class="st-task-card-status st-task-card-status--${esc(t.status)}">${esc(taskStatusLabel(t.status))}</span>
         </div>
         <p class="st-task-card-when">${t.dueAt ? esc(formatWhen(t.dueAt)) : 'No due date'}</p>
         <div class="st-task-card-bar"><span style="width:${taskProgress(t)}%"></span></div>
@@ -308,7 +423,7 @@ function renderTaskCards(tasks) {
     .join('');
 }
 
-function renderHub(reminders) {
+function renderHub(reminders, personalisation = cachedPersonalisation) {
   const tasks = allTasks(reminders);
   const stats = buildStats(tasks);
   const list = filterTab(tasks, tab);
@@ -337,6 +452,7 @@ function renderHub(reminders) {
       <article class="st-stat st-stat--green"><span class="st-stat-val">${stats.done}</span><span class="st-stat-label">Completed</span></article>
       <article class="st-stat st-stat--amber"><span class="st-stat-val">${stats.waiting}</span><span class="st-stat-label">Waiting</span></article>
     </section>
+    ${renderRoutinesStrip(personalisation)}
     ${renderNextActions(tasks)}
     <nav class="st-tabs" role="tablist">${tabs
       .map(
@@ -346,13 +462,23 @@ function renderHub(reminders) {
           }">${label}</button>`
       )
       .join('')}</nav>
-    <section class="st-list-wrap">${tab === 'templates' ? renderTemplates() : `<ul class="st-task-list">${renderTaskCards(list)}</ul>`}</section>
+    <section class="st-list-wrap">${tab === 'templates' ? renderTemplates(personalisation) : `<ul class="st-task-list">${renderTaskCards(list)}</ul>`}</section>
     <p class="st-footnote">Tasks save to your Sarah account when signed in. Reliable push when the app is closed arrives with ST-03.</p>
   `;
 }
 
-function renderTemplates() {
+function renderTemplates(personalisation = cachedPersonalisation) {
   const profiles = loadDepartureProfiles();
+  const userRows = (personalisation?.templates || [])
+    .map(
+      (t) => `<article class="st-template-card st-template-card--yours">
+        <h4>${esc(t.name || t.title)}</h4>
+        <p class="st-template-meta">${esc(t.taskType || '')} · used ${t.useCount || 0}×</p>
+        ${t.checklist?.length ? `<ul>${t.checklist.slice(0, 4).map((c) => `<li>${esc(c.label)}</li>`).join('')}</ul>` : ''}
+        <button type="button" class="ms-link-btn" data-st-user-template="${esc(t.id)}">Use my template</button>
+      </article>`
+    )
+    .join('');
   const rows = Object.entries(profiles)
     .map(
       ([key, items]) => `<article class="st-template-card">
@@ -362,7 +488,7 @@ function renderTemplates() {
       </article>`
     )
     .join('');
-  return `<div class="st-templates">${rows}<article class="st-template-card"><h4>Job interview prep</h4><ul>${INTERVIEW_CHECKLIST.map((i) => `<li>${esc(i)}</li>`).join('')}</ul><button type="button" class="ms-link-btn" data-st-template="interview">Use template</button></article></div>`;
+  return `<div class="st-templates">${userRows ? `<h3 class="st-detail-h">Saved by you</h3>${userRows}` : ''}<h3 class="st-detail-h">Built-in</h3>${rows}<article class="st-template-card"><h4>Job interview prep</h4><ul>${INTERVIEW_CHECKLIST.map((i) => `<li>${esc(i)}</li>`).join('')}</ul><button type="button" class="ms-link-btn" data-st-template="interview">Use template</button></article></div>`;
 }
 
 function renderTypePicker() {
@@ -433,8 +559,8 @@ function renderMeetingForm() {
       </fieldset>
       <label class="st-field"><span>Notes</span><textarea name="notes" rows="3" placeholder="Agenda, parking, dial-in…"></textarea></label>
       <aside class="st-preview" id="stFormPreview" aria-live="polite"></aside>
-      <p class="st-proto-note">Earliest selected reminder is sent via Sarah now; other times activate with ST-03 scheduling.</p>
-      <button type="submit" class="st-submit-btn">Create task</button>
+      <p class="st-proto-note">Sarah saves one meeting task and schedules each reminder time on your account.</p>
+      <button type="submit" class="st-submit-btn">Assign to Sarah</button>
     </form>`;
 }
 
@@ -461,7 +587,7 @@ function renderInterviewForm() {
       <label class="st-field"><span>Job description (optional)</span><textarea name="jd" rows="3" placeholder="Paste key requirements…"></textarea></label>
       <label class="st-field"><span>Special instructions</span><textarea name="notes" rows="2"></textarea></label>
       <div class="st-checklist-preview"><h3>Sarah preparation plan</h3><ul>${INTERVIEW_CHECKLIST.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>
-      <button type="submit" class="st-submit-btn">Save preparation task</button>
+      <button type="submit" class="st-submit-btn">Assign to Sarah</button>
     </form>`;
 }
 
@@ -485,7 +611,7 @@ function renderDepartureForm() {
         <button type="button" class="st-cat-select st-add-item-btn" id="stDepAddItem">Add</button>
       </div>
       <label class="st-check"><input type="checkbox" name="saveProfile" checked /> Save changes to this profile</label>
-      <button type="submit" class="st-submit-btn">Create checklist task</button>
+      <button type="submit" class="st-submit-btn">Assign to Sarah</button>
     </form>`;
 }
 
@@ -508,7 +634,7 @@ function renderTripForm() {
       <label class="st-field"><span>Accommodation</span><input name="accommodation" placeholder="Hotel, address, booking ref" /></label>
       <div class="st-checklist-preview"><h3>Travel checklist</h3><ul>${TRIP_CHECKLIST.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
       <p class="st-preview-note">Timeline reminders (7 / 3 / 1 day) activate with ST-03.</p></div>
-      <button type="submit" class="st-submit-btn">Save trip preparation</button>
+      <button type="submit" class="st-submit-btn">Assign to Sarah</button>
     </form>`;
 }
 
@@ -522,6 +648,13 @@ function renderSchemaForm(schema) {
         const opts = (f.options || []).map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
         return `<label class="st-field"><span>${esc(f.label)}</span><select name="${esc(f.name)}"${f.required ? ' required' : ''}>${opts}</select></label>`;
       }
+      if (f.name === 'organisation' || f.networkLookup) {
+        const listId = `stOrgList-${esc(f.name)}`;
+        const inputType = f.type === 'date' || f.type === 'time' || f.type === 'number' ? f.type : 'text';
+        return `<label class="st-field st-org-field"><span>${esc(f.label)}</span>
+        <input name="${esc(f.name)}" type="${inputType}" data-st-org-input aria-controls="${listId}" autocomplete="organization"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} />
+        <div class="st-org-suggest" id="${listId}" hidden role="listbox" aria-label="Sarah Network matches"></div></label>`;
+      }
       const inputType = f.type === 'date' || f.type === 'time' || f.type === 'number' ? f.type : 'text';
       return `<label class="st-field"><span>${esc(f.label)}</span><input name="${esc(f.name)}" type="${inputType}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} /></label>`;
     })
@@ -533,8 +666,8 @@ function renderSchemaForm(schema) {
     </header>
     <form class="st-form" id="stSchemaForm" data-schema-key="${esc(schema.taskType)}">
       ${fields}
-      <p class="st-proto-note">${esc(schema.footnote || 'Saved on this device until ST-02 syncs to your Sarah Task Engine.')}</p>
-      <button type="submit" class="st-submit-btn">Save task</button>
+      <p class="st-proto-note">${esc(schema.footnote || 'Saved to your Sarah account when signed in on a paid plan.')}</p>
+      <button type="submit" class="st-submit-btn">Assign to Sarah</button>
     </form>`;
 }
 
@@ -577,7 +710,7 @@ function renderDetail(reminders) {
   const scheduleHtml = schedule.length
     ? `<h3 class="st-detail-h">Reminder schedule</h3><ul class="st-detail-schedule">${schedule
         .map((r) => `<li>${esc(r.label || 'Reminder')} · ${esc(formatWhen(r.at))}</li>`)
-        .join('')}</ul><p class="st-proto-note">Additional fires sync on device now; full multi-push in ST-03.</p>`
+        .join('')}</ul><p class="st-proto-note">Sarah schedules each time on your account. In-app chimes still run while Sarah is open.</p>`
   : '';
   const checklist =
     Array.isArray(task.checklist) && task.checklist.length
@@ -591,7 +724,7 @@ function renderDetail(reminders) {
     <header class="st-subhead">
       <button type="button" class="st-back" data-st-back>← Back</button>
       <h2>${esc(task.title)}</h2>
-      <p class="st-detail-meta"><span class="st-task-card-status st-task-card-status--${esc(task.status)}">${esc(task.status === 'completed' ? 'Done' : 'Open')}</span>
+      <p class="st-detail-meta"><span class="st-task-card-status st-task-card-status--${esc(task.status)}">${esc(taskStatusLabel(task.status))}</span>
       ${task.dueAt ? ` · ${esc(formatWhen(task.dueAt))}` : ''}</p>
     </header>
     <section class="st-detail">
@@ -629,13 +762,43 @@ function renderDetail(reminders) {
     </section>`;
 }
 
+function renderGovernmentForm() {
+  const deptOpts = GOV_DEPARTMENTS.map(
+    (d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`
+  ).join('');
+  const assist = GOV_ASSIST_OPTIONS.map(
+    (o) =>
+      `<label class="st-check st-gov-assist"><input type="checkbox" name="assist" value="${esc(o.id)}" /> ${esc(o.label)}</label>`
+  ).join('');
+  return `
+    <header class="st-subhead">
+      <button type="button" class="st-back" data-st-back>← Back</button>
+      <h2>Government service</h2>
+      <p class="st-lead">Choose a department and service. Sarah will verify official routes before any submission.</p>
+    </header>
+    <form class="st-form" id="stGovernmentForm">
+      <label class="st-field"><span>Search departments</span><input type="search" id="stGovSearch" placeholder="Type to filter…" autocomplete="off" /></label>
+      <label class="st-field"><span>Department or institution</span><select name="govDepartment" id="stGovDept" required>${deptOpts}</select></label>
+      <label class="st-field"><span>Service</span><select name="govService" id="stGovService" required></select></label>
+      <label class="st-field st-gov-other is-hidden" id="stGovOtherWrap" hidden><span>Organisation name</span><input name="otherOrganisation" placeholder="Type organisation…" /></label>
+      <fieldset class="st-field st-gov-assists"><legend>What should Sarah do?</legend>${assist}</fieldset>
+      <label class="st-field"><span>Appointment or due date</span><input name="deadline" type="date" /></label>
+      <label class="st-field"><span>Reference number (if any)</span><input name="reference" /></label>
+      <label class="st-field"><span>Documents / notes</span><textarea name="notes" rows="3"></textarea></label>
+      <p class="st-proto-note">Listing a department does not mean every programme is open — Sarah checks eligibility and official portals first.</p>
+      <button type="submit" class="st-submit-btn">Assign to Sarah</button>
+    </form>`;
+}
+
 function pickForm() {
   const kind = taskTypeId || formKind;
+  if (kind === 'government') return renderGovernmentForm();
   if (kind === 'meeting') return renderMeetingForm();
   if (kind === 'interview') return renderInterviewForm();
   if (kind === 'departure') return renderDepartureForm();
   if (kind === 'trip') return renderTripForm();
-  const schema = SCHEMA_FORMS[kind];
+  const schemaKey = schemaKeyFor(categoryId, kind) || kind;
+  const schema = SCHEMA_FORMS[schemaKey] || SCHEMA_FORMS[kind];
   if (schema) return renderSchemaForm(schema);
   const types = CATEGORY_TYPES[categoryId] || [];
   const t = types.find((x) => x.id === kind);
@@ -659,10 +822,78 @@ function paintSync() {
   if (view === 'categories') root.innerHTML = renderCategories();
   else if (view === 'types') root.innerHTML = renderTypePicker();
   else if (view === 'form') root.innerHTML = pickForm();
-  else if (view === 'detail') root.innerHTML = renderDetail(reminders);
+  else if (view === 'workspace') {
+    /* async workspace paint */
+  } else if (view === 'detail') root.innerHTML = renderDetail(reminders);
   else root.innerHTML = renderHub(reminders);
-  bind(root, reminders);
+  if (view !== 'workspace') bind(root, reminders);
   return root;
+}
+
+async function paintWorkspace(root) {
+  if (!workspaceTaskId) {
+    view = 'hub';
+    paint();
+    return;
+  }
+  root.innerHTML = `<p class="st-loading">Loading task workspace…</p>`;
+  const res = hooks.fetchTaskWorkspace
+    ? await hooks.fetchTaskWorkspace(workspaceTaskId)
+    : { error: 'Sign in to open task workspace.' };
+  if (res?.error || !res?.task) {
+    root.innerHTML = `<header class="st-subhead"><button type="button" class="st-back" data-st-back>← Back</button><p>${esc(res?.error || 'Task not found')}</p></header>`;
+    root.querySelector('[data-st-back]')?.addEventListener('click', () => {
+      view = 'hub';
+      paint();
+    });
+    return;
+  }
+  root.innerHTML = renderTaskWorkspace(res.task, res.session, esc, { networkMatch: res.networkMatch });
+  bindTaskWorkspace(root, {
+    esc,
+    hooks: {
+      ...hooks,
+      workspaceTaskId,
+      workspaceTask: res.task,
+      sendTaskMessage: async (message) => hooks.sendTaskMessage?.(workspaceTaskId, message),
+      saveTaskTemplate: (id) => hooks.saveTaskTemplate?.(id),
+      updateTask: (id, patch) => hooks.updateTask?.(id, patch),
+    },
+    networkMatch: res.networkMatch,
+    onBack: () => {
+      view = 'hub';
+      workspaceTaskId = null;
+      paint();
+    },
+    onRefresh: async () => {
+      const fresh = await hooks.fetchTaskWorkspace?.(workspaceTaskId);
+      if (fresh?.task) {
+        root.innerHTML = renderTaskWorkspace(fresh.task, fresh.session, esc, { networkMatch: fresh.networkMatch });
+      }
+      bindTaskWorkspace(root, {
+        esc,
+        hooks: {
+          ...hooks,
+          workspaceTaskId,
+          workspaceTask: fresh?.task,
+          sendTaskMessage: async (message) => hooks.sendTaskMessage?.(workspaceTaskId, message),
+          saveTaskTemplate: (id) => hooks.saveTaskTemplate?.(id),
+          updateTask: (id, patch) => hooks.updateTask?.(id, patch),
+        },
+        networkMatch: fresh?.networkMatch,
+        onBack: () => {
+          view = 'hub';
+          workspaceTaskId = null;
+          paint();
+        },
+        onRefresh: async () => paintWorkspace(root),
+      });
+      const thread = root.querySelector('#stWsThread');
+      if (thread) thread.scrollTop = thread.scrollHeight;
+    },
+  });
+  const thread = root.querySelector('#stWsThread');
+  if (thread) thread.scrollTop = thread.scrollHeight;
 }
 
 function syncHubTabUi(root) {
@@ -678,9 +909,47 @@ function repaintHubBody(root, reminders = cachedReminders) {
   const wrap = root.querySelector('.st-list-wrap');
   if (!wrap) return;
   wrap.innerHTML =
-    tab === 'templates' ? renderTemplates() : `<ul class="st-task-list">${renderTaskCards(filterTab(tasks, tab))}</ul>`;
+    tab === 'templates'
+      ? renderTemplates(cachedPersonalisation)
+      : `<ul class="st-task-list">${renderTaskCards(filterTab(tasks, tab))}</ul>`;
   syncHubTabUi(root);
-  bindTaskOpens(root);
+  bindTaskOpens(root, reminders);
+  root.querySelectorAll('[data-st-user-template]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void (async () => {
+        const templateId = btn.getAttribute('data-st-user-template');
+        if (!hooks.createTaskFromTemplate) {
+          hooks.toast?.('Sign in to use saved templates.');
+          return;
+        }
+        const res = await hooks.createTaskFromTemplate(templateId);
+        if (res?.error) {
+          hooks.toast?.(res.error);
+          return;
+        }
+        finishTaskAssign(res.task, { toast: 'Created from your template.' });
+        invalidateReminderCache();
+      })();
+    });
+  });
+  root.querySelectorAll('[data-st-routine]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void (async () => {
+        const taskType = btn.getAttribute('data-st-routine');
+        if (!hooks.createTaskFromRoutine) {
+          hooks.toast?.('Sign in to use routines.');
+          return;
+        }
+        const res = await hooks.createTaskFromRoutine(taskType);
+        if (res?.error) {
+          hooks.toast?.(res.error);
+          return;
+        }
+        finishTaskAssign(res.task, { toast: 'Routine task created.' });
+        invalidateReminderCache();
+      })();
+    });
+  });
   root.querySelectorAll('[data-st-template]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-st-template') || '';
@@ -698,29 +967,35 @@ function repaintHubBody(root, reminders = cachedReminders) {
   });
 }
 
-function applyHubReminders(root, reminders) {
+function applyHubReminders(root, reminders, personalisation) {
   cachedReminders = reminders;
   if (view !== 'hub' || !root.isConnected) return;
-  root.innerHTML = renderHub(reminders);
+  root.innerHTML = renderHub(reminders, personalisation);
   bind(root, reminders);
 }
 
 function paint() {
+  if (view === 'workspace') {
+    const root = document.getElementById('stRoot');
+    if (root) void paintWorkspace(root);
+    return;
+  }
   const root = paintSync();
   if (!root) return;
   if (view !== 'hub') return;
-  void ensureReminders()
-    .then((reminders) => applyHubReminders(root, reminders))
+  void Promise.all([ensureReminders(), ensurePersonalisation()])
+    .then(([reminders, personalisation]) => applyHubReminders(root, reminders, personalisation))
     .catch(() => {
       /* keep local proto tasks visible */
     });
 }
 
-function bindTaskOpens(root) {
+function bindTaskOpens(root, reminders = cachedReminders) {
   root.querySelectorAll('[data-st-task]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      detailTaskId = btn.getAttribute('data-st-task');
-      view = 'detail';
+      const id = btn.getAttribute('data-st-task');
+      const task = findTaskById(id, reminders) || { id };
+      goToTask(task);
       paint();
     });
   });
@@ -731,7 +1006,7 @@ function bind(root, reminders) {
     view = 'categories';
     paint();
   });
-  bindTaskOpens(root);
+  bindTaskOpens(root, reminders);
   root.querySelectorAll('[data-st-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       tab = btn.getAttribute('data-st-tab') || 'today';
@@ -792,6 +1067,42 @@ function bind(root, reminders) {
       paint();
     });
   });
+  root.querySelectorAll('[data-st-user-template]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void (async () => {
+        const templateId = btn.getAttribute('data-st-user-template');
+        if (!hooks.createTaskFromTemplate) {
+          hooks.toast?.('Sign in to use saved templates.');
+          return;
+        }
+        const res = await hooks.createTaskFromTemplate(templateId);
+        if (res?.error) {
+          hooks.toast?.(res.error);
+          return;
+        }
+        finishTaskAssign(res.task, { toast: 'Created from your template.' });
+        invalidateReminderCache();
+      })();
+    });
+  });
+  root.querySelectorAll('[data-st-routine]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void (async () => {
+        const taskType = btn.getAttribute('data-st-routine');
+        if (!hooks.createTaskFromRoutine) {
+          hooks.toast?.('Sign in to use routines.');
+          return;
+        }
+        const res = await hooks.createTaskFromRoutine(taskType);
+        if (res?.error) {
+          hooks.toast?.(res.error);
+          return;
+        }
+        finishTaskAssign(res.task, { toast: 'Routine task created.' });
+        invalidateReminderCache();
+      })();
+    });
+  });
 
   if (view === 'detail' && detailTaskId) {
     root.querySelectorAll('[data-st-check]').forEach((box) => {
@@ -817,11 +1128,18 @@ function bind(root, reminders) {
       })();
     });
     root.querySelector('[data-st-cancel-task]')?.addEventListener('click', () => {
-      deleteProtoTask(detailTaskId);
-      hooks.toast?.('Task removed.');
-      view = 'hub';
-      detailTaskId = null;
-      paint();
+      void (async () => {
+        if (String(detailTaskId).startsWith('task-')) {
+          await persistTaskUpdate(detailTaskId, { status: 'cancelled' });
+        } else {
+          deleteProtoTask(detailTaskId);
+        }
+        hooks.toast?.('Task cancelled.');
+        invalidateReminderCache();
+        view = 'hub';
+        detailTaskId = null;
+        paint();
+      })();
     });
     root.querySelector('[data-st-ask-sarah]')?.addEventListener('click', () => {
       const task = findTaskById(detailTaskId, reminders);
@@ -900,11 +1218,7 @@ function bind(root, reminders) {
         progress: 0,
         meta: Object.fromEntries(new FormData(interview)),
       });
-      if (!saved) return;
-      hooks.toast?.('Preparation task saved — open it for checklist and mock interview.');
-      view = 'hub';
-      tab = 'preparation';
-      paint();
+      finishTaskAssign(saved, { tab: 'preparation', toast: 'Interview prep assigned to Sarah.' });
     })();
   });
 
@@ -925,11 +1239,7 @@ function bind(root, reminders) {
         notes: fd.get('accommodation') || '',
         meta: Object.fromEntries(fd),
       });
-      if (!saved) return;
-      hooks.toast?.('Trip preparation saved.');
-      view = 'hub';
-      tab = 'preparation';
-      paint();
+      finishTaskAssign(saved, { tab: 'preparation', toast: 'Trip prep assigned to Sarah.' });
     })();
   });
 
@@ -941,7 +1251,20 @@ function bind(root, reminders) {
     const paintDepList = () => {
       const list = root.querySelector('#stDepList');
       if (!list) return;
-      list.innerHTML = depItems.map((i) => `<li><label class="st-check"><span>${esc(i)}</span></label></li>`).join('');
+      list.innerHTML = depItems
+        .map(
+          (i, idx) =>
+            `<li class="st-dep-row"><span>${esc(i)}</span><button type="button" class="st-dep-remove" data-st-dep-rm="${idx}" aria-label="Remove item">×</button></li>`
+        )
+        .join('');
+      list.querySelectorAll('[data-st-dep-rm]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-st-dep-rm'));
+          if (!Number.isFinite(idx)) return;
+          depItems.splice(idx, 1);
+          paintDepList();
+        });
+      });
     };
     const loadProfile = () => {
       const key = sel?.value || 'leaving_home';
@@ -980,15 +1303,75 @@ function bind(root, reminders) {
           progress: 0,
           checklist: depItems.map((label) => ({ label, done: false })),
         });
-        if (!saved) return;
-        hooks.toast?.('Checklist ready — tap the task to tick items off.');
-        view = 'hub';
-        tab = 'preparation';
-        paint();
+        finishTaskAssign(saved, { tab: 'preparation', toast: 'Before-you-leave checklist assigned to Sarah.' });
       })();
     });
   }
 
+  const govForm = root.querySelector('#stGovernmentForm');
+  if (govForm) {
+    const deptSel = root.querySelector('#stGovDept');
+    const svcSel = root.querySelector('#stGovService');
+    const otherWrap = root.querySelector('#stGovOtherWrap');
+    const search = root.querySelector('#stGovSearch');
+    const paintGovServices = () => {
+      const dept = departmentById(deptSel?.value || 'dha');
+      if (!svcSel) return;
+      const svcs = dept?.services?.length ? dept.services : ['General enquiry'];
+      svcSel.innerHTML = svcs.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      const isOther = deptSel?.value === 'other';
+      if (otherWrap) {
+        otherWrap.classList.toggle('is-hidden', !isOther);
+        otherWrap.hidden = !isOther;
+      }
+    };
+    deptSel?.addEventListener('change', paintGovServices);
+    paintGovServices();
+    search?.addEventListener('input', () => {
+      const q = String(search.value || '').toLowerCase();
+      const match = GOV_DEPARTMENTS.filter((d) => d.name.toLowerCase().includes(q) || d.id.includes(q));
+      if (!deptSel) return;
+      deptSel.innerHTML = (match.length ? match : GOV_DEPARTMENTS)
+        .map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`)
+        .join('');
+      paintGovServices();
+    });
+    govForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void (async () => {
+        const fd = new FormData(govForm);
+        const deptId = fd.get('govDepartment');
+        const dept = departmentById(deptId);
+        const service = String(fd.get('govService') || 'Government service');
+        const org =
+          deptId === 'other'
+            ? String(fd.get('otherOrganisation') || 'Organisation').trim()
+            : dept?.name || 'Government';
+        const saved = await persistTaskCreate({
+          title: `${service}`,
+          dueAt: fd.get('deadline') ? combineDateTime(fd.get('deadline'), '09:00') : null,
+          status: 'open',
+          categoryId: 'applications',
+          taskType: 'government',
+          taskKind: 'preparation',
+          progress: 0,
+          notes: fd.get('notes') || fd.get('reference') || '',
+          checklist: ['Confirm official portal', 'Gather ID and forms', 'Complete application', 'Book appointment if needed'],
+          meta: {
+            organisation: org,
+            govDepartment: deptId,
+            govDepartmentName: dept?.name || org,
+            govService: service,
+            assistGoals: fd.getAll('assist'),
+            reference: fd.get('reference'),
+          },
+        });
+        finishTaskAssign(saved, { tab: 'open', toast: 'Government application assigned to Sarah.' });
+      })();
+    });
+  }
+
+  bindOrganisationNetworkLookup(root, { esc });
   const schemaForm = root.querySelector('#stSchemaForm');
   schemaForm?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1001,6 +1384,9 @@ function bind(root, reminders) {
       const date = fd.get('date') || fd.get('deadline') || fd.get('start');
       const time = fd.get('time');
       const taskKind = isExecution ? 'execution' : categoryId === 'reminders' ? 'reminder' : 'preparation';
+      const meta = { ...Object.fromEntries(fd), ...orgMetaFromForm(schemaForm) };
+      const org = meta.organisation || fd.get('company') || fd.get('institution');
+      if (org) meta.organisation = org;
       const saved = await persistTaskCreate({
         title,
         dueAt:
@@ -1014,14 +1400,12 @@ function bind(root, reminders) {
         progress: 0,
         notes: fd.get('notes') || fd.get('list') || '',
         checklist: (schema?.checklist || []).map((label) => ({ label, done: false })),
-        meta: Object.fromEntries(fd),
+        meta,
       });
-      if (!saved) return;
-      if (isExecution) hooks.toast?.('Saved — Sarah will help after you approve in chat.');
-      else hooks.toast?.('Task saved.');
-      view = 'hub';
-      tab = isExecution ? 'waiting' : 'open';
-      paint();
+      finishTaskAssign(saved, {
+        tab: isExecution ? 'waiting' : 'open',
+        toast: isExecution ? 'Assigned — approve in the task workspace when ready.' : 'Assigned to Sarah.',
+      });
     })();
   });
 }
@@ -1045,7 +1429,7 @@ function saveProto(task) {
 
 async function persistTaskCreate(task) {
   if (hooks.createTask) {
-    const res = await hooks.createTask(task);
+    const res = await hooks.createTask({ ...task, assignToSarah: task.assignToSarah !== false });
     if (res?.error) {
       if (res.code === 'TASK_ALLOWANCE') {
         hooks.toast?.('Sarah Tasks need a paid plan. Upgrade in Billing.');
@@ -1053,7 +1437,7 @@ async function persistTaskCreate(task) {
       return null;
     }
     invalidateReminderCache();
-    return res.task;
+    return res.task || res;
   }
   return saveProto(task);
 }
@@ -1173,54 +1557,23 @@ async function submitMeeting(form) {
   const schedule = buildMeetingSchedule(fd, meetingMs);
   const primaryNote = notes || title;
 
-  if (hooks.createReminder) {
-    const res = await hooks.createReminder({
-      title,
-      dueAt: reminderAt,
-      notes: primaryNote,
-    });
-    if (res?.error) {
-      hooks.toast?.(res.error);
-      return;
-    }
-    hooks.onReminderCreated?.(res.reminder);
-    invalidateReminderCache();
-    if (res.reminder?.id) {
-      await persistTaskCreate({
-        id: `st-shadow-${res.reminder.id}`,
-        hiddenInList: true,
-        title,
-        dueAt: reminderAt,
-        status: 'open',
-        categoryId: 'reminders',
-        taskType: 'meeting',
-        taskKind: 'reminder',
-        progress: 0,
-        notes: primaryNote,
-        reminderSchedule: schedule,
-        meta: { reminderId: res.reminder.id, with: withWho, travel, ...Object.fromEntries(fd) },
-      });
-    }
-    void scheduleClientReminders(schedule.slice(1), title, primaryNote);
-  } else {
-    await persistTaskCreate({
-      title,
-      dueAt: reminderAt,
-      status: 'scheduled',
-      categoryId: 'reminders',
-      taskType: 'meeting',
-      taskKind: 'reminder',
-      progress: 0,
-      notes: primaryNote,
-      reminderSchedule: schedule,
-      meta: { with: withWho, travel, ...Object.fromEntries(fd) },
-    });
-    void scheduleClientReminders(schedule, title, primaryNote);
-  }
-  hooks.toast?.('Meeting reminder created.');
-  view = 'hub';
-  tab = 'today';
-  paint();
+  const saved = await persistTaskCreate({
+    title,
+    dueAt: dueIso,
+    status: 'scheduled',
+    categoryId: 'reminders',
+    taskType: 'meeting',
+    taskKind: 'reminder',
+    progress: 0,
+    notes: primaryNote,
+    reminderSchedule: schedule.length ? schedule : [{ label: `${leadMin} min before`, at: reminderAt }],
+    meta: { eventAt: dueIso, with: withWho, travel, ...Object.fromEntries(fd) },
+  });
+  if (!saved) return;
+  invalidateReminderCache();
+  hooks.onReminderCreated?.(saved);
+  void scheduleClientReminders(schedule, title, primaryNote);
+  finishTaskAssign(saved, { tab: 'today', toast: 'Meeting assigned to Sarah.' });
 }
 
 function applyHooks(options = {}) {
@@ -1231,7 +1584,26 @@ function applyHooks(options = {}) {
     createReminder: options.createReminder ?? hooks.createReminder,
     onReminderCreated: options.onReminderCreated ?? hooks.onReminderCreated,
     onDelegate: options.onDelegate ?? hooks.onDelegate,
+    fetchTaskWorkspace: options.fetchTaskWorkspace ?? hooks.fetchTaskWorkspace,
+    sendTaskMessage: options.sendTaskMessage ?? hooks.sendTaskMessage,
+    regenerateTaskIntelligence: options.regenerateTaskIntelligence ?? hooks.regenerateTaskIntelligence,
+    fetchTaskPersonalisation: options.fetchTaskPersonalisation ?? hooks.fetchTaskPersonalisation,
+    saveTaskTemplate: options.saveTaskTemplate ?? hooks.saveTaskTemplate,
+    createTaskFromTemplate: options.createTaskFromTemplate ?? hooks.createTaskFromTemplate,
+    createTaskFromRoutine: options.createTaskFromRoutine ?? hooks.createTaskFromRoutine,
+    updateTask: options.updateTask ?? hooks.updateTask,
+    fetchTasks: options.fetchTasks ?? hooks.fetchTasks,
+    createTask: options.createTask ?? hooks.createTask,
   };
+}
+
+export function openSarahTaskWorkspace(taskId) {
+  const id = String(taskId || '').trim();
+  if (!id) return;
+  workspaceTaskId = id;
+  detailTaskId = null;
+  view = 'workspace';
+  paint();
 }
 
 export function mountSarahTasksHub(options = {}, { preserveNavigation = false } = {}) {
@@ -1248,7 +1620,10 @@ export function mountSarahTasksHub(options = {}, { preserveNavigation = false } 
 }
 
 export function refreshSarahTasksHub({ forceReminders = false } = {}) {
-  if (forceReminders) invalidateReminderCache();
+  if (forceReminders) {
+    invalidateReminderCache();
+    personalisationFetchedAt = 0;
+  }
   paint();
 }
 
@@ -1259,4 +1634,5 @@ export function resetSarahTasksView() {
   formKind = null;
   taskTypeId = null;
   detailTaskId = null;
+  workspaceTaskId = null;
 }
