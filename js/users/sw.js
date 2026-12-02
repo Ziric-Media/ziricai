@@ -2,7 +2,7 @@
  * Sarah App PWA — precache shell; API always network.
  * Never cache /api/* or authenticated responses.
  */
-const STATIC_CACHE = 'sarah-app-static-v89';
+const STATIC_CACHE = 'sarah-app-static-v97';
 
 /** Shell only — large / lazy scripts are cached on first use via fetch handler. */
 const PRECACHE = [
@@ -158,15 +158,13 @@ self.addEventListener('fetch', (event) => {
 
   if (!isStatic) return;
 
-  const isAppCode =
-    url.pathname === '/js/app.js' ||
-    url.pathname === '/js/live-bridge.mjs' ||
-    url.pathname === '/js/sarah-news.js' ||
-    url.pathname === '/js/boot-inline.js';
+  const isVersionedCode =
+    url.pathname.startsWith('/js/') ||
+    url.pathname.startsWith('/css/');
 
   event.respondWith(
     caches.open(STATIC_CACHE).then(async (cache) => {
-      if (isAppCode) {
+      if (isVersionedCode) {
         try {
           const res = await fetch(event.request);
           if (res.ok) {

@@ -3,6 +3,30 @@
  * Defines boot splash dismiss early so it cannot be blocked by deferred app.js or SarahLive.
  */
 (function () {
+  var SARAH_SHELL_BUILD = 'v97-fb0609e';
+  try {
+    var prevShellBuild = localStorage.getItem('sarah.shell.build');
+    if (prevShellBuild !== SARAH_SHELL_BUILD) {
+      localStorage.setItem('sarah.shell.build', SARAH_SHELL_BUILD);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (r) {
+            r.unregister();
+          });
+        });
+      }
+      if (window.caches && typeof caches.keys === 'function') {
+        caches.keys().then(function (keys) {
+          keys.forEach(function (k) {
+            if (k.indexOf('sarah-app-static-') === 0) caches.delete(k);
+          });
+        });
+      }
+    }
+  } catch (purgeErr) {
+    /* ignore */
+  }
+
   var BOOT_SPLASH_MIN_MS = 350;
   var BOOT_SPLASH_MAX_MS = 2800;
   var bootSplashShownAt = Date.now();
