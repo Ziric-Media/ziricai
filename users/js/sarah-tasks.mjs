@@ -72,6 +72,20 @@ let taskTypeId = null;
 let detailTaskId = null;
 let workspaceTaskId = null;
 let hooks = {};
+let mountRootId = 'stWorkRoot';
+
+function taskRoot() {
+  return document.getElementById(mountRootId);
+}
+
+export function setSarahTasksMountRoot(rootId = 'stWorkRoot') {
+  mountRootId = rootId || 'stWorkRoot';
+}
+
+/** @deprecated Work tasks only — use sarah-study.mjs for study */
+export function setSarahTasksDomain(_domain = 'life') {
+  /* work module always life */
+}
 let cachedReminders = [];
 let remindersFetchedAt = 0;
 let remindersInflight = null;
@@ -229,9 +243,13 @@ async function ensureReminders({ force = false } = {}) {
   return remindersInflight;
 }
 
+function taskInDomain(task) {
+  return task?.domain !== 'study';
+}
+
 function allTasks(reminders) {
-  const proto = loadProtoTasks().filter((t) => !t.hiddenInList);
-  const visible = (list) => list.filter((t) => t.status !== 'cancelled');
+  const proto = loadProtoTasks().filter((t) => !t.hiddenInList && taskInDomain(t));
+  const visible = (list) => list.filter((t) => t.status !== 'cancelled' && taskInDomain(t));
   if (hooks.fetchTasks && reminders.length) {
     const serverIds = new Set(reminders.map((t) => t.id));
     const shadowOnly = proto.filter((t) => t.meta?.reminderId && serverIds.has(t.meta.reminderId));
@@ -349,6 +367,16 @@ async function ensurePersonalisation() {
   return cachedPersonalisation;
 }
 
+function renderWorkTeamBanner() {
+  return `<section class="st-team-banner" aria-label="Team up with Sarah">
+    <img class="st-team-banner-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
+    <div class="st-team-banner-text">
+      <p class="st-team-banner-title">Team up with Sarah</p>
+      <p class="st-team-banner-lead">Assign tasks freely — Sarah prepares with you, reminds you, and follows up. Reply in any task thread when you want more help.</p>
+    </div>
+  </section>`;
+}
+
 function renderRoutinesStrip(personalisation) {
   const routines = personalisation?.routines || [];
   if (!routines.length) return '';
@@ -437,8 +465,8 @@ function renderHub(reminders, personalisation = cachedPersonalisation) {
     ['templates', 'Templates'],
   ];
   return `
-    <header class="st-hero">
-      <p class="st-kicker">Sarah Tasks</p>
+    <header class="st-hero st-hero--work">
+      <p class="st-kicker">Work Tasks</p>
       <h2 class="st-title">Plan it. Prepare for it. Remember it. Get it done.</h2>
       <p class="st-lead">Choose what you need — no chat required. Sarah manages reminders, checklists and follow-ups for you.</p>
       <button type="button" class="st-create-btn" id="stCreateTaskBtn">
@@ -446,6 +474,7 @@ function renderHub(reminders, personalisation = cachedPersonalisation) {
         Create task
       </button>
     </header>
+    ${renderWorkTeamBanner()}
     <section class="st-stats" aria-label="Task overview">
       <article class="st-stat st-stat--purple"><span class="st-stat-val">${stats.today}</span><span class="st-stat-label">Today</span></article>
       <article class="st-stat st-stat--pink"><span class="st-stat-val">${stats.open}</span><span class="st-stat-label">Open</span></article>
@@ -496,7 +525,7 @@ function renderTypePicker() {
   const cat = CATEGORIES.find((c) => c.id === categoryId);
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>${esc(cat?.title || 'Task type')}</h2>
       <p class="st-lead">Choose the option that matches what you need.</p>
     </header>
@@ -514,7 +543,7 @@ function renderTypePicker() {
 function renderCategories() {
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Choose a category</h2>
       <p class="st-lead">Sarah opens the right form for what you selected.</p>
     </header>
@@ -532,7 +561,7 @@ function renderMeetingForm() {
   const today = new Date().toISOString().slice(0, 10);
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Meeting reminder</h2>
     </header>
     <form class="st-form" id="stMeetingForm">
@@ -567,7 +596,7 @@ function renderMeetingForm() {
 function renderInterviewForm() {
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Prepare for a job interview</h2>
     </header>
     <form class="st-form" id="stInterviewForm">
@@ -598,7 +627,7 @@ function renderDepartureForm() {
     .join('');
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Before you leave</h2>
       <p class="st-lead">Reusable checklists — add your own items and save the profile.</p>
     </header>
@@ -619,7 +648,7 @@ function renderTripForm() {
   const today = new Date().toISOString().slice(0, 10);
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Prepare for a trip</h2>
     </header>
     <form class="st-form" id="stTripForm">
@@ -661,7 +690,7 @@ function renderSchemaForm(schema) {
     .join('');
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>${esc(schema.heading)}</h2>
     </header>
     <form class="st-form" id="stSchemaForm" data-schema-key="${esc(schema.taskType)}">
@@ -702,7 +731,7 @@ function deleteProtoTask(id) {
 function renderDetail(reminders) {
   const task = findTaskById(detailTaskId, reminders);
   if (!task) {
-    return `<header class="st-subhead"><button type="button" class="st-back" data-st-back>← Back</button><p>Task not found.</p></header>`;
+    return `<header class="st-subhead"><button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button><p>Task not found.</p></header>`;
   }
   const pct = taskProgress(task);
   const proto = isMutableTaskId(detailTaskId);
@@ -722,7 +751,7 @@ function renderDetail(reminders) {
       : '<p class="st-detail-empty">No checklist items.</p>';
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>${esc(task.title)}</h2>
       <p class="st-detail-meta"><span class="st-task-card-status st-task-card-status--${esc(task.status)}">${esc(taskStatusLabel(task.status))}</span>
       ${task.dueAt ? ` · ${esc(formatWhen(task.dueAt))}` : ''}</p>
@@ -772,7 +801,7 @@ function renderGovernmentForm() {
   ).join('');
   return `
     <header class="st-subhead">
-      <button type="button" class="st-back" data-st-back>← Back</button>
+      <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Government service</h2>
       <p class="st-lead">Choose a department and service. Sarah will verify official routes before any submission.</p>
     </header>
@@ -816,7 +845,7 @@ function pickForm() {
 }
 
 function paintSync() {
-  const root = document.getElementById('stRoot');
+  const root = taskRoot();
   if (!root) return null;
   const reminders = cachedReminders;
   if (view === 'categories') root.innerHTML = renderCategories();
@@ -841,7 +870,7 @@ async function paintWorkspace(root) {
     ? await hooks.fetchTaskWorkspace(workspaceTaskId)
     : { error: 'Sign in to open task workspace.' };
   if (res?.error || !res?.task) {
-    root.innerHTML = `<header class="st-subhead"><button type="button" class="st-back" data-st-back>← Back</button><p>${esc(res?.error || 'Task not found')}</p></header>`;
+    root.innerHTML = `<header class="st-subhead"><button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button><p>${esc(res?.error || 'Task not found')}</p></header>`;
     root.querySelector('[data-st-back]')?.addEventListener('click', () => {
       view = 'hub';
       paint();
@@ -976,7 +1005,7 @@ function applyHubReminders(root, reminders, personalisation) {
 
 function paint() {
   if (view === 'workspace') {
-    const root = document.getElementById('stRoot');
+    const root = taskRoot();
     if (root) void paintWorkspace(root);
     return;
   }
@@ -1420,7 +1449,12 @@ function saveProto(task) {
   const list = loadProtoTasks();
   const id = task.id || `st-${Date.now()}`;
   const idx = list.findIndex((t) => t.id === id);
-  const row = { ...task, id, createdAt: task.createdAt || new Date().toISOString() };
+  const row = {
+    ...task,
+    id,
+    domain: task.domain === 'study' ? 'study' : 'life',
+    createdAt: task.createdAt || new Date().toISOString(),
+  };
   if (idx >= 0) list[idx] = row;
   else list.unshift(row);
   saveProtoTasks(list);
@@ -1428,8 +1462,10 @@ function saveProto(task) {
 }
 
 async function persistTaskCreate(task) {
+  const domain = task.domain === 'study' ? 'study' : 'life';
+  const payload = { ...task, domain, assignToSarah: task.assignToSarah !== false };
   if (hooks.createTask) {
-    const res = await hooks.createTask({ ...task, assignToSarah: task.assignToSarah !== false });
+    const res = await hooks.createTask(payload);
     if (res?.error) {
       if (res.code === 'TASK_ALLOWANCE') {
         hooks.toast?.('Sarah Tasks need a paid plan. Upgrade in Billing.');
@@ -1439,7 +1475,7 @@ async function persistTaskCreate(task) {
     invalidateReminderCache();
     return res.task || res;
   }
-  return saveProto(task);
+  return saveProto(payload);
 }
 
 async function persistTaskUpdate(id, patch) {

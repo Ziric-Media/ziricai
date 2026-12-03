@@ -55,28 +55,28 @@
   <meta name="apple-mobile-web-app-title" content="Sarah" />
   <title>Sarah</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="assets/favicon.png?v=164e84873650-0e3c58de" type="image/png" />
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=5" />
+  <link rel="icon" href="assets/favicon.png?v=ab3c9da4653d-0e3c58de" type="image/png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/design-system.css?v=164e84873650-0e3c58de" />
-  <link rel="stylesheet" href="css/icons.css?v=164e84873650-0e3c58de" />
-  <link rel="stylesheet" href="css/app.css?v=164e84873650-0e3c58de" />
+  <link rel="stylesheet" href="css/design-system.css?v=ab3c9da4653d-0e3c58de" />
+  <link rel="stylesheet" href="css/icons.css?v=ab3c9da4653d-0e3c58de" />
+  <link rel="stylesheet" href="css/app.css?v=ab3c9da4653d-0e3c58de" />
   <link rel="stylesheet" href="css/st-tasks.css" />
-  <script src="js/boot-inline.js?v=164e84873650-0e3c58de"></script>
-<script src="js/site-config.js?v=164e84873650-0e3c58de"></script>
+  <script src="js/boot-inline.js?v=ab3c9da4653d-0e3c58de"></script>
+<script src="js/site-config.js?v=ab3c9da4653d-0e3c58de"></script>
 </head>
 <body>
   <div id="appBootSplash" class="app-boot-splash" role="status" aria-live="polite" aria-busy="true" aria-label="Loading Sarah">
-    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg?v=164e84873650-0e3c58de" alt="Sarah" width="104" height="104" decoding="async" />
+    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="Sarah" width="104" height="104" decoding="async" />
     <p class="app-boot-splash__brand">Powered by ZiricAI</p>
   </div>
   <div class="app-frame">
     <!-- Welcome -->
     <section class="view is-active" data-view="welcome">
       <div class="welcome-hero">
-        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg?v=164e84873650-0e3c58de" alt="Sarah" width="72" height="72" /></div>
+        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="Sarah" width="72" height="72" /></div>
         <h1>Sarah</h1>
         <p>Your personal AI world — discover businesses, stay in control.</p>
         <div class="welcome-features">
@@ -175,20 +175,29 @@
         <span class="discover-top-spacer" aria-hidden="true"></span>
       </header>
       <div class="screen-body snews-body" id="snewsHost">
-        <div class="snews-loading" role="status" aria-live="polite">
-          <div class="snews-loading-card">
-            <div class="snews-loading-visual" aria-hidden="true">
-              <div class="snews-loading-ring"></div>
-              <div class="snews-loading-ring snews-loading-ring--pulse"></div>
-              <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=164e84873650-0e3c58de" alt="" width="40" height="40" />
+        <div class="snews-loading-wrap">
+          <div class="snews-loading" role="status" aria-live="polite">
+            <div class="snews-loading-card">
+              <div class="snews-loading-visual" aria-hidden="true">
+                <div class="snews-loading-ring"></div>
+                <div class="snews-loading-ring snews-loading-ring--pulse"></div>
+                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="" width="40" height="40" />
+              </div>
+              <p class="snews-loading-title">Preparing Sarah News…</p>
+              <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
+              <ol class="snews-load-steps" aria-label="Loading stages">
+              <li class="snews-load-step is-active"><span class="snews-load-step-dot" aria-hidden="true"></span>Reading publisher feeds</li>
+              <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Compiling your briefing</li>
+              <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Personalising for you</li>
+            </ol>
             </div>
-            <p class="snews-loading-title">Preparing Sarah News…</p>
-            <ol class="snews-load-steps" aria-label="Loading stages">
-            <li class="snews-load-step is-active"><span class="snews-load-step-dot" aria-hidden="true"></span>Reading publisher feeds</li>
-            <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Compiling your briefing</li>
-            <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Personalising for you</li>
-          </ol>
           </div>
+          <aside class="snews-ad-rail" aria-label="Sponsored">
+            <p class="snews-ad-kicker">Sponsored</p>
+            <a class="snews-ad-card" href="https://www.facebook.com" target="_blank" rel="noopener noreferrer sponsored">
+              <img src="assets/ads/rostec-ohs-2027.jfif" alt="Rostec Technical FET College Rustenburg — Occupational Health and Safety NQF L5. 2027 registrations open." loading="lazy" decoding="async" />
+            </a>
+          </aside>
         </div>
       </div>
     </section>
@@ -315,14 +324,18 @@
               <span class="ms-ring ms-ring--outer" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--mid" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--inner" aria-hidden="true"></span>
-              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg?v=164e84873650-0e3c58de" alt="Personal Sarah" width="120" height="120" />
+              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="Personal Sarah" width="120" height="120" />
             </div>
             <p class="ms-greeting-bubble"></p>
-            <button type="button" class="st-home-entry" id="msHomeSarahTasksBtn" aria-label="Open Sarah Tasks">
+            <div class="st-home-entry st-home-entry--dual" id="msHomeSarahTasksCard" aria-label="Sarah Tasks — work or study">
               <span class="st-home-entry-kicker">Sarah Tasks</span>
-              <span class="st-home-entry-title">Plan it · Prepare for it · Remember it · Get it done</span>
-              <span class="st-home-entry-cta">Open Tasks</span>
-            </button>
+              <span class="st-home-entry-title">Work &amp; study with Sarah</span>
+              <span class="st-home-entry-sub">Plan life tasks or learning assignments — Sarah manages both in one module.</span>
+              <div class="st-home-entry-actions">
+                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="work">Work Tasks</button>
+                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="study">Study</button>
+              </div>
+            </div>
             <div class="ms-quick-grid" id="msQuickGrid"></div>
             <section class="ms-home-more hidden" id="msHomeMore" aria-label="More suggestions"></section>
             <p class="ms-home-prefs hidden" id="msHomePrefs">
@@ -332,8 +345,59 @@
         </div>
 
         <div class="ms-panel" data-ms-panel="tasks" role="tabpanel" hidden>
-          <p class="ms-work-quota st-quota" id="msWorkQuota" role="status"></p>
-          <div id="stRoot" class="st-root" aria-label="Sarah Tasks"></div>
+          <section id="stTasksChooser" class="st-tasks-chooser" aria-label="Choose Work or Study tasks">
+            <article class="st-tasks-tip">
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="" width="36" height="36" />
+              <p><strong>Learn with Sarah.</strong> Assign study work here — plans, research, revision and milestones stay in one place.</p>
+            </article>
+            <header class="st-tasks-hero">
+              <p class="st-kicker">Sarah Tasks</p>
+              <h2 class="st-tasks-hero-title">Work and study — one home</h2>
+              <p class="st-tasks-hero-lead">Sarah manages everyday tasks and learning assignments. Pick what you want to open.</p>
+            </header>
+            <div class="st-tasks-pick-grid">
+              <article class="st-tasks-pick-card">
+                <span class="st-tasks-pick-kicker">Work</span>
+                <span class="st-tasks-pick-title">Work Tasks</span>
+                <span class="st-tasks-pick-desc">Plan it. Prepare for it. Remember it. Get it done.</span>
+                <button type="button" class="st-tasks-pick-select" data-st-pick="work">Select</button>
+              </article>
+              <article class="st-tasks-pick-card">
+                <span class="st-tasks-pick-kicker">Study</span>
+                <span class="st-tasks-pick-title">Sarah Study</span>
+                <span class="st-tasks-pick-desc">Learn it. Research it. Prepare for it. Master it.</span>
+                <button type="button" class="st-tasks-pick-select" data-st-pick="study">Select</button>
+              </article>
+            </div>
+            <p class="st-tasks-chooser-foot">Both use the same assign-to-Sarah workflow — separate lists so work and learning stay clear.</p>
+            <section class="st-tasks-chooser-info" aria-label="How Sarah Tasks works">
+              <h3 class="st-tasks-chooser-info-title">How it works</h3>
+              <ul class="st-tasks-chooser-info-list">
+                <li><strong>Work Tasks</strong> — outcomes Sarah runs for you (bookings, follow-ups, multi-step assignments).</li>
+                <li><strong>Sarah Study</strong> — learning plans, revision, exams, and research you assign to Sarah.</li>
+                <li>Tap <strong>Tasks</strong> at the top anytime to switch between Work and Study.</li>
+              </ul>
+            </section>
+          </section>
+          <div id="stStudySurface" class="st-surface-panel hidden" data-st-surface-panel="study" hidden>
+            <button type="button" class="st-nav-back" data-st-tasks-back-chooser>
+              <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Work &amp; study home</span>
+            </button>
+            <div id="stStudyRoot" class="st-root" aria-label="Sarah Study"></div>
+          </div>
+          <div id="stWorkSurface" class="st-surface-panel hidden" data-st-surface-panel="work" hidden>
+            <button type="button" class="st-nav-back" data-st-tasks-back-chooser>
+              <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Work &amp; study home</span>
+            </button>
+            <article class="st-tasks-tip st-tasks-tip--module">
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="" width="36" height="36" />
+              <p><strong>Sarah Tasks.</strong> General responsibilities Sarah manages for you — reminders, preparation and follow-ups.</p>
+            </article>
+            <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden aria-hidden="true"></p>
+            <div id="stWorkRoot" class="st-root" aria-label="Sarah Work Tasks"></div>
+          </div>
         </div>
 
         <div class="ms-panel" data-ms-panel="knowledge" role="tabpanel" hidden>
@@ -660,7 +724,7 @@
       </div>
       <div class="screen-body thread-screen-body">
         <div class="thread-work-submit hidden" id="threadWorkSubmitBar" role="region" aria-label="Submit Sarah Work task">
-          <p class="thread-work-submit-lead" id="threadWorkSubmitLead">Sarah will estimate credits when you are ready to submit.</p>
+          <p class="thread-work-submit-lead" id="threadWorkSubmitLead">Review your assignment with Sarah, then submit when you are ready.</p>
           <p class="thread-work-submit-meta" id="threadWorkSubmitMeta" hidden></p>
           <button type="button" class="btn btn-primary" id="threadWorkSubmitBtn">Submit task</button>
         </div>
@@ -721,11 +785,11 @@
                   data-profile-avatar
                   data-user-avatar
                   data-profile-kind="persona"
-                  src="assets/sarah-avatar.svg?v=164e84873650-0e3c58de"
+                  src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de"
                   alt=""
                   width="96"
                   height="96"
-                  onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=164e84873650-0e3c58de';}"
+                  onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de';}"
                 />
                 <span class="profile-prefs-avatar-edit" aria-hidden="true">
                   <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -971,7 +1035,7 @@
           <span class="nav-sarah-app-ring nav-sarah-app-ring--outer"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--mid"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--inner"></span>
-          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg?v=164e84873650-0e3c58de" alt="" width="26" height="26" decoding="async" />
+          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg?v=ab3c9da4653d-0e3c58de" alt="" width="26" height="26" decoding="async" />
         </span>
       </span>
       My Sarah
@@ -1004,15 +1068,15 @@
       }
     }
     </script>
-  <script src="js/ziricai-config.js?v=164e84873650-0e3c58de"></script>
-  <script type="module" src="js/live-bridge.mjs?v=164e84873650-0e3c58de"></script>
+  <script src="js/ziricai-config.js?v=ab3c9da4653d-0e3c58de"></script>
+  <script type="module" src="js/live-bridge.mjs?v=ab3c9da4653d-0e3c58de"></script>
   <!-- Classic scripts (mock UI works on file://; live Sarah needs http + API) -->
-  <script src="js/icons.js?v=164e84873650-0e3c58de"></script>
-  <script src="js/mock-data.js?v=164e84873650-0e3c58de"></script>
-  <script src="js/thread-rich-text.js?v=164e84873650-0e3c58de"></script>
-  <script src="js/sarah-behavior-options.js?v=164e84873650-0e3c58de"></script>
-  <script src="js/sarah-news.js?v=164e84873650-0e3c58de"></script>
-  <script src="js/app.js?v=164e84873650-0e3c58de"></script>
+  <script src="js/icons.js?v=ab3c9da4653d-0e3c58de"></script>
+  <script src="js/mock-data.js?v=ab3c9da4653d-0e3c58de"></script>
+  <script src="js/thread-rich-text.js?v=ab3c9da4653d-0e3c58de"></script>
+  <script src="js/sarah-behavior-options.js?v=ab3c9da4653d-0e3c58de"></script>
+  <script src="js/sarah-news.js?v=ab3c9da4653d-0e3c58de"></script>
+  <script src="js/app.js?v=ab3c9da4653d-0e3c58de"></script>
   <script defer>
     (function () {
       if (!('serviceWorker' in navigator)) return;
@@ -1029,7 +1093,8 @@
         window.location.reload();
       });
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('/sw.js').catch(function (err) {
+        var swPath = new URL('sw.js', window.location.href).pathname;
+        navigator.serviceWorker.register(swPath + '?v=99').catch(function (err) {
           console.warn('Service worker registration failed', err);
         });
       });

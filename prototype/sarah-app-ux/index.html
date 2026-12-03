@@ -174,25 +174,29 @@
         <span class="discover-top-spacer" aria-hidden="true"></span>
       </header>
       <div class="screen-body snews-body" id="snewsHost">
-        <div class="snews-loading" role="status" aria-live="polite">
-          <div class="snews-loading-card">
-            <div class="snews-loading-visual" aria-hidden="true">
-              <div class="snews-loading-ring"></div>
-              <div class="snews-loading-ring snews-loading-ring--pulse"></div>
-              <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
+        <div class="snews-loading-wrap">
+          <div class="snews-loading" role="status" aria-live="polite">
+            <div class="snews-loading-card">
+              <div class="snews-loading-visual" aria-hidden="true">
+                <div class="snews-loading-ring"></div>
+                <div class="snews-loading-ring snews-loading-ring--pulse"></div>
+                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
+              </div>
+              <p class="snews-loading-title">Preparing Sarah News…</p>
+              <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
+              <ol class="snews-load-steps" aria-label="Loading stages">
+              <li class="snews-load-step is-active"><span class="snews-load-step-dot" aria-hidden="true"></span>Reading publisher feeds</li>
+              <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Compiling your briefing</li>
+              <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Personalising for you</li>
+            </ol>
             </div>
-            <p class="snews-loading-title">Preparing Sarah News…</p>
-            <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
-            <div class="snews-loading-promo" aria-hidden="true">
-              <p class="snews-loading-promo-kicker">Today's edition</p>
-              <p class="snews-loading-promo-text">Headlines with context — tuned to your regions and interests.</p>
-            </div>
-            <ol class="snews-load-steps" aria-label="Loading stages">
-            <li class="snews-load-step is-active"><span class="snews-load-step-dot" aria-hidden="true"></span>Reading publisher feeds</li>
-            <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Compiling your briefing</li>
-            <li class="snews-load-step"><span class="snews-load-step-dot" aria-hidden="true"></span>Personalising for you</li>
-          </ol>
           </div>
+          <aside class="snews-ad-rail" aria-label="Sponsored">
+            <p class="snews-ad-kicker">Sponsored</p>
+            <a class="snews-ad-card" href="https://www.facebook.com" target="_blank" rel="noopener noreferrer sponsored">
+              <img src="assets/ads/rostec-ohs-2027.jfif" alt="Rostec Technical FET College Rustenburg — Occupational Health and Safety NQF L5. 2027 registrations open." loading="lazy" decoding="async" />
+            </a>
+          </aside>
         </div>
       </div>
     </section>
@@ -322,11 +326,15 @@
               <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg" alt="Personal Sarah" width="120" height="120" />
             </div>
             <p class="ms-greeting-bubble"></p>
-            <button type="button" class="st-home-entry" id="msHomeSarahTasksBtn" aria-label="Open Sarah Tasks">
+            <div class="st-home-entry st-home-entry--dual" id="msHomeSarahTasksCard" aria-label="Sarah Tasks — work or study">
               <span class="st-home-entry-kicker">Sarah Tasks</span>
-              <span class="st-home-entry-title">Plan it · Prepare for it · Remember it · Get it done</span>
-              <span class="st-home-entry-cta">Open Tasks</span>
-            </button>
+              <span class="st-home-entry-title">Work &amp; study with Sarah</span>
+              <span class="st-home-entry-sub">Plan life tasks or learning assignments — Sarah manages both in one module.</span>
+              <div class="st-home-entry-actions">
+                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="work">Work Tasks</button>
+                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="study">Study</button>
+              </div>
+            </div>
             <div class="ms-quick-grid" id="msQuickGrid"></div>
             <section class="ms-home-more hidden" id="msHomeMore" aria-label="More suggestions"></section>
             <p class="ms-home-prefs hidden" id="msHomePrefs">
@@ -336,74 +344,58 @@
         </div>
 
         <div class="ms-panel" data-ms-panel="tasks" role="tabpanel" hidden>
-          <div class="st-surface-banner" role="tablist" aria-label="Study or Work tasks">
-            <button type="button" class="st-surface-card is-active" role="tab" data-st-surface="study" aria-selected="true" id="stSurfaceStudy">
-              <span class="st-surface-kicker">Study</span>
-              <span class="st-surface-title">Tasks &amp; preparation</span>
-              <span class="st-surface-desc">Reminders, checklists, exams, routines</span>
+          <section id="stTasksChooser" class="st-tasks-chooser" aria-label="Choose Work or Study tasks">
+            <article class="st-tasks-tip">
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
+              <p><strong>Learn with Sarah.</strong> Assign study work here — plans, research, revision and milestones stay in one place.</p>
+            </article>
+            <header class="st-tasks-hero">
+              <p class="st-kicker">Sarah Tasks</p>
+              <h2 class="st-tasks-hero-title">Work and study — one home</h2>
+              <p class="st-tasks-hero-lead">Sarah manages everyday tasks and learning assignments. Pick what you want to open.</p>
+            </header>
+            <div class="st-tasks-pick-grid">
+              <article class="st-tasks-pick-card">
+                <span class="st-tasks-pick-kicker">Work</span>
+                <span class="st-tasks-pick-title">Work Tasks</span>
+                <span class="st-tasks-pick-desc">Plan it. Prepare for it. Remember it. Get it done.</span>
+                <button type="button" class="st-tasks-pick-select" data-st-pick="work">Select</button>
+              </article>
+              <article class="st-tasks-pick-card">
+                <span class="st-tasks-pick-kicker">Study</span>
+                <span class="st-tasks-pick-title">Sarah Study</span>
+                <span class="st-tasks-pick-desc">Learn it. Research it. Prepare for it. Master it.</span>
+                <button type="button" class="st-tasks-pick-select" data-st-pick="study">Select</button>
+              </article>
+            </div>
+            <p class="st-tasks-chooser-foot">Both use the same assign-to-Sarah workflow — separate lists so work and learning stay clear.</p>
+            <section class="st-tasks-chooser-info" aria-label="How Sarah Tasks works">
+              <h3 class="st-tasks-chooser-info-title">How it works</h3>
+              <ul class="st-tasks-chooser-info-list">
+                <li><strong>Work Tasks</strong> — outcomes Sarah runs for you (bookings, follow-ups, multi-step assignments).</li>
+                <li><strong>Sarah Study</strong> — learning plans, revision, exams, and research you assign to Sarah.</li>
+                <li>Tap <strong>Tasks</strong> at the top anytime to switch between Work and Study.</li>
+              </ul>
+            </section>
+          </section>
+          <div id="stStudySurface" class="st-surface-panel hidden" data-st-surface-panel="study" hidden>
+            <button type="button" class="st-nav-back" data-st-tasks-back-chooser>
+              <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Work &amp; study home</span>
             </button>
-            <button type="button" class="st-surface-card" role="tab" data-st-surface="work" aria-selected="false" id="stSurfaceWork">
-              <span class="st-surface-kicker">Work</span>
-              <span class="st-surface-title">Sarah Work</span>
-              <span class="st-surface-desc">Assignments Sarah runs for you</span>
-            </button>
-          </div>
-          <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden></p>
-          <div id="stStudySurface" class="st-surface-panel is-active" data-st-surface-panel="study">
-            <div id="stRoot" class="st-root" aria-label="Sarah Study Tasks"></div>
+            <div id="stStudyRoot" class="st-root" aria-label="Sarah Study"></div>
           </div>
           <div id="stWorkSurface" class="st-surface-panel hidden" data-st-surface-panel="work" hidden>
-            <h5 class="ms-headline">Tell Sarah what to get done</h5>
-            <p class="ms-work-lead">Delegate outcomes — bookings, follow-ups, research, and multi-step assignments.</p>
-            <div class="ms-action-grid">
-              <article class="ms-card ms-card--primary">
-                <h3 class="ms-card-title">Run a task with Sarah</h3>
-                <p class="ms-card-desc">Describe the outcome — approve a booking, nudge a business, or plan your week.</p>
-                <button type="button" class="ms-pill-btn" id="msStartWorkTask">
-                  New work item
-                  <svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-                </button>
-              </article>
-              <div class="ms-card-stack">
-                <button type="button" class="ms-card ms-card--mini" data-ms-work-prompt="Approve my SmileMore booking and remind me if they don't reply.">
-                  <span class="ms-mini-icon" aria-hidden="true">
-                    <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><path d="M9 12l2 2 4-4"/></svg>
-                  </span>
-                  <span class="ms-mini-label">Approve booking</span>
-                  <span class="ms-mini-arrow" aria-hidden="true">
-                    <svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24"><path d="M7 17L17 7M17 7H9M17 7v8"/></svg>
-                  </span>
-                </button>
-                <button type="button" class="ms-card ms-card--mini" data-ms-work-prompt="Follow up with Central Motors about my test drive request.">
-                  <span class="ms-mini-icon" aria-hidden="true">
-                    <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z"/></svg>
-                  </span>
-                  <span class="ms-mini-label">Follow up</span>
-                  <span class="ms-mini-arrow" aria-hidden="true">
-                    <svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24"><path d="M7 17L17 7M17 7H9M17 7v8"/></svg>
-                  </span>
-                </button>
-              </div>
-            </div>
-            <section class="sw-home-dashboard hidden" id="msWorkDashboard" aria-label="Sarah Work dashboard" hidden>
-              <article class="sw-home-ai-card" id="msWorkDaySummary">
-                <span class="sw-home-ai-kicker">Today</span>
-                <p class="sw-home-ai-text"></p>
-              </article>
-              <div class="sw-home-stats" id="msWorkStats" role="list"></div>
-              <div class="sw-home-cap-chips" id="msWorkCapabilityChips" role="list" aria-label="Assignments by capability"></div>
-              <header class="sw-home-section-head">
-                <h3>Priority assignments</h3>
-              </header>
-              <ul class="sw-home-priority-list" id="msWorkPriorityList"></ul>
-            </section>
-            <section class="ms-history">
-              <header class="ms-section-head">
-                <h3>All assignments</h3>
-                <button type="button" class="ms-link-btn" data-ms-mode="chat">Open Chat</button>
-              </header>
-              <div class="ms-history-list" id="msHistoryList"></div>
-            </section>
+            <button type="button" class="st-nav-back" data-st-tasks-back-chooser>
+              <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Work &amp; study home</span>
+            </button>
+            <article class="st-tasks-tip st-tasks-tip--module">
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
+              <p><strong>Sarah Tasks.</strong> General responsibilities Sarah manages for you — reminders, preparation and follow-ups.</p>
+            </article>
+            <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden aria-hidden="true"></p>
+            <div id="stWorkRoot" class="st-root" aria-label="Sarah Work Tasks"></div>
           </div>
         </div>
 
@@ -731,7 +723,7 @@
       </div>
       <div class="screen-body thread-screen-body">
         <div class="thread-work-submit hidden" id="threadWorkSubmitBar" role="region" aria-label="Submit Sarah Work task">
-          <p class="thread-work-submit-lead" id="threadWorkSubmitLead">Sarah will estimate credits when you are ready to submit.</p>
+          <p class="thread-work-submit-lead" id="threadWorkSubmitLead">Review your assignment with Sarah, then submit when you are ready.</p>
           <p class="thread-work-submit-meta" id="threadWorkSubmitMeta" hidden></p>
           <button type="button" class="btn btn-primary" id="threadWorkSubmitBtn">Submit task</button>
         </div>

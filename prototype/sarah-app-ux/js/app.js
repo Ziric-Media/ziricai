@@ -1473,15 +1473,6 @@ async function openWorkReport(sessionId) {
     }
     let body = res.report?.markdown || res.report?.summary || 'Report ready.';
     const b = res.report?.budget;
-    if (b && typeof b === 'object') {
-      const est =
-        b.estimateMin != null && b.estimateMax != null
-          ? `${formatSarahCredits(b.estimateMin)}–${formatSarahCredits(b.estimateMax)}`
-          : '—';
-      const cap = b.capCredits != null ? formatSarahCredits(b.capCredits) : '—';
-      const used = formatSarahCredits(b.actualCredits ?? b.usedCredits ?? 0);
-      body += `\n\n---\n**Credits ·** estimate ${est} · fair-share cap ${cap} · used ${used}`;
-    }
     if (bodyEl) bodyEl.textContent = body;
     sheet?.classList.remove('hidden');
     sheet?.setAttribute('aria-hidden', 'false');
@@ -2895,7 +2886,7 @@ function applyMySarahPanel(panel, prompt) {
     hideNotificationDetail();
   }
   if (panel === 'tasks') {
-    syncSarahTasksSurfaceUi();
+    syncSarahTasksViewUi();
   }
   if (panel === 'home' || panel === 'tasks') renderMsDrawerRecents();
 
@@ -2921,52 +2912,62 @@ function goToMySarahHome(prompt) {
 }
 
 const MS_LAST_PANEL_KEY = 'sarah.home.lastMsPanel';
-const SARAH_TASKS_SURFACE_KEY = 'sarah.tasks.surface.v1';
+const SARAH_TASKS_VIEW_KEY = 'sarah.tasks.view.v1';
 
-function getSarahTasksSurface() {
+/** @returns {'chooser'|'work'|'study'} */
+function getSarahTasksView() {
   try {
-    const v = sessionStorage.getItem(SARAH_TASKS_SURFACE_KEY);
-    if (v === 'work' || v === 'study') return v;
+    const v = sessionStorage.getItem(SARAH_TASKS_VIEW_KEY);
+    if (v === 'work' || v === 'study' || v === 'chooser') return v;
   } catch {
     /* ignore */
   }
-  return 'study';
+  return 'chooser';
 }
 
-function setSarahTasksSurface(surface) {
-  const next = surface === 'work' ? 'work' : 'study';
+function setSarahTasksView(view) {
+  const next = view === 'work' || view === 'study' ? view : 'chooser';
   try {
-    sessionStorage.setItem(SARAH_TASKS_SURFACE_KEY, next);
+    sessionStorage.setItem(SARAH_TASKS_VIEW_KEY, next);
   } catch {
     /* ignore */
   }
-  syncSarahTasksSurfaceUi();
+  syncSarahTasksViewUi();
 }
 
-function syncSarahTasksSurfaceUi() {
-  const surface = getSarahTasksSurface();
+function syncSarahTasksViewUi() {
+  const view = getSarahTasksView();
+  const chooser = document.getElementById('stTasksChooser');
   const study = document.getElementById('stStudySurface');
   const work = document.getElementById('stWorkSurface');
   const quota = document.getElementById('msWorkQuota');
-  const studyOn = surface === 'study';
-  study?.classList.toggle('hidden', !studyOn);
-  if (study) study.hidden = !studyOn;
-  work?.classList.toggle('hidden', !studyOn);
-  if (work) work.hidden = studyOn;
-  quota?.classList.toggle('hidden', studyOn);
-  if (quota) quota.hidden = studyOn;
-  document.querySelectorAll('[data-st-surface]').forEach((btn) => {
-    const on = btn.getAttribute('data-st-surface') === surface;
-    btn.classList.toggle('is-active', on);
-    btn.setAttribute('aria-selected', on ? 'true' : 'false');
-  });
-  if (studyOn) void initSarahTasksPanel();
-  else {
-    void refreshWorkQuotaState().then(() => {
-      renderWorkQuotaBanner();
-      void renderSarahWorkHomeDashboard();
-    });
+  const isChooser = view === 'chooser';
+  const isStudy = view === 'study';
+  const isWork = view === 'work';
+  chooser?.classList.toggle('hidden', !isChooser);
+  if (chooser) chooser.hidden = !isChooser;
+  study?.classList.toggle('hidden', !isStudy);
+  if (study) study.hidden = !isStudy;
+  work?.classList.toggle('hidden', !isWork);
+  if (work) work.hidden = !isWork;
+  quota?.classList.add('hidden');
+  if (quota) quota.hidden = true;
+  if (isStudy) void initSarahStudyPanel();
+  else if (isWork) {
+    void initSarahWorkTasksPanel();
+    void refreshWorkQuotaState().then(() => renderWorkQuotaBanner());
   }
+}
+
+function openSarahTasksFromHome(surface) {
+  const next = surface === 'work' ? 'work' : 'study';
+  setSarahTasksView(next);
+  showWorkTasksHub();
+}
+
+function openSarahTasksChooser() {
+  setSarahTasksView('chooser');
+  showWorkTasksHub();
 }
 
 function showWorkTasksHub(prompt = '') {
@@ -3000,14 +3001,18 @@ async function openSarahTaskFromDeepLink(taskId) {
     }
   }
   if (getRoute() !== 'home') setRoute('home');
+  setSarahTasksView('study');
   showWorkTasksHub();
-  const mod = await loadSarahTasksModule();
-  mod.openSarahTaskWorkspace?.(id);
+  const mod = await loadSarahStudyModule();
+  mod.openSarahStudyWorkspace?.(id);
 }
 
 function goToMySarahWork(prompt) {
-  setSarahTasksSurface('work');
-  showWorkTasksHub(prompt || '');
+  openSarahTasksFromHome('work');
+  if (prompt) {
+    const input = document.getElementById('personalChatInput');
+    if (input) input.value = prompt;
+  }
 }
 
 function showNav(show) {
@@ -4578,7 +4583,7 @@ async function syncPersonalSarahSessionsFromServer({ force = false, silent = fal
   renderMsDrawerRecents();
   renderMySarahHistoryFromThreads();
   const msPanel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
-  if (msPanel === 'tasks') void renderSarahWorkHomeDashboard();
+  if (msPanel === 'tasks') void refreshSarahTasksPanelIfOpen();
 }
 
 async function loadPersonalThreadFromServer(threadId) {
@@ -5335,12 +5340,20 @@ async function ensureClientReminderFromMessage(userText, actions = []) {
 }
 
 let sarahTasksModulePromise = null;
+let sarahStudyModulePromise = null;
 
 function loadSarahTasksModule() {
   if (!sarahTasksModulePromise) {
     sarahTasksModulePromise = import('./sarah-tasks.mjs');
   }
   return sarahTasksModulePromise;
+}
+
+function loadSarahStudyModule() {
+  if (!sarahStudyModulePromise) {
+    sarahStudyModulePromise = import('./sarah-study.mjs');
+  }
+  return sarahStudyModulePromise;
 }
 
 function sarahTasksHubOptions() {
@@ -5384,25 +5397,59 @@ function sarahTasksHubOptions() {
   };
 }
 
-let sarahTasksHubReady = false;
+let sarahWorkHubReady = false;
+let sarahStudyHubReady = false;
 
-async function initSarahTasksPanel() {
+function sarahStudyHubOptions() {
+  return { ...sarahTasksHubOptions() };
+}
+
+async function initSarahWorkTasksPanel() {
   const mod = await loadSarahTasksModule();
+  mod.setSarahTasksMountRoot?.('stWorkRoot');
   const opts = sarahTasksHubOptions();
-  if (sarahTasksHubReady) {
+  if (sarahWorkHubReady) {
     mod.mountSarahTasksHub(opts, { preserveNavigation: true });
     mod.refreshSarahTasksHub({ forceReminders: true });
     return;
   }
   mod.mountSarahTasksHub(opts);
-  sarahTasksHubReady = true;
+  sarahWorkHubReady = true;
+}
+
+async function initSarahStudyPanel() {
+  const mod = await loadSarahStudyModule();
+  const opts = sarahStudyHubOptions();
+  if (sarahStudyHubReady) {
+    mod.mountSarahStudyHub(opts, { preserveNavigation: true });
+    mod.refreshSarahStudyHub({ forceReminders: true });
+    return;
+  }
+  mod.mountSarahStudyHub(opts);
+  sarahStudyHubReady = true;
+}
+
+/** @deprecated use initSarahWorkTasksPanel / initSarahStudyPanel */
+async function initSarahTasksPanel({ study = false } = {}) {
+  if (study) return initSarahStudyPanel();
+  return initSarahWorkTasksPanel();
 }
 
 async function refreshSarahTasksPanelIfOpen() {
   if (document.querySelector('.my-sarah-view')?.dataset.msPanel !== 'tasks') return;
-  const mod = await loadSarahTasksModule();
-  mod.mountSarahTasksHub(sarahTasksHubOptions(), { preserveNavigation: true });
-  mod.refreshSarahTasksHub({ forceReminders: true });
+  const tasksView = getSarahTasksView();
+  if (tasksView === 'study') {
+    const mod = await loadSarahStudyModule();
+    mod.mountSarahStudyHub(sarahStudyHubOptions(), { preserveNavigation: true });
+    mod.refreshSarahStudyHub({ forceReminders: true });
+    return;
+  }
+  if (tasksView === 'work') {
+    const mod = await loadSarahTasksModule();
+    mod.setSarahTasksMountRoot?.('stWorkRoot');
+    mod.mountSarahTasksHub(sarahTasksHubOptions(), { preserveNavigation: true });
+    mod.refreshSarahTasksHub({ forceReminders: true });
+  }
 }
 
 async function applyPersonalReminderSideEffects(actions = [], userText = '') {
@@ -5664,33 +5711,9 @@ async function reserveWorkTaskSlot() {
 function renderWorkQuotaBanner() {
   const el = document.getElementById('msWorkQuota');
   if (!el) return;
-  const q = workQuotaState;
-  if (!q.loaded) {
-    el.textContent = 'Loading Sarah Work allowance…';
-    void refreshWorkQuotaState().then(() => renderWorkQuotaBanner());
-    return;
-  }
-  if (q.limit <= 0) {
-    el.textContent = 'Sarah Work is not included on Sarah Free. Upgrade to delegate tasks to Sarah.';
-    return;
-  }
-  const creditsLine =
-    Number.isFinite(q.availableCredits) && q.availableCredits >= 0
-      ? `${formatSarahCredits(q.availableCredits)} AI credits available.`
-      : '';
-  const submitted = q.used > 0 ? `${q.used} task${q.used === 1 ? '' : 's'} submitted this period.` : '';
-  if (q.enforcementMode === 'enforce') {
-    el.textContent =
-      [creditsLine, 'Sarah Work uses credits automatically (submit + run).', submitted].filter(Boolean).join(' ') ||
-      'Sarah Work is included on your plan.';
-    return;
-  }
-  const remaining = Math.max(0, q.limit - q.used);
-  if (q.periodScoped) {
-    el.textContent = `${creditsLine ? `${creditsLine} ` : ''}Tasks: ${q.used} / ${q.limit} this billing period · ${remaining} remaining.`;
-  } else {
-    el.textContent = `${creditsLine ? `${creditsLine} ` : ''}Tasks: ${q.used} / ${q.limit} today · ${remaining} remaining.`;
-  }
+  el.hidden = true;
+  el.classList.add('hidden');
+  el.textContent = '';
 }
 
 function applyWorkEstimateToBar(plan) {
@@ -5701,16 +5724,10 @@ function applyWorkEstimateToBar(plan) {
   const min = plan.estimateRange?.min ?? plan.estimateMin;
   const max = plan.estimateRange?.max ?? plan.estimateMax;
   const cap = plan.capCredits;
-  lead.textContent = `${band}: typical ${formatSarahCredits(min)}–${formatSarahCredits(max)} credits. Fair-share cap ${formatSarahCredits(cap)}.`;
+  lead.textContent = `${band}: Sarah will prepare your assignment when you submit.`;
   if (meta) {
-    const rem = plan.remainingCredits;
-    if (rem != null && Number.isFinite(Number(rem))) {
-      meta.textContent = `${formatSarahCredits(rem)} credits on your account. Submit deducts a small starter cost, then Sarah runs within the cap.`;
-      meta.hidden = false;
-    } else {
-      meta.textContent = '';
-      meta.hidden = true;
-    }
+    meta.textContent = '';
+    meta.hidden = true;
   }
 }
 
@@ -5722,17 +5739,17 @@ async function loadWorkSubmitEstimate(threadId) {
     applyWorkEstimateToBar(cached.plan);
     return;
   }
-  lead.textContent = 'Estimating credits for this assignment…';
+  lead.textContent = 'Preparing your assignment summary…';
   if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalWorkEstimate) {
     const res = await window.SarahLive.fetchPersonalWorkEstimate(threadId);
     if (res.error) {
-      lead.textContent = 'Submit when ready — Sarah manages credits from your balance.';
+      lead.textContent = 'Submit when ready — Sarah takes it from here.';
       return;
     }
     workEstimateByThread.set(threadId, { at: Date.now(), plan: res.workBudget });
     applyWorkEstimateToBar(res.workBudget);
   } else {
-    lead.textContent = 'Submit your task — credits are managed automatically within your plan.';
+    lead.textContent = 'Submit your task when you are happy with the brief.';
   }
 }
 
@@ -6062,11 +6079,7 @@ function renderWorkWorkspacePanelMarkup(ws, tab, threadId) {
   }
   if (tab === 'overview') {
     const st = WORK_ASSIGNMENT_STATUS_LABEL[ws.assignmentStatus] || ws.assignmentStatus;
-    const budget = ws.budget
-      ? `<p class="work-ws-meta">Credits · cap ${escapeHtml(formatSarahCredits(ws.budget.capCredits))}${
-          ws.budget.usedCredits != null ? ` · used ${escapeHtml(formatSarahCredits(ws.budget.usedCredits))}` : ''
-        }</p>`
-      : '';
+    const budget = '';
     return `
       <article class="work-ws-card">
         <header class="work-ws-card-head">
@@ -6137,10 +6150,7 @@ function renderWorkWorkspacePanelMarkup(ws, tab, threadId) {
         const kind = a.kind || 'message';
         const kindLabel = a.kindLabel || WORK_ACTIVITY_KIND_LABELS_CLIENT[kind] || 'Update';
         const detail = a.detail ? `<span class="work-ws-act-detail">${escapeHtml(a.detail)}</span>` : '';
-        const credits =
-          a.credits != null && Number(a.credits) > 0
-            ? `<span class="work-ws-act-credits">${escapeHtml(formatSarahCredits(a.credits))} credits</span>`
-            : '';
+        const credits = '';
         return `<li class="work-ws-act work-ws-act--${escapeHtml(kind.replace(/[^a-z0-9_-]/g, ''))}">
         <span class="work-ws-act-head">
           <span class="work-ws-act-kind ${workActivityKindClass(kind)}">${escapeHtml(kindLabel)}</span>
@@ -11655,12 +11665,20 @@ function bindMySarahInteractions() {
   document.getElementById('msStartWorkTask')?.addEventListener('click', () => startNewWorkThread());
 
   document.getElementById('msDrawerOpen')?.addEventListener('click', () => openMsDrawer());
-  document.getElementById('msHomeSarahTasksBtn')?.addEventListener('click', () => {
-    setSarahTasksSurface('study');
-    showWorkTasksHub();
+  document.querySelectorAll('[data-home-tasks-surface]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openSarahTasksFromHome(btn.getAttribute('data-home-tasks-surface'));
+    });
   });
-  document.querySelectorAll('[data-st-surface]').forEach((btn) => {
-    btn.addEventListener('click', () => setSarahTasksSurface(btn.getAttribute('data-st-surface')));
+  document.querySelectorAll('[data-st-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pick = btn.getAttribute('data-st-pick');
+      if (pick === 'work' || pick === 'study') setSarahTasksView(pick);
+    });
+  });
+  document.querySelectorAll('[data-st-tasks-back-chooser]').forEach((btn) => {
+    btn.addEventListener('click', () => setSarahTasksView('chooser'));
   });
   document.getElementById('msSubmoduleBack')?.addEventListener('click', () => goToMySarahHome());
   document.getElementById('msDrawerClose')?.addEventListener('click', () => closeMsDrawer());
@@ -11695,8 +11713,8 @@ function bindMySarahInteractions() {
       const panel = document.querySelector('.my-sarah-view')?.dataset.msPanel || 'home';
       if (mode === 'work') {
         setMsHomeCardMode('work');
-        if (panel !== 'tasks') showWorkTasksHub('');
-        else syncMsSegment('tasks');
+        if (panel !== 'tasks') openSarahTasksChooser();
+        else syncSarahTasksViewUi();
         return;
       }
       setMsHomeCardMode('chat');
@@ -14663,19 +14681,14 @@ function renderDiscover() {
       </div>
       <div class="discover-card-body">
         <h2 class="discover-card-title">${escapeHtml(c.name)}</h2>
-        ${
-          c.live
-            ? `<p class="discover-card-meta">${DISCOVER_SVG.pin}<span>${escapeHtml(c.address || c.categoryLabel || 'Sarah Network')}</span></p>
-        ${c.snId ? `<p class="discover-card-snid" title="Sarah Network ID">${escapeHtml(c.snId)}</p>` : ''}`
-            : `<p class="discover-card-meta">
+        <p class="discover-card-meta">
           ${DISCOVER_SVG.star}
-          <span>${c.rating}(${c.reviewCount})</span>
+          <span>${escapeHtml(String(c.rating ?? '—'))}(${escapeHtml(String(c.reviewCount ?? 0))})</span>
           <span class="discover-card-meta-sep" aria-hidden="true">|</span>
-          ${DISCOVER_SVG.pin}
-          <span>${escapeHtml(String(c.distanceKm))} km</span>
-        </p>`
-        }
+          <span>${escapeHtml(String(c.distanceKm ?? '—'))} km</span>
+        </p>
       </div>
+      <div class="discover-card-actions">
       <div class="discover-card-actions-row">
         <button type="button" class="discover-card-subscribe ${isOrgSubscribedSub01(c.id) ? 'is-active' : ''}" data-sub01-subscribe="${escapeHtml(c.id)}">
           ${isOrgSubscribedSub01(c.id) ? 'Manage' : 'Subscribe'}
@@ -14687,6 +14700,7 @@ function renderDiscover() {
       <button type="button" class="discover-card-profile" data-view-profile="${escapeHtml(c.id)}">
         View Profile
       </button>
+      </div>
     </article>`
     )
     .join('');

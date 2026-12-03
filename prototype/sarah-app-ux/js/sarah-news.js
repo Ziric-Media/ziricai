@@ -722,6 +722,7 @@
       `<li class="snews-load-step ${i === 0 ? 'is-active' : ''}"><span class="snews-load-step-dot" aria-hidden="true"></span>${escapeHtml(label)}</li>`
   ).join('');
     return `
+      <div class="snews-loading-wrap">
       <div class="snews-loading" role="status" aria-live="polite">
         <div class="snews-loading-card">
           <div class="snews-loading-visual" aria-hidden="true">
@@ -731,12 +732,15 @@
           </div>
           <p class="snews-loading-title">${escapeHtml(title || 'Preparing Sarah News…')}</p>
           <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
-          <div class="snews-loading-promo" aria-hidden="true">
-            <p class="snews-loading-promo-kicker">Today's edition</p>
-            <p class="snews-loading-promo-text">Headlines with context — tuned to your regions and interests.</p>
-          </div>
           <ol class="snews-load-steps" aria-label="Loading stages">${steps}</ol>
         </div>
+      </div>
+      <aside class="snews-ad-rail" aria-label="Sponsored">
+        <p class="snews-ad-kicker">Sponsored</p>
+        <a class="snews-ad-card" href="https://www.facebook.com" target="_blank" rel="noopener noreferrer sponsored">
+          <img src="assets/ads/rostec-ohs-2027.jfif" alt="Rostec Technical FET College Rustenburg — Occupational Health and Safety NQF L5. 2027 registrations open." loading="lazy" decoding="async" />
+        </a>
+      </aside>
       </div>`;
   }
 
@@ -744,7 +748,8 @@
     stopNewsLoaderAnim();
     const title = message || 'Preparing Sarah News…';
     host.innerHTML = newsLoaderHtml(title);
-    startNewsLoaderAnim(host);
+    const wrap = host.querySelector('.snews-loading-wrap') || host;
+    startNewsLoaderAnim(wrap);
   }
 
   async function loadDigest(host, profile, opts = {}) {

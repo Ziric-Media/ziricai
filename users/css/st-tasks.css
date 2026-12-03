@@ -1,5 +1,71 @@
 /* ST-01 — Sarah Tasks UX */
 
+.st-surface-banner {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 16px 10px;
+}
+
+.st-surface-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 12px 14px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.st-surface-card.is-active {
+  border-color: #7c3aed;
+  background: linear-gradient(165deg, #faf5ff 0%, #f5f3ff 100%);
+  box-shadow: 0 8px 22px rgba(109, 40, 217, 0.12);
+}
+
+.st-surface-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7c3aed;
+}
+
+.st-surface-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.st-surface-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.st-surface-panel.hidden {
+  display: none !important;
+}
+
+#stWorkSurface {
+  padding: 0 16px 24px;
+}
+
+#stWorkSurface .ms-headline {
+  margin: 8px 0 4px;
+}
+
+#stWorkSurface .ms-work-lead {
+  margin: 0 0 12px;
+}
+
 .st-home-entry {
   display: flex;
   flex-direction: column;
@@ -38,6 +104,323 @@
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
+}
+
+.st-home-entry--dual .st-home-entry-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.92;
+  margin-top: 2px;
+}
+
+.st-home-entry-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  width: 100%;
+}
+
+.st-home-entry-pill {
+  flex: 1;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.st-home-entry-pill:active {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.st-tasks-chooser {
+  padding: 8px 16px 28px;
+}
+
+.st-tasks-chooser.hidden {
+  display: none !important;
+}
+
+.st-tasks-tip {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 55%, #e0f2fe 100%);
+  border: 1px solid rgba(59, 130, 246, 0.22);
+  font-size: 12px;
+  line-height: 1.45;
+  color: #334155;
+}
+
+.st-tasks-tip-avatar {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 4px 12px rgba(109, 40, 217, 0.22);
+}
+
+.st-tasks-tip--module {
+  margin: 0 16px 10px;
+}
+
+.st-tasks-pick-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 12px 12px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+}
+
+.st-tasks-pick-select {
+  margin-top: 8px;
+  align-self: stretch;
+  border: 1.5px solid #7c3aed;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6d28d9;
+  background: #faf5ff;
+  cursor: pointer;
+}
+
+.st-tasks-pick-select:active {
+  background: #f3e8ff;
+}
+
+.st-team-banner {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0 0 14px;
+  padding: 14px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #6d28d9 0%, #7c3aed 55%, #8b5cf6 100%);
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(109, 40, 217, 0.28);
+}
+
+.st-team-banner--study {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #a78bfa 100%);
+}
+
+.st-team-banner-avatar {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.st-team-banner-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.st-team-banner-lead {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.92;
+}
+
+.st-section-head {
+  margin: 0 0 8px;
+}
+
+.st-study-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 12px;
+  background: #fff;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.st-study-card-meta {
+  margin: 4px 0;
+  font-size: 11px;
+  color: #7c3aed;
+  font-weight: 600;
+}
+
+.st-study-card-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #64748b;
+}
+
+.st-study-empty {
+  list-style: none;
+  padding: 12px 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.st-create-btn--study,
+.st-submit-btn--study {
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+}
+
+.st-autonomy-field .st-radio {
+  display: block;
+  margin: 8px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#stWorkSurface .st-root,
+#stStudySurface .st-root {
+  padding: 0 16px 24px;
+}
+
+.st-tasks-hero {
+  margin: 0 0 14px;
+  padding: 16px 14px 18px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, #faf5ff 0%, #f5f3ff 45%, #eef2ff 100%);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  box-shadow: 0 8px 24px rgba(109, 40, 217, 0.08);
+}
+
+.st-tasks-hero-title {
+  margin: 4px 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.st-tasks-hero-lead {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.st-tasks-pick-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.st-tasks-pick-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7c3aed;
+}
+
+.st-tasks-pick-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.st-tasks-pick-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+.st-tasks-chooser-foot {
+  margin: 0 0 16px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.st-tasks-chooser-info {
+  padding: 14px 14px 16px;
+  border-radius: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.st-tasks-chooser-info-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.st-tasks-chooser-info-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.st-tasks-chooser-info-list li + li {
+  margin-top: 8px;
+}
+
+.st-nav-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 16px 6px;
+  padding: 8px 14px 8px 10px;
+  border: 1px solid rgba(124, 58, 237, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  font-size: 13px;
+  font-weight: 600;
+  color: #5b21b6;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+.st-nav-back:active {
+  transform: scale(0.98);
+  background: #faf5ff;
+}
+
+.st-nav-back-chevron {
+  flex-shrink: 0;
+  color: #7c3aed;
+}
+
+.st-nav-back--compact {
+  margin: 0 0 10px;
+  padding: 7px 12px 7px 8px;
+  font-size: 12px;
+}
+
+#stStudySurface > .st-nav-back {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(245, 243, 255, 0.95));
+  border-color: rgba(139, 92, 246, 0.22);
+}
+
+#stStudySurface {
+  padding-bottom: 8px;
+}
+
+.st-hero--study {
+  background: linear-gradient(165deg, #faf5ff 0%, #ede9fe 50%, #e0e7ff 100%);
 }
 
 .st-root {
@@ -392,14 +775,21 @@
   color: #1e1b4b;
 }
 
-.st-back {
-  border: 0;
-  background: none;
-  padding: 4px 0;
+.st-back,
+button.st-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 7px 12px 7px 8px;
+  border: 1px solid rgba(124, 58, 237, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: #7c5cff;
+  color: #5b21b6;
   cursor: pointer;
 }
 
