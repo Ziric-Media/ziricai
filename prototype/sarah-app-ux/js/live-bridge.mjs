@@ -850,6 +850,13 @@ export async function saveSarahNewsProfile(profile) {
   return { profile: body.profile ?? body.data?.profile ?? profile };
 }
 
+export async function fetchSarahNewsAds() {
+  const res = await apiRequest('/api/personal-sarah/news/ads', { silent: true, timeoutMs: 20000 });
+  if (res.error) return { ads: [] };
+  const body = res.data || {};
+  return { ads: body.ads || res.ads || [] };
+}
+
 export async function fetchSarahNewsEdition(slot = '', { refresh = false } = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -1636,6 +1643,7 @@ function mountPublicApi() {
     fetchSarahNewsProfile,
     saveSarahNewsProfile,
     fetchSarahNewsEdition,
+    fetchSarahNewsAds,
     fetchSarahNewsStory,
     upsertPersonalKnowledgeSection,
     fetchPersonalKnowledgeSections,

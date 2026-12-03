@@ -9,6 +9,9 @@
   let activeEdition = null;
   let activeProfile = null;
   let digestScrollTop = 0;
+  let feedAds = [];
+  let nextAdIdx = 0;
+  let infiniteObserver = null;
 
   const REGIONS = [
     { id: 'za', label: 'South Africa' },
@@ -432,6 +435,22 @@
       .filter(Boolean);
   }
 
+  function pickLongerText(primary, secondary) {
+    const a = String(primary || '').trim();
+    const b = String(secondary || '').trim();
+    if (b.length > a.length) return b;
+    return a || b;
+  }
+
+  function mergeRemoteStory(local, remote) {
+    const r = remote || {};
+    const merged = { ...local, ...r, ...enrichStoryLocally(r) };
+    merged.articleBody = pickLongerText(local?.articleBody, r.articleBody);
+    merged.summary = pickLongerText(local?.summary, r.summary);
+    if (!merged.imageUrl && local?.imageUrl) merged.imageUrl = local.imageUrl;
+    return merged;
+  }
+
   function bindStoryBannerImages(host) {
     host.querySelectorAll('.snews-story-banner-img').forEach((img) => {
       img.referrerPolicy = 'no-referrer';
@@ -502,20 +521,242 @@
     });
   }
 
+  async function ensureFeedAds() {
+    if (feedAds.length) return feedAds;
+    if (global.SarahLive?.fetchSarahNewsAds) {
+      const res = await global.SarahLive.fetchSarahNewsAds();
+      feedAds = (res.ads || []).filter((a) => a.placement === 'feed' || a.placement === 'all');
+    }
+    return feedAds;
+  }
+
+  async function prefetchAds() {
+    nextAdIdx = 0;
+    await ensureFeedAds();
+  }
+
+  function loaderAdCandidates() {
+    return feedAds.filter((a) => a.placement === 'loader' || a.placement === 'all');
+  }
+
+  function nextFeedAd() {
+    if (!feedAds.length) return null;
+    const ad = feedAds[nextAdIdx % feedAds.length];
+    nextAdIdx += 1;
+    return ad;
+  }
+
+  function adCardHtml(ad) {
+    if (!ad) return '';
+    const label = escapeHtml(ad.sponsorLabel || 'Sponsored');
+    const click = ad.clickUrl ? escapeHtml(ad.clickUrl) : '#';
+    const img = ad.imageUrl ? escapeHtml(ad.imageUrl) : '';
+    if (ad.type === 'story') {
+      const banner = img
+        ? `<div class="snews-story-banner"><img class="snews-story-banner-img" src="${img}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="640" height="360"/></div>`
+        : '<div class="snews-story-banner snews-story-banner--placeholder" aria-hidden="true"></div>';
+      return `
+        <a class="snews-story-card snews-story-card--banner snews-ad-feed-card snews-ad-feed-card--story" href="${click}" target="_blank" rel="noopener noreferrer sponsored">
+          ${banner}
+          <div class="snews-story-card-inner">
+            <div class="snews-story-card-top">
+              <span class="snews-badge snews-badge--sponsored">${label}</span>
+            </div>
+            <h4 class="snews-story-head">${escapeHtml(ad.title || 'Sponsored')}</h4>
+            <p class="snews-story-sum">${escapeHtml(cardTeaser(ad.summary || ''))}</p>
+            <span class="snews-story-more">Learn more →</span>
+          </div>
+        </a>`;
+    }
+    if (!img) return '';
+    return `
+      <a class="snews-story-card snews-story-card--banner snews-ad-feed-card snews-ad-feed-card--flyer" href="${click}" target="_blank" rel="noopener noreferrer sponsored" aria-label="${label}">
+        <div class="snews-story-banner snews-story-banner--featured">
+          <img class="snews-story-banner-img" src="${img}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="640" height="360"/>
+        </div>
+        <div class="snews-story-card-inner snews-ad-flyer-kicker">
+          <span class="snews-badge snews-badge--sponsored">${label}</span>
+        </div>
+      </a>`;
+  }
+
+  function adSlotHtml() {
+    const ad = nextFeedAd();
+    return ad ? `<div class="snews-ad-slot">${adCardHtml(ad)}</div>` : '';
+  }
+
+  function storyTextBlob(s) {
+    return [s.headline, s.summary, s.interest, s.region, s.publisher].filter(Boolean).join(' ').toLowerCase();
+  }
+
+  function collectStories(edition) {
+    const storiesById = edition.storiesById || {};
+    const seen = new Set();
+    const all = [];
+    const push = (s) => {
+      const id = s?.storyId;
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      all.push(s);
+    };
+    (edition.topStories || []).forEach(push);
+    (edition.headlines || []).forEach(push);
+    Object.values(storiesById).forEach(push);
+    return all;
+  }
+
+  const FEED_SECTION_DEFS = [
+    {
+      id: 'entertainment',
+      title: 'Entertainment',
+      match: (s) => /entertainment|celebrity|music|film|tv\b|showbiz/.test(storyTextBlob(s)),
+    },
+    {
+      id: 'sports',
+      title: 'Sports',
+      match: (s) => s.interest === 'sports' || /sport|rugby|soccer|cricket|football|nba|premier league/.test(storyTextBlob(s)),
+    },
+    {
+      id: 'zim',
+      title: 'Zimbabwe news',
+      match: (s) => s.region === 'zw' || /zimbabwe|harare|bulawayo|zim\b/.test(storyTextBlob(s)),
+    },
+    {
+      id: 'business',
+      title: 'Business',
+      match: (s) => s.interest === 'business' || /business|economy|market|finance|rand|jse/.test(storyTextBlob(s)),
+    },
+    {
+      id: 'tech',
+      title: 'Technology',
+      match: (s) => s.interest === 'tech' || /tech|ai\b|startup|software/.test(storyTextBlob(s)),
+    },
+    { id: 'more', title: 'More headlines', match: () => true },
+  ];
+
+  function buildFeedSections(edition) {
+    const pool = collectStories(edition);
+    const used = new Set();
+    const take = (predicate, limit) => {
+      const out = [];
+      for (const s of pool) {
+        if (used.has(s.storyId)) continue;
+        if (!predicate(s)) continue;
+        used.add(s.storyId);
+        out.push(s);
+        if (out.length >= limit) break;
+      }
+      return out;
+    };
+    const sections = [];
+    const mainHeadline = pool[0] || null;
+    if (mainHeadline) used.add(mainHeadline.storyId);
+    const mainRest = [];
+    for (const s of pool) {
+      if (used.has(s.storyId)) continue;
+      used.add(s.storyId);
+      mainRest.push(s);
+      if (mainRest.length >= 3) break;
+    }
+    sections.push({ id: 'main', title: 'Main headline', headline: mainHeadline, stories: mainRest });
+    for (const def of FEED_SECTION_DEFS) {
+      const stories = take(def.match, 3);
+      if (stories.length) sections.push({ id: def.id, title: def.title, stories });
+    }
+    return sections;
+  }
+
+  function renderFeedSection(section) {
+    if (section.id === 'main') {
+      const head = section.headline ? storyCard(section.headline, { featured: true }) : '';
+      const cards = section.stories.map((s) => storyCard(s)).join('');
+      const empty =
+        !head && !cards
+          ? '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests.</p>'
+          : '';
+      return `
+        <section class="snews-block" data-feed-section="main">
+          <h3 class="snews-block-title">${escapeHtml(section.title)}</h3>
+          <div class="snews-story-list snews-feed-list">${head}${adSlotHtml()}${cards}${empty}</div>
+        </section>`;
+    }
+    return `
+      <section class="snews-block" data-feed-section="${escapeHtml(section.id)}">
+        <h3 class="snews-block-title">${escapeHtml(section.title)}</h3>
+        <div class="snews-story-list snews-feed-list">${section.stories.map((s) => storyCard(s)).join('')}${adSlotHtml()}</div>
+      </section>`;
+  }
+
+  function appendMoreFeedSections(host, edition, fromIndex) {
+    const sections = host.__snewsFeedSections || buildFeedSections(edition);
+    host.__snewsFeedSections = sections;
+    const sentinel = host.querySelector('#snewsFeedSentinel');
+    if (!sentinel) return;
+    const batch = 2;
+    const end = Math.min(fromIndex + batch, sections.length);
+    let html = '';
+    for (let i = fromIndex; i < end; i++) html += renderFeedSection(sections[i]);
+    sentinel.insertAdjacentHTML('beforebegin', html);
+    host.__snewsFeedRendered = end;
+    bindStoryCards(host, edition.storiesById || {});
+    bindStoryBannerImages(host);
+    if (end >= sections.length) sentinel.remove();
+  }
+
+  function bindInfiniteFeed(host, edition) {
+    if (infiniteObserver) {
+      infiniteObserver.disconnect();
+      infiniteObserver = null;
+    }
+    const sentinel = host.querySelector('#snewsFeedSentinel');
+    if (!sentinel) return;
+    const scroller = host.closest('.snews-body') || host;
+    infiniteObserver = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        const start = host.__snewsFeedRendered || 0;
+        appendMoreFeedSections(host, edition, start);
+      },
+      { root: scroller, rootMargin: '280px 0px' }
+    );
+    infiniteObserver.observe(sentinel);
+  }
+
+  function patchLoaderAd(host) {
+    const loaderAd = loaderAdCandidates()[0];
+    const img = host.querySelector('.snews-ad-card img');
+    const link = host.querySelector('.snews-ad-card');
+    if (!img) return;
+    if (loaderAd?.imageUrl) {
+      img.src = loaderAd.imageUrl;
+      if (loaderAd.title) img.alt = loaderAd.title;
+    }
+    if (link && loaderAd?.clickUrl) {
+      link.href = loaderAd.clickUrl;
+      if (loaderAd.title) link.setAttribute('aria-label', loaderAd.title);
+    }
+  }
+
   function renderDigest(host, profile, edition) {
     stopNewsLoaderAnim();
     activeEdition = edition;
     activeProfile = profile;
     host.classList.remove('snews-host--article');
     const storiesById = edition.storiesById || {};
-    const top = edition.topStories || [];
-    const headlines = edition.headlines || [];
     const disclaimer =
       edition.disclaimer || 'Headlines from your selected media houses. Tap for the in-app article.';
     const pubs = Array.isArray(edition.publishers) ? edition.publishers.filter(Boolean).slice(0, 8) : [];
     const pubLine = pubs.length
       ? `<p class="snews-publishers">Today from ${escapeHtml(pubs.join(' · '))}${pubs.length < (edition.publishers?.length || 0) ? ' · …' : ''}</p>`
       : '';
+
+    if (infiniteObserver) {
+      infiniteObserver.disconnect();
+      infiniteObserver = null;
+    }
+  nextAdIdx = 0;
+  host.__snewsFeedSections = buildFeedSections(edition);
+  host.__snewsFeedRendered = 0;
 
     host.innerHTML = `
       <header class="snews-hero-card">
@@ -526,11 +767,8 @@
         <p class="snews-disclaimer">${escapeHtml(disclaimer)}</p>
         ${pubLine}
       </header>
-      ${top.length ? `<section class="snews-block"><h3 class="snews-block-title">Top stories</h3><div class="snews-story-list">${top.map((s) => storyCard(s, { featured: true })).join('')}</div></section>` : ''}
-      <section class="snews-block">
-        <h3 class="snews-block-title">Headlines</h3>
-        <div class="snews-story-list">${headlines.length ? headlines.map(storyCard).join('') : '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests.</p>'}</div>
-      </section>
+      <div id="snewsFeedMount" class="snews-feed-mount"></div>
+      <div id="snewsFeedSentinel" class="snews-feed-sentinel" aria-hidden="true"></div>
       <section class="snews-ask-card">
         <h3 class="snews-block-title">Ask Sarah about the news</h3>
         <div class="snews-quick">
@@ -545,6 +783,8 @@
         <button type="button" class="btn btn-ghost" id="snewsEditSetup">Edit preferences</button>
       </div>`;
 
+    appendMoreFeedSections(host, edition, 0);
+    bindInfiniteFeed(host, edition);
     bindStoryCards(host, storiesById);
     bindStoryBannerImages(host);
     bindAskButtons(host);
@@ -620,7 +860,7 @@
       const slot = activeEdition?.slot || '';
       void global.SarahLive.fetchSarahNewsStory(storyId, slot).then((remote) => {
         if (!remote?.story || !host.isConnected) return;
-        const merged = { ...story, ...remote.story, ...enrichStoryLocally(remote.story) };
+        const merged = mergeRemoteStory(story, remote.story);
         story = merged;
         const bodyEl = host.querySelector('[data-snews-article-body]');
         const intelEl = host.querySelector('[data-snews-article-intel]');
@@ -750,9 +990,11 @@
     host.innerHTML = newsLoaderHtml(title);
     const wrap = host.querySelector('.snews-loading-wrap') || host;
     startNewsLoaderAnim(wrap);
+    patchLoaderAd(host);
   }
 
   async function loadDigest(host, profile, opts = {}) {
+    await prefetchAds();
     const refresh = Boolean(opts.refresh);
     const cached = !refresh ? loadEditionCache(profile) : null;
     if (cached && !opts.skipCachePaint) {
@@ -804,6 +1046,7 @@
     const host = document.getElementById('snewsHost');
     if (!host) return;
     bindStoryOverlayOnce();
+    void prefetchAds();
     const profile = await resolveProfile();
     if (!profile?.regions?.length) {
       renderLoading(host);

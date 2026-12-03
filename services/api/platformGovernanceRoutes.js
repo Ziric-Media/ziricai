@@ -21,6 +21,11 @@ import {
     createPlatformAnnouncement,
     updatePlatformAnnouncement,
 } from "../platformGovernance/platformAnnouncementService.js";
+import {
+    listSarahNewsAds,
+    createSarahNewsAd,
+    updateSarahNewsAd,
+} from "../sarah/news/sarahNewsAdsService.js";
 import { getSarahAppMonitorOverview, ingestSarahAppTelemetry } from "../platformGovernance/sarahAppTelemetryService.js";
 import { getOrganisationOversightOverview } from "../platformGovernance/orgOversightService.js";
 import { listPlatformAdminAudit } from "../platformGovernance/platformAdminAuditService.js";
@@ -158,6 +163,32 @@ export function mountPlatformGovernanceRoutes(app) {
     app.patch(`${gov}/announcements/:id`, requirePlatformPermission(PP.COMMS_PUBLISH), async (req, res) => {
         try {
             const row = await updatePlatformAnnouncement(req.params.id, req.body, actorUid(req));
+            res.json({ ok: true, data: row });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.get(`${gov}/sarah-news-ads`, requirePlatformPermission(PP.COMMS_READ), async (_req, res) => {
+        try {
+            res.json({ ok: true, data: { ads: await listSarahNewsAds({ includeDraft: true }) } });
+        } catch (err) {
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    app.post(`${gov}/sarah-news-ads`, requirePlatformPermission(PP.COMMS_PUBLISH), async (req, res) => {
+        try {
+            const row = await createSarahNewsAd(req.body, actorUid(req));
+            res.status(201).json({ ok: true, data: row });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.patch(`${gov}/sarah-news-ads/:adId`, requirePlatformPermission(PP.COMMS_PUBLISH), async (req, res) => {
+        try {
+            const row = await updateSarahNewsAd(req.params.adId, req.body, actorUid(req));
             res.json({ ok: true, data: row });
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message, code: err.code });

@@ -86,3 +86,15 @@ export function fetchGovernanceAppMonitor(days = 7) {
 export function fetchGovernanceAudit() {
   return get(`${G}/audit`);
 }
+
+export function fetchGovernanceSarahNewsAds() {
+  return get(`${G}/sarah-news-ads`);
+}
+
+export function postGovernanceSarahNewsAd(body) {
+  return send('POST', `${G}/sarah-news-ads`, body);
+}
+
+export function patchGovernanceSarahNewsAd(adId, body) {
+  return send('PATCH', `${G}/sarah-news-ads/${encodeURIComponent(adId)}`, body);
+}

@@ -14792,7 +14792,13 @@ async function renderCompanyDetail(companyId) {
   const contactRows = [
     contact.phone ? { label: 'Phone', value: contact.phone, href: `tel:${String(contact.phone).replace(/[^\d+]/g, '')}` } : null,
     contact.email ? { label: 'Email', value: contact.email, href: `mailto:${contact.email}` } : null,
-    contact.website ? { label: 'Website', value: contact.website, href: contact.website } : null,
+    contact.website
+      ? {
+          label: 'Website',
+          value: contact.website,
+          href: /^https?:\/\//i.test(contact.website) ? contact.website : `https://${contact.website}`,
+        }
+      : null,
   ].filter(Boolean);
   const contactHtml = contactRows
     .map(
@@ -14902,7 +14908,7 @@ async function renderCompanyDetail(companyId) {
       }
 
       ${
-        !company.live && contactRows.length
+        contactRows.length
           ? `<section class="company-block company-section company-contact">
         <h2>Contact</h2>
         <div class="company-contact-list">${contactHtml}</div>
@@ -14911,7 +14917,7 @@ async function renderCompanyDetail(companyId) {
       }
 
       ${
-        !company.live && (company.hours || []).length
+        (company.hours || []).length
           ? `<section class="company-block company-section company-hours">
         <button type="button" class="company-hours-toggle" id="companyHoursToggle" aria-expanded="true">
           <span>Business Hours</span>

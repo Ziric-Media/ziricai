@@ -9773,4 +9773,9 @@ body.is-feed-comment-open .proto-toast {
   text-decoration: underline;
 }
 .snews-badge--updated { background: #e0e7ff; color: #3730a3; }
+.snews-badge--sponsored { background: #fef3c7; color: #92400e; }
+.snews-ad-feed-card { text-decoration: none; color: inherit; display: flex; flex-direction: column; }
+.snews-ad-feed-card--flyer .snews-ad-flyer-kicker { padding-top: 10px; }
+.snews-ad-slot { margin: 4px 0 8px; }
+.snews-feed-sentinel { height: 1px; width: 100%; pointer-events: none; }
 .snews-intel-bg { margin-top: 1rem; font-size: 0.84rem; color: #64748b; }

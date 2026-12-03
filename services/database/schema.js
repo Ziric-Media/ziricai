@@ -295,6 +295,8 @@ export const PLATFORM_GOVERNANCE = {
     APP_TELEMETRY_DAILY: "platformSarahAppTelemetryDaily",
     /** Durable Mission Control admin actions. */
     ADMIN_AUDIT: "platformAdminAudit",
+    /** Sarah App News sponsored placements (flyer + sponsored story). */
+    SARAH_NEWS_ADS: "sarahNewsAds",
 };
 
 /** Optional future platform person link index. */

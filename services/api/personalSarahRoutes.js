@@ -34,6 +34,7 @@ import { getSarahNewsProfile, setSarahNewsProfile } from "../sarah/news/sarahNew
 import { compileSarahNewsEdition } from "../sarah/news/sarahNewsEditionService.js";
 import { getSarahNewsStoryForUser } from "../sarah/news/sarahNewsIntelligenceService.js";
 import { pollSarahNewsDeliveryForUser } from "../sarah/news/sarahNewsDeliveryService.js";
+import { listPublishedSarahNewsAds } from "../sarah/news/sarahNewsAdsService.js";
 import { executePersonalSarahWorkRun } from "../sarah/personal/personalSarahWorkRunner.js";
 import { allocateWorkBudgetForSession } from "../sarah/personal/personalSarahWorkBudget.js";
 import {
@@ -1159,6 +1160,15 @@ export function mountPersonalSarahRoutes(app) {
     app.get("/api/personal-sarah/sessions/active", requireConsumerScope(), handleGetActivePersonalSarahSession);
 
     app.get("/api/personal-sarah/sessions/:id", requireConsumerScope(), handleGetPersonalSarahSession);
+
+    app.get("/api/personal-sarah/news/ads", async (_req, res) => {
+        try {
+            const ads = await listPublishedSarahNewsAds();
+            res.json({ ok: true, ads });
+        } catch (err) {
+            res.status(500).json({ ok: false, error: { message: err.message } });
+        }
+    });
 
     app.get("/api/personal-sarah/news/profile", requireConsumerScope(), async (req, res) => {
         try {
