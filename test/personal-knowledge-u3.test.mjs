@@ -5,6 +5,7 @@ import {
     upsertKnowledgeSection,
     buildPersonalKnowledgeDigest,
     listKnowledgeSections,
+    KNOWLEDGE_SECTION_KEYS,
 } from "../services/users/personalKnowledgeService.js";
 import { buildPersonalSarahContext } from "../services/sarah/personal/personalSarahContext.js";
 
@@ -28,6 +29,6 @@ const ctx = await buildPersonalSarahContext({
 assert.ok(ctx.knowledgeDigest.includes("Software engineer"));
 
 const all = await listKnowledgeSections("u-k1");
-assert.equal(all.length, 10);
+assert.equal(all.length, KNOWLEDGE_SECTION_KEYS.length);
 
 console.log("personal-knowledge-u3.test.mjs OK");

@@ -285,3 +285,100 @@ export async function buildPersonalKnowledgeDigest(uid, maxChars = 4000) {
     }
     return parts.length ? parts.join("\n\n") : null;
 }
+
+export function knowledgeSectionHasContent(sec) {
+    return Boolean(String(formatKnowledgeSectionForPrompt(sec) || "").trim());
+}
+
+function extractKnowledgeSnippet(text, query, maxLen = 320) {
+    const raw = String(text || "").trim();
+    if (!raw) return "";
+    const q = String(query || "").trim().toLowerCase();
+    const words = q.split(/\s+/).filter((w) => w.length >= 3);
+    const lower = raw.toLowerCase();
+    let idx = -1;
+    if (q && lower.includes(q)) idx = lower.indexOf(q);
+    else for (const w of words) {
+        const wi = lower.indexOf(w);
+        if (wi >= 0) {
+            idx = wi;
+            break;
+        }
+    }
+    if (idx < 0) return raw.slice(0, maxLen);
+    const start = Math.max(0, idx - 100);
+    return raw.slice(start, start + maxLen);
+}
+
+/**
+ * Inventory for Personal Sarah tools (PSP-02).
+ */
+export async function listKnowledgeSectionsForSarah(uid) {
+    const sections = await listKnowledgeSections(uid);
+    return sections.map((sec) => {
+        const formatted = formatKnowledgeSectionForPrompt(sec);
+        const hasContent = Boolean(formatted?.trim());
+        return {
+            sectionKey: sec.sectionKey,
+            label: sec.label || KNOWLEDGE_SECTION_META[sec.sectionKey]?.label || sec.sectionKey,
+            classification: sec.classification || KNOWLEDGE_SECTION_META[sec.sectionKey]?.classification,
+            sarahMayUse: Boolean(sec.sarahMayUse),
+            hasContent,
+            excerpt: hasContent ? formatted.replace(/\s+/g, " ").trim().slice(0, 220) : "",
+            updatedAt: sec.updatedAt || null,
+        };
+    });
+}
+
+/**
+ * Read section for assistant; respects sarahMayUse unless forAssistant is false (reserved).
+ */
+export async function readKnowledgeSectionForSarah(uid, sectionKey, { forAssistant = true } = {}) {
+    const sec = await getKnowledgeSection(uid, sectionKey);
+    const label = sec.label || KNOWLEDGE_SECTION_META[sectionKey]?.label || sectionKey;
+    if (forAssistant && !sec.sarahMayUse) {
+        return {
+            section: { sectionKey, label, sarahMayUse: false },
+            formatted: null,
+            authorized: false,
+            message: `You have "${label}" saved, but **Sarah may use** is off for that category. Ask the user to open My Knowledge → that section → turn **Sarah may use** on if they want you to read it.`,
+        };
+    }
+    const formatted = formatKnowledgeSectionForPrompt(sec);
+    return {
+        section: { sectionKey, label, sarahMayUse: Boolean(sec.sarahMayUse) },
+        formatted: formatted || "",
+        authorized: true,
+    };
+}
+
+/**
+ * Keyword search across authorized sections (structured saves only — not file bytes).
+ */
+export async function searchMyKnowledgeSections(uid, query, { limit = 8 } = {}) {
+    const cap = Math.min(Math.max(Number(limit) || 8, 1), 12);
+    const q = String(query || "").trim().toLowerCase();
+    const words = q.split(/\s+/).filter((w) => w.length >= 2);
+    const sections = await listKnowledgeSections(uid);
+    const matches = [];
+    for (const sec of sections) {
+        if (!sec.sarahMayUse) continue;
+        const formatted = formatKnowledgeSectionForPrompt(sec);
+        if (!formatted?.trim()) continue;
+        const hay = `${sec.label || ""} ${sec.sectionKey} ${formatted}`.toLowerCase();
+        let score = 0;
+        if (q && hay.includes(q)) score += 4;
+        for (const w of words) {
+            if (hay.includes(w)) score += 1;
+        }
+        if (score <= 0) continue;
+        matches.push({
+            sectionKey: sec.sectionKey,
+            label: sec.label || KNOWLEDGE_SECTION_META[sec.sectionKey]?.label || sec.sectionKey,
+            snippet: extractKnowledgeSnippet(formatted, q),
+            score,
+        });
+    }
+    matches.sort((a, b) => b.score - a.score);
+    return { matches: matches.slice(0, cap), query: q };
+}

@@ -28,6 +28,10 @@ import {
     PERSONAL_SARAH_OPEN_WEB_TOOL_DEFINITIONS,
     executePersonalSarahOpenWebTool,
 } from "./personalSarahOpenWebTools.js";
+import {
+    PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS,
+    executePersonalSarahKnowledgeTool,
+} from "./personalSarahKnowledgeTools.js";
 
 function defaultDueAtIso(minutesFromNow = 30) {
     return new Date(Date.now() + minutesFromNow * 60_000).toISOString();
@@ -247,6 +251,7 @@ const PERSONAL_SARAH_CORE_TOOL_DEFINITIONS = [
 
 export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
     ...PERSONAL_SARAH_CORE_TOOL_DEFINITIONS,
+    ...PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_NEWS_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_OPEN_WEB_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_INTELLIGENCE_TOOL_DEFINITIONS,
@@ -255,6 +260,9 @@ export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
 ];
 
 export async function executePersonalSarahTool(toolName, ctx, args = {}, opts = {}) {
+    if (PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
+        return executePersonalSarahKnowledgeTool(toolName, ctx, args);
+    }
     if (PERSONAL_SARAH_NETWORK_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
         return executePersonalSarahNetworkTool(toolName, ctx, args);
     }
