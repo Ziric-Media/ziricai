@@ -828,6 +828,65 @@ export async function fetchPersonalKnowledgeSections() {
   return { sections: res.data?.sections || [] };
 }
 
+export async function createPersonalKnowledgeDocumentUpload(meta = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/documents/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(meta),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { upload: res.data?.upload || res.data?.data?.upload };
+}
+
+export async function uploadPersonalKnowledgeDocument(file, meta = {}, { timeoutMs = 180000 } = {}) {
+  if (!file) return { error: 'No file' };
+  const init = await createPersonalKnowledgeDocumentUpload({
+    fileName: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    byteLength: file.size,
+    sectionKey: meta.sectionKey || '',
+    sarahMayUse: meta.sarahMayUse !== false,
+  });
+  if (init.error) return init;
+  const upload = init.upload;
+  if (!upload?.uploadUrl || !upload?.token) return { error: 'Upload could not start' };
+  const uploadUrl = sameOriginApiUrl(upload.uploadUrl);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const putOpts = await withAuthHeaders({
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+      signal: controller?.signal,
+    });
+    const putRes = await fetch(uploadUrl, putOpts);
+    const putData = await putRes.json().catch(() => ({}));
+    if (!putRes.ok) {
+      const { message, code } = normalizeApiErrorBody(putData, putRes.status);
+      return { error: message, code, status: putRes.status };
+    }
+    return { document: putData.document || putData.data?.document };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      return { error: 'Upload timed out — try a smaller file.', code: 'UPLOAD_TIMEOUT' };
+    }
+    throw err;
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
+export async function fetchPersonalKnowledgeDocuments() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/documents', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { documents: res.data?.documents || [] };
+}
+
 export async function fetchSarahNewsProfile() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -1647,6 +1706,9 @@ function mountPublicApi() {
     fetchSarahNewsStory,
     upsertPersonalKnowledgeSection,
     fetchPersonalKnowledgeSections,
+    createPersonalKnowledgeDocumentUpload,
+    uploadPersonalKnowledgeDocument,
+    fetchPersonalKnowledgeDocuments,
     saveSarahHomePrefsLocal,
     readSarahHomePrefs,
     fetchRevenuePublicConfig,

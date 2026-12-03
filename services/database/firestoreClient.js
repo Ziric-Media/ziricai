@@ -300,6 +300,22 @@ export function personalKnowledgeSectionRef(uid, sectionKey) {
     return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "sections", sectionKey);
 }
 
+export function personalKnowledgeDocumentsCollectionRef(uid) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/documents`;
+    if (useAdminBackend()) {
+        return { __path: path, __adminCol: getAdminFirestore().collection(path) };
+    }
+    return collection(db, ROOT.PERSONAL_KNOWLEDGE, uid, "documents");
+}
+
+export function personalKnowledgeDocumentRef(uid, docId) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/documents/${docId}`;
+    if (useAdminBackend()) {
+        return { __path: path, __admin: getAdminFirestore().doc(path), id: docId };
+    }
+    return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "documents", docId);
+}
+
 export async function getDoc(ref) {
     if (ref?.__admin) {
         return normalizeSnap(await ref.__admin.get());

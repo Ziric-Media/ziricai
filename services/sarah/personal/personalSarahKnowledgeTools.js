@@ -1,5 +1,5 @@
 /**
- * PSP-02 Phase A — Personal Sarah ↔ My Knowledge tools (authorized sections only).
+ * PSP-02 — Personal Sarah ↔ My Knowledge (sections + documents).
  */
 import {
     KNOWLEDGE_SECTION_KEYS,
@@ -7,6 +7,11 @@ import {
     readKnowledgeSectionForSarah,
     searchMyKnowledgeSections,
 } from "../../users/personalKnowledgeService.js";
+import {
+    listPersonalKnowledgeDocuments,
+    readPersonalKnowledgeDocumentText,
+    searchKnowledgeDocuments,
+} from "../../users/personalKnowledgeDocumentService.js";
 
 export const PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS = [
     {
@@ -56,13 +61,36 @@ export const PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS = [
             },
         },
     },
+    {
+        type: "function",
+        function: {
+            name: "listKnowledgeDocuments",
+            description:
+                "List uploaded My Knowledge documents (CV, certificates, PDFs, etc.) with processing status: ready, processing, failed, or unsupported.",
+            parameters: { type: "object", properties: {} },
+        },
+    },
+    {
+        type: "function",
+        function: {
+            name: "readKnowledgeDocument",
+            description: "Read extracted text from an uploaded document by docId (from listKnowledgeDocuments).",
+            parameters: {
+                type: "object",
+                properties: {
+                    docId: { type: "string", description: "Document id from listKnowledgeDocuments" },
+                },
+                required: ["docId"],
+            },
+        },
+    },
 ];
 
 function formatSectionInventory(rows) {
     if (!rows.length) {
         return {
             message:
-                "No My Knowledge sections have saved content yet. Ask the user to open **My Knowledge** in the Sarah App, fill in a category (e.g. Career, Education, Personal profile), and ensure **Sarah may use** is on. Note: file uploads in the app currently store metadata on-device only — structured category saves sync to Sarah.",
+                "No My Knowledge sections have saved content yet. Ask the user to open **My Knowledge**, fill in a category, and ensure **Sarah may use** is on — or upload a PDF/text file from My Knowledge (then call listKnowledgeDocuments).",
             rows: [],
         };
     }
@@ -103,11 +131,53 @@ export async function executePersonalSarahKnowledgeTool(toolName, ctx, args = {}
   if (toolName === "listKnowledgeSections") {
         const rows = await listKnowledgeSectionsForSarah(ctx.uid);
         const inv = formatSectionInventory(rows);
+        const docs = await listPersonalKnowledgeDocuments(ctx.uid, { limit: 30 });
+        let docLine = "";
+        if (docs.length) {
+            const summary = docs
+                .slice(0, 12)
+                .map((d) => `${d.fileName} (${d.status}${d.sarahMayUse ? "" : ", locked"})`)
+                .join("; ");
+            docLine = `\n\nUploaded documents (${docs.length}): ${summary}${docs.length > 12 ? " …" : ""}`;
+        }
         return {
             success: true,
             tool: toolName,
-            message: inv.message,
-            data: { sections: rows, counts: inv.counts },
+            message: `${inv.message}${docLine}`,
+            data: { sections: rows, counts: inv.counts, documents: docs.length },
+        };
+    }
+    if (toolName === "listKnowledgeDocuments") {
+        const docs = await listPersonalKnowledgeDocuments(ctx.uid, { limit: 40 });
+        if (!docs.length) {
+            return {
+                success: true,
+                tool: toolName,
+                message:
+                    "No documents uploaded yet. Ask the user to open **My Knowledge → Upload** and add PDF, Word, or text files (up to 8MB).",
+                data: { documents: [] },
+            };
+        }
+        const lines = docs.map(
+            (d, i) =>
+                `${i + 1}. ${d.fileName} — ${d.status} · docId=${d.docId}${d.sarahMayUse ? "" : " · Sarah may use OFF"}${d.textPreview ? ` — ${d.textPreview.slice(0, 120)}` : ""}`
+        );
+        return {
+            success: true,
+            tool: toolName,
+            message: `My Knowledge documents:\n${lines.join("\n")}`,
+            data: { documents: docs },
+        };
+    }
+    if (toolName === "readKnowledgeDocument") {
+        const docId = String(args.docId || "").trim();
+        if (!docId) return { success: false, tool: toolName, error: "docId is required" };
+        const result = await readPersonalKnowledgeDocumentText(ctx.uid, docId);
+        return {
+            success: true,
+            tool: toolName,
+            message: result.message,
+            data: { docId, authorized: result.authorized, status: result.doc?.status },
         };
     }
     if (toolName === "readKnowledgeSection") {
@@ -161,25 +231,38 @@ export async function executePersonalSarahKnowledgeTool(toolName, ctx, args = {}
         const { matches, query: normalized } = await searchMyKnowledgeSections(ctx.uid, query, {
             limit: maxResults,
         });
-        if (!matches.length) {
+        const docHits = await searchKnowledgeDocuments(ctx.uid, query, { limit: maxResults });
+        if (!matches.length && !docHits.matches.length) {
             return {
                 success: true,
                 tool: toolName,
-                message: `No authorized My Knowledge sections matched "${normalized}". Try listKnowledgeSections to see what is saved and which permissions are on.`,
-                data: { matches: [], query: normalized },
+                message: `No My Knowledge sections or documents matched "${normalized}". Try listKnowledgeSections and listKnowledgeDocuments.`,
+                data: { matches: [], documents: [], query: normalized },
             };
         }
-        const body = matches
-            .map(
-                (m, i) =>
-                    `${i + 1}. ${m.label} (${m.sectionKey})\n${m.snippet.replace(/\s+/g, " ").trim()}`
-            )
-            .join("\n\n");
+        const parts = [];
+        if (matches.length) {
+            parts.push(
+                "Categories:",
+                ...matches.map(
+                    (m, i) =>
+                        `${i + 1}. ${m.label} (${m.sectionKey})\n${m.snippet.replace(/\s+/g, " ").trim()}`
+                )
+            );
+        }
+        if (docHits.matches.length) {
+            parts.push(
+                "Documents:",
+                ...docHits.matches.map(
+                    (m, i) => `${i + 1}. ${m.fileName} (docId=${m.docId})\n${m.snippet.replace(/\s+/g, " ").trim()}`
+                )
+            );
+        }
         return {
             success: true,
             tool: toolName,
-            message: `Matches for "${normalized}":\n\n${body}`,
-            data: { matches, query: normalized },
+            message: `Matches for "${normalized}":\n\n${parts.join("\n\n")}`,
+            data: { matches, documents: docHits.matches, query: normalized },
         };
     }
     return { success: false, tool: toolName, error: `Unknown knowledge tool: ${toolName}` };

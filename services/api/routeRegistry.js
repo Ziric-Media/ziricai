@@ -51,6 +51,10 @@ export const ROUTE_CATALOG = [
     { method: "GET", path: "/api/network/v1/orgs/:companyId/subscriber-events/delivery-summary", domain: "network", tenantScoped: true, description: "Subscriber communications delivery monitor (counts only)" },
     { method: "GET", path: "/api/personal-knowledge/sections", domain: "consumer", tenantScoped: false, description: "My Knowledge sections" },
     { method: "PUT", path: "/api/personal-knowledge/sections/:sectionKey", domain: "consumer", tenantScoped: false, description: "Update My Knowledge section" },
+    { method: "GET", path: "/api/personal-knowledge/documents", domain: "consumer", tenantScoped: false, description: "List My Knowledge uploaded documents (metadata + index status)" },
+    { method: "GET", path: "/api/personal-knowledge/documents/:docId", domain: "consumer", tenantScoped: false, description: "My Knowledge document metadata" },
+    { method: "POST", path: "/api/personal-knowledge/documents/uploads", domain: "consumer", tenantScoped: false, description: "Start My Knowledge document upload (signed token)" },
+    { method: "PUT", path: "/api/personal-knowledge/documents/uploads/:uploadId", domain: "consumer", tenantScoped: false, description: "Complete My Knowledge document upload (raw body; indexes text)" },
 
     { method: "GET", path: "/api/health", domain: "platform", tenantScoped: false, description: "Public liveness probe (status + timestamp)" },
     { method: "GET", path: "/health", domain: "platform", tenantScoped: false, description: "Public liveness probe alias (status + timestamp)" },

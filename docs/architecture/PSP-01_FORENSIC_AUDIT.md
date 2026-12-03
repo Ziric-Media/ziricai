@@ -210,7 +210,9 @@ Task matching uses Discover search in **`personalSarahTaskNetworkMatch.js`** for
 
 **Phase A (implemented 2026-12-03):** Personal Sarah tools `listKnowledgeSections`, `readKnowledgeSection`, `searchMyKnowledge` — `personalSarahKnowledgeTools.js` + prompt rules in `personalSarahContext.js`. Test: `test/psp-02-phase-a-knowledge-tools.test.mjs`.
 
-**Phase B (not started):** object storage + indexer; processing status; file upload pipeline.
+**Phase B (implemented 2026-12-03):** Document upload API (`POST/PUT /api/personal-knowledge/documents/uploads`), Firestore metadata + Firebase Storage bytes, text extraction (txt/pdf/docx), tools `listKnowledgeDocuments` / `readKnowledgeDocument`, search includes documents, app upload sync when signed in. Test: `test/psp-02-phase-b-knowledge-documents.test.mjs`.
+
+**Phase B follow-ups:** vector chunks, PATCH sarahMayUse on documents, MC storage admin.
 
 1. **My Knowledge (remaining)** — document storage, extraction, chunking, vector index; `readKnowledgeDocument` tool.
 2. **Personal profile** — `getPersonalProfile` / `getPreferences` tools; align with `userProfiles` + `personal_profile` section.

@@ -11458,7 +11458,7 @@ function bindMkUploadUiOnce() {
     document.getElementById('mkUploadInput')?.click();
   });
 
-  document.getElementById('mkUploadInput')?.addEventListener('change', (e) => {
+  document.getElementById('mkUploadInput')?.addEventListener('change', async (e) => {
     const input = e.target;
     if (!(input instanceof HTMLInputElement) || !input.files?.length) return;
     const select = document.getElementById('mkUploadCategory');
@@ -11469,7 +11469,48 @@ function bindMkUploadUiOnce() {
     const cat = rawKey ? (mk?.categories || []).find((c) => c.key === rawKey) : null;
     const list = loadMkUploadedFiles();
     const added = [];
-    Array.from(input.files).forEach((file) => {
+    const files = Array.from(input.files);
+    const canServerUpload =
+      personalSarahLiveActive() && window.SarahLive?.uploadPersonalKnowledgeDocument;
+    if (canServerUpload) {
+      for (const file of files) {
+        const res = await window.SarahLive.uploadPersonalKnowledgeDocument(file, {
+          sectionKey: rawKey ? mkApiSectionKey(rawKey) : '',
+          sarahMayUse: true,
+        });
+        list.push({
+          id: mkNewUploadId(),
+          name: file.name,
+          size: file.size,
+          type: file.type || 'application/octet-stream',
+          lastModified: file.lastModified || Date.now(),
+          addedAt: new Date().toISOString(),
+          linkedCategoryKey: rawKey || '',
+          linkedCategoryLabel: cat ? cat.label : '',
+          note,
+          serverDocId: res.document?.docId || null,
+          serverStatus: res.document?.status || (res.error ? 'failed' : 'pending'),
+          serverError: res.error || null,
+        });
+        added.push(file.name);
+      }
+      saveMkUploadedFiles(list);
+      renderMkUploadedFilesList();
+      closeMkUploadModal();
+      input.value = '';
+      const anyFail = list.slice(-files.length).some((x) => x.serverError);
+      if (anyFail) {
+        showProtoToast('Some files could not upload — check connection and try again.');
+      } else {
+        showProtoToast(
+          added.length === 1
+            ? `Uploaded “${added[0]}” to My Knowledge — Sarah can search it when indexing is ready.`
+            : `Uploaded ${added.length} files to My Knowledge.`
+        );
+      }
+      return;
+    }
+    files.forEach((file) => {
       list.push({
         id: mkNewUploadId(),
         name: file.name,
@@ -11486,7 +11527,8 @@ function bindMkUploadUiOnce() {
     saveMkUploadedFiles(list);
     renderMkUploadedFilesList();
     closeMkUploadModal();
-    showProtoToast(added.length === 1 ? `Saved “${added[0]}” (metadata only)` : `Saved ${added.length} files (metadata only)`);
+    input.value = '';
+    showProtoToast(added.length === 1 ? `Saved “${added[0]}” locally — sign in to sync uploads` : `Saved ${added.length} files locally — sign in to sync`);
   });
 }
 
