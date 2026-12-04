@@ -216,10 +216,35 @@ export function serializePersonalSarahSessionSummary(session) {
     return {
         id: session.id,
         title: session.title || "My Sarah",
+        mode: session.mode || "chat",
         updatedAt: session.updatedAt,
         lastMessageAt: session.lastMessageAt || session.updatedAt,
         lastMessagePreview: lastMessagePreview(session),
     };
+}
+
+/**
+ * Hide a chat session from Chats / My Sarah history (task-bound sessions stay for the task workspace).
+ */
+export async function archivePersonalSarahSession(userId, sessionId) {
+    if (!userId || !sessionId) {
+        throw Object.assign(new Error("Session id required"), { status: 400, code: "SESSION_ID_REQUIRED" });
+    }
+    const session = await getPersonalSarahSessionForUser(userId, sessionId);
+    if (!session) {
+        throw Object.assign(new Error("Session not found"), { status: 404, code: "SESSION_NOT_FOUND" });
+    }
+    if (String(session.mode || "chat").toLowerCase() === "task") {
+        throw Object.assign(new Error("Task conversations live in Tasks — open the task workspace instead."), {
+            status: 400,
+            code: "TASK_SESSION_NOT_DELETABLE_HERE",
+        });
+    }
+    session.status = "archived";
+    session.updatedAt = Date.now();
+    memorySessions.set(session.id, session);
+    await writeToFirestore(session);
+    return serializePersonalSarahSessionDetail(session);
 }
 
 export function serializePersonalSarahSessionDetail(session) {

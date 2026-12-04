@@ -17,6 +17,7 @@ import {
 import { assertConsumerSarahTaskAllowance } from "./personalSarahTaskAllowance.js";
 import { isActiveReminderTask } from "./personalSarahReminderSlots.js";
 import { syncPersonalSarahReminderSubscriber } from "./personalSarahReminderSubscriberIndex.js";
+import { normalizeSourceDocIds } from "../../users/personalKnowledgeTaskContext.js";
 
 const memoryTasks = new Map();
 
@@ -100,6 +101,8 @@ export async function createPersonalSarahTask(uid, body = {}, opts = {}) {
         artifacts: Array.isArray(body.artifacts) ? body.artifacts.slice(0, 8) : [],
         executionState: body.executionState && typeof body.executionState === "object" ? body.executionState : null,
         meta: body.meta && typeof body.meta === "object" ? body.meta : {},
+        sourceDocIds: normalizeSourceDocIds(body),
+        domain: body.domain ? String(body.domain).slice(0, 24) : body.meta?.sarahStudy ? "study" : "life",
         hiddenInList: Boolean(body.hiddenInList),
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -122,6 +125,7 @@ export async function createPersonalSarahTask(uid, body = {}, opts = {}) {
     if (isActiveReminderTask(task)) {
         await syncPersonalSarahReminderSubscriber(uid).catch(() => {});
     }
+    void emitTaskActivity(uid, task, "task.created", `Task created: ${task.title}`, "created");
     return task;
 }
 
@@ -228,7 +232,29 @@ const TASK_PATCH_KEYS = new Set([
     "suggestions",
     "artifacts",
     "executionState",
+    "executionPlan",
+    "deliverables",
+    "sourceDocIds",
+    "domain",
 ]);
+
+async function emitTaskActivity(uid, task, eventType, summary, idempotencySuffix) {
+    try {
+        const { publishPersonalActivityEvent } = await import("../ste/personalSarahActivityService.js");
+        await publishPersonalActivityEvent({
+            uid,
+            source: "sarah_tasks",
+            eventType,
+            entityType: "task",
+            entityId: task.id,
+            summary,
+            status: "succeeded",
+            idempotencyKey: `sarah_tasks:${task.id}:${idempotencySuffix}`,
+        });
+    } catch {
+        /* non-blocking */
+    }
+}
 
 export async function updatePersonalSarahTask(uid, taskId, patch = {}) {
     if (!uid || !taskId) throw Object.assign(new Error("task id required"), { status: 400 });
@@ -239,6 +265,7 @@ export async function updatePersonalSarahTask(uid, taskId, patch = {}) {
     for (const [k, v] of Object.entries(patch || {})) {
         if (!TASK_PATCH_KEYS.has(k)) continue;
         if (k === "checklist") next.checklist = sanitizeChecklist(v);
+        else if (k === "sourceDocIds") next.sourceDocIds = normalizeSourceDocIds({ sourceDocIds: v });
         else if (k === "meta" && v && typeof v === "object") next.meta = { ...existing.meta, ...v };
         else next[k] = v;
     }
@@ -253,19 +280,28 @@ export async function updatePersonalSarahTask(uid, taskId, patch = {}) {
 
     if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
         memoryTasks.set(taskKey(uid, taskId), next);
-        if (isActiveReminderTask(next)) {
-            await syncPersonalSarahReminderSubscriber(uid).catch(() => {});
-        }
-        return next;
+    } else {
+        await setDoc(
+            personalSarahDocRef(uid, PERSONAL_SARAH_COLLECTIONS.TASKS, taskId),
+            { ...next, updatedAt: serverTimestamp() },
+            { merge: true }
+        );
     }
-
-    await setDoc(
-        personalSarahDocRef(uid, PERSONAL_SARAH_COLLECTIONS.TASKS, taskId),
-        { ...next, updatedAt: serverTimestamp() },
-        { merge: true }
-    );
     if (isActiveReminderTask(next)) {
         await syncPersonalSarahReminderSubscriber(uid).catch(() => {});
+    }
+    if (patch.status === "completed" && existing.status !== "completed") {
+        void emitTaskActivity(uid, next, "task.completed", `Task completed: ${next.title}`, "completed");
+    } else if (patch.status === "cancelled" && existing.status !== "cancelled") {
+        void emitTaskActivity(uid, next, "task.cancelled", `Task cancelled: ${next.title}`, "cancelled");
+    } else if (patch.lifecycleState && patch.lifecycleState !== existing.lifecycleState) {
+        void emitTaskActivity(
+            uid,
+            next,
+            "task.lifecycle.updated",
+            `Task updated: ${next.title} (${patch.lifecycleState})`,
+            `lifecycle:${patch.lifecycleState}`
+        );
     }
     return next;
 }

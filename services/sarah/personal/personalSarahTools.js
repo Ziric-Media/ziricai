@@ -32,6 +32,14 @@ import {
     PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS,
     executePersonalSarahKnowledgeTool,
 } from "./personalSarahKnowledgeTools.js";
+import {
+    PERSONAL_SARAH_STE_TOOL_DEFINITIONS,
+    executePersonalSarahSteTool,
+} from "../ste/personalSarahSteTools.js";
+import {
+    PERSONAL_SARAH_PSI_TOOL_DEFINITIONS,
+    executePersonalSarahPsiTool,
+} from "./psi/personalSarahPsiTools.js";
 
 function defaultDueAtIso(minutesFromNow = 30) {
     return new Date(Date.now() + minutesFromNow * 60_000).toISOString();
@@ -251,6 +259,8 @@ const PERSONAL_SARAH_CORE_TOOL_DEFINITIONS = [
 
 export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
     ...PERSONAL_SARAH_CORE_TOOL_DEFINITIONS,
+    ...PERSONAL_SARAH_PSI_TOOL_DEFINITIONS,
+    ...PERSONAL_SARAH_STE_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_NEWS_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_OPEN_WEB_TOOL_DEFINITIONS,
@@ -260,6 +270,12 @@ export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
 ];
 
 export async function executePersonalSarahTool(toolName, ctx, args = {}, opts = {}) {
+    if (PERSONAL_SARAH_PSI_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
+        return executePersonalSarahPsiTool(toolName, ctx, args);
+    }
+    if (PERSONAL_SARAH_STE_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
+        return executePersonalSarahSteTool(toolName, ctx, args);
+    }
     if (PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
         return executePersonalSarahKnowledgeTool(toolName, ctx, args);
     }

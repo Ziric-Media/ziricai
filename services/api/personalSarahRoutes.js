@@ -10,6 +10,7 @@ import {
     createPersonalSarahSession,
     getPersonalSarahSessionForUser,
     serializePersonalSarahSessionDetail,
+    archivePersonalSarahSession,
 } from "../sarah/personal/personalSarahSessionStore.js";
 import { reserveConsumerChatTurn } from "../revenue/consumerDailyChatUsage.js";
 import { reserveConsumerWorkTask, getConsumerWorkTaskUsage, releaseConsumerWorkTask } from "../revenue/consumerWorkTaskUsage.js";
@@ -63,8 +64,18 @@ import { auditLog } from "../audit/auditLog.js";
 import { enrichMessageWithAttachments } from "../users/chatAttachmentUnderstanding.js";
 import { getSarahHomeCards } from "../sarah/home/sarahHomeIntelligenceService.js";
 import { maybeKickPersonalSarahWorkRun } from "../sarah/personal/personalSarahWorkRunKick.js";
+import multer from "multer";
+import {
+    getPersonalSarahVoiceConfig,
+    transcribePersonalSarahAudio,
+    synthesizePersonalSarahSpeech,
+} from "../sarah/personal/psi/personalSarahVoiceService.js";
 
 const personalSarahRateLimit = authRateLimit("auth");
+const personalSarahVoiceUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 8 * 1024 * 1024 },
+});
 
 /**
  * @param {import('express').Request} req
@@ -192,6 +203,24 @@ export async function handleCreatePersonalSarahSession(req, res) {
         res.status(201).json({ session: serializePersonalSarahSessionDetail(session) });
     } catch (err) {
         res.status(500).json({ error: err.message || "Failed to create session", code: "SESSION_CREATE_ERROR" });
+    }
+}
+
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ */
+export async function handleArchivePersonalSarahSession(req, res) {
+    try {
+        const sessionId = String(req.params?.id || "").trim();
+        if (!sessionId) {
+            return res.status(400).json({ error: "Session id required", code: "SESSION_ID_REQUIRED" });
+        }
+        const session = await archivePersonalSarahSession(req.consumerAuth.uid, sessionId);
+        auditLog("personal_sarah_session_archive", { uid: req.consumerAuth.uid, sessionId });
+        res.json({ session });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || "Failed to delete session", code: err.code });
     }
 }
 
@@ -757,6 +786,7 @@ export async function handlePersonalSarahTaskWorkspace(req, res) {
                   }
                 : null,
             networkMatch: data.networkMatch || null,
+            knowledge: data.knowledge || null,
         });
     } catch (err) {
         res.status(500).json({ error: err.message || "Workspace load failed", code: "TASK_WORKSPACE_ERROR" });
@@ -1017,7 +1047,15 @@ export async function handlePersonalSarahQuota(req, res) {
         const entitlements = await getConsumerEntitlements(uid);
         const work = await getConsumerWorkTaskUsage(uid);
         const creditsShadow = await getConsumerSarahCreditShadowSummary(uid);
+        const { resolvePersonalSarahModelPolicy } = await import("../sarah/personal/personalSarahModelPolicy.js");
+        const intelligence = resolvePersonalSarahModelPolicy({ entitlements });
         res.json({
+            intelligence: {
+                modelTier: intelligence.tier,
+                premiumModels: Boolean(entitlements?.sarahLimits?.premiumModels),
+                maxCompletionTokens: intelligence.maxCompletionTokens,
+                voice: getPersonalSarahVoiceConfig(),
+            },
             chatLimit: Number(entitlements?.sarahLimits?.dailyChats ?? 0),
             workTasksPerDay: work.limit,
             workTasksUsed: work.usage,
@@ -1092,10 +1130,85 @@ export async function handlePersonalSarahUsageExport(req, res) {
     }
 }
 
+export async function handleListPersonalActivity(req, res) {
+    try {
+        const { listPersonalActivityEvents } = await import("../sarah/ste/personalSarahActivityService.js");
+        const events = await listPersonalActivityEvents(req.consumerAuth.uid, {
+            limit: req.query.limit,
+            since: req.query.since,
+            source: req.query.source,
+            query: req.query.q || req.query.query,
+        });
+        res.json({ events });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Activity list failed", code: "ACTIVITY_LIST_ERROR" });
+    }
+}
+
+export async function handleListExecutionCapabilities(req, res) {
+    try {
+        const { listCapabilities } = await import("../sarah/ste/capabilityRegistry.js");
+        res.json({ capabilities: listCapabilities() });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Capabilities list failed", code: "CAPABILITIES_ERROR" });
+    }
+}
+
+export function handlePersonalSarahVoiceConfig(_req, res) {
+    res.json({ voice: getPersonalSarahVoiceConfig() });
+}
+
+export async function handlePersonalSarahVoiceTranscribe(req, res) {
+    try {
+        const file = req.file;
+        if (!file?.buffer?.length) {
+            return res.status(400).json({ error: "audio file required", code: "AUDIO_REQUIRED" });
+        }
+        const result = await transcribePersonalSarahAudio(file.buffer, {
+            mimeType: file.mimetype,
+            filename: file.originalname || "voice.webm",
+        });
+        res.json(result);
+    } catch (err) {
+        res.status(err.status || 500).json({
+            error: err.message || "Transcription failed",
+            code: err.code || "TRANSCRIBE_ERROR",
+        });
+    }
+}
+
+export async function handlePersonalSarahVoiceSpeak(req, res) {
+    try {
+        const text = req.body?.text;
+        const result = await synthesizePersonalSarahSpeech(text, { voice: req.body?.voice });
+        res.json(result);
+    } catch (err) {
+        res.status(err.status || 500).json({
+            error: err.message || "Speech synthesis failed",
+            code: err.code || "TTS_ERROR",
+        });
+    }
+}
+
 export function mountPersonalSarahRoutes(app) {
     app.post("/api/personal-sarah/chat", personalSarahRateLimit, requireConsumerScope(), handlePersonalSarahChatRequest);
 
     app.get("/api/personal-sarah/quota", requireConsumerScope(), handlePersonalSarahQuota);
+
+    app.get("/api/personal-sarah/voice/config", requireConsumerScope(), handlePersonalSarahVoiceConfig);
+    app.post(
+        "/api/personal-sarah/voice/transcribe",
+        personalSarahRateLimit,
+        requireConsumerScope(),
+        personalSarahVoiceUpload.single("audio"),
+        handlePersonalSarahVoiceTranscribe
+    );
+    app.post(
+        "/api/personal-sarah/voice/speak",
+        personalSarahRateLimit,
+        requireConsumerScope(),
+        handlePersonalSarahVoiceSpeak
+    );
 
     app.get("/api/personal-sarah/usage/export", requireConsumerScope(), handlePersonalSarahUsageExport);
 
@@ -1104,6 +1217,10 @@ export function mountPersonalSarahRoutes(app) {
 
     app.post("/api/personal-sarah/tasks", requireConsumerScope(), handleCreatePersonalSarahTask);
     app.get("/api/personal-sarah/tasks", requireConsumerScope(), handleListPersonalSarahTasks);
+
+    app.get("/api/personal-sarah/activity", requireConsumerScope(), handleListPersonalActivity);
+
+    app.get("/api/personal-sarah/execution/capabilities", requireConsumerScope(), handleListExecutionCapabilities);
     app.get("/api/personal-sarah/tasks/network-search", requireConsumerScope(), handlePersonalSarahTaskNetworkSearch);
     app.get("/api/personal-sarah/tasks/personalisation", requireConsumerScope(), handleGetTaskPersonalisation);
     app.post("/api/personal-sarah/tasks/from-template", requireConsumerScope(), handleCreateTaskFromTemplate);
@@ -1160,6 +1277,8 @@ export function mountPersonalSarahRoutes(app) {
     app.get("/api/personal-sarah/sessions/active", requireConsumerScope(), handleGetActivePersonalSarahSession);
 
     app.get("/api/personal-sarah/sessions/:id", requireConsumerScope(), handleGetPersonalSarahSession);
+
+    app.delete("/api/personal-sarah/sessions/:id", requireConsumerScope(), handleArchivePersonalSarahSession);
 
     app.get("/api/personal-sarah/news/ads", async (_req, res) => {
         try {

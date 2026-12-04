@@ -31,6 +31,19 @@ import {
 import { buildOpenWebPrefetchBlock, shouldPrefetchOpenWeb } from "./personalSarahOpenWebPrefetch.js";
 import { buildLocalAffairsPrefetchBlock, shouldPrefetchLocalAffairs } from "./personalSarahLocalAffairsPrefetch.js";
 import { polishPersonalSarahReply } from "./personalSarahConversationVoice.js";
+import { resolvePersonalSarahModelPolicy } from "./personalSarahModelPolicy.js";
+import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
+import {
+    PSI_CONVERSATION_RULES_BLOCK,
+    buildCrossSessionContextBlock,
+    buildWindowedChatHistory,
+    refreshSessionConversationSummary,
+} from "./psi/conversationIntelligence.js";
+import {
+    detectSpecialistDomain,
+    buildSpecialistGuidanceBlock,
+    PSI_RESEARCH_RULES_BLOCK,
+} from "./psi/specialistGuidance.js";
 
 bootstrapEnv();
 
@@ -143,6 +156,8 @@ export async function handlePersonalSarahChat(auth, input) {
     }
 
     const ctx = await buildPersonalSarahContext(auth);
+    const entitlements = await getConsumerEntitlements(auth.uid).catch(() => null);
+    const modelPolicy = resolvePersonalSarahModelPolicy({ entitlements });
     const session = await getOrCreatePersonalSarahSession({
         sessionId: input.sessionId || null,
         userId: ctx.uid,
@@ -153,8 +168,23 @@ export async function handlePersonalSarahChat(auth, input) {
         return runPersonalDemoMode(ctx, displayMessage || message, session);
     }
 
-    const history = getPersonalSarahSessionHistory(session);
+    const { turns: history, contextAddon } = buildWindowedChatHistory(session);
     let systemPrompt = buildPersonalSarahSystemPrompt(ctx);
+    systemPrompt += `\n\n${PSI_CONVERSATION_RULES_BLOCK}\n\n${PSI_RESEARCH_RULES_BLOCK}`;
+    if (contextAddon) {
+        systemPrompt += `\n\n${contextAddon}`;
+    }
+    const crossSession = await buildCrossSessionContextBlock(ctx.uid, session.id);
+    if (crossSession) {
+        systemPrompt += `\n\n${crossSession}`;
+    }
+    const specialistDomain = detectSpecialistDomain(message);
+    if (specialistDomain) {
+        systemPrompt += `\n\n${buildSpecialistGuidanceBlock(specialistDomain, ctx)}`;
+    }
+    if (input.taskKnowledgeBlock) {
+        systemPrompt += `\n\n${String(input.taskKnowledgeBlock).slice(0, 12_000)}`;
+    }
     if (userExplicitlyAsksFounderDetail(message)) {
         systemPrompt += `\n\n${buildFounderCompanyIdentityFullReferenceBlock()}`;
     }
@@ -193,7 +223,8 @@ export async function handlePersonalSarahChat(auth, input) {
     let reply = "";
     let round = 0;
     let currentMessages = [...messages];
-    const modelId = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const modelId = modelPolicy.modelId;
+    const maxCompletionTokens = modelPolicy.maxCompletionTokens;
     let meteringInputTokens = 0;
     let meteringOutputTokens = 0;
     let meteringToolRounds = 0;
@@ -204,7 +235,7 @@ export async function handlePersonalSarahChat(auth, input) {
             messages: currentMessages,
             tools: PERSONAL_SARAH_TOOL_DEFINITIONS,
             tool_choice: "auto",
-            max_tokens: 700,
+            max_tokens: maxCompletionTokens,
         });
 
         const usage = response.usage;
@@ -292,6 +323,8 @@ export async function handlePersonalSarahChat(auth, input) {
         attachments: input.attachments || [],
     });
     await appendPersonalSarahMessage(session, "assistant", reply);
+    refreshSessionConversationSummary(session, displayMessage || message, reply);
+    await persistPersonalSarahSession(session);
 
     let workCompleted = false;
     if (session.mode === "work" && !session.workSubmittedAt) {
@@ -315,6 +348,7 @@ export async function handlePersonalSarahChat(auth, input) {
             outputTokens: meteringOutputTokens,
             toolRounds: meteringToolRounds,
             model: modelId,
+            modelTier: modelPolicy.tier,
         },
     };
 }

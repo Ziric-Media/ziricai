@@ -21,6 +21,12 @@ export function executionModeForTask(task) {
     return "assist";
 }
 
+function knowledgeSectionForArtifact(task) {
+    const block = task?.meta?.knowledgeSourcesBlock;
+    if (!block) return "";
+    return ["", "### My Knowledge sources", String(block).slice(0, 4000)].join("\n");
+}
+
 function linesFromMeta(task) {
     const meta = task.meta || {};
     const bits = [];
@@ -61,6 +67,7 @@ export function buildExecutionArtifact(task) {
                 "I have not contacted anyone or spent money. Reply in chat with links or must-haves and I will refine this summary.",
                 "",
                 '_When you are satisfied, say **"approve submit"** only if you want me to treat this as final for external action (still no auto-payment in v1)._',
+                knowledgeSectionForArtifact(task),
             ]
                 .filter(Boolean)
                 .join("\n"),
@@ -81,6 +88,7 @@ export function buildExecutionArtifact(task) {
                 `Dear Sir/Madam,\n\nI am writing regarding ${task.title}.${task.notes ? ` ${task.notes}` : ""}\n\n[Sarah will expand this when you add facts in the workspace.]\n\nKind regards`,
                 "",
                 'Say **"approve submit"** when this draft is ready to copy to the official channel (I will not submit without that).',
+                knowledgeSectionForArtifact(task),
             ].join("\n"),
         };
     }
@@ -101,6 +109,7 @@ export function buildExecutionArtifact(task) {
                 "- You choose a slot; I do not confirm bookings until you say **approve submit**.",
                 "",
                 linesFromMeta(task),
+                knowledgeSectionForArtifact(task),
             ].join("\n"),
         };
     }
@@ -116,6 +125,7 @@ export function buildExecutionArtifact(task) {
                 linesFromMeta(task),
                 "",
                 "**Safety:** I cannot move money in v1. **Approve submit** means you confirm you will pay manually using this plan.",
+                knowledgeSectionForArtifact(task),
             ].join("\n"),
         };
     }
@@ -136,6 +146,7 @@ export function buildExecutionArtifact(task) {
                 "Confirm portal, fees, and ID requirements before you submit in person or online.",
                 "",
                 'Say **"approve submit"** when you want me to lock this pack as ready — I still will not file on government portals without a later ST-05+ gate.',
+                knowledgeSectionForArtifact(task),
             ]
                 .filter(Boolean)
                 .join("\n"),
@@ -145,7 +156,9 @@ export function buildExecutionArtifact(task) {
         ...base,
         type: "assist",
         title: `Work summary: ${task.title}`,
-        body: [`## ${task.title}`, "", linesFromMeta(task), "", "Tell me what to do next in this workspace."].join("\n"),
+        body: [`## ${task.title}`, "", linesFromMeta(task), knowledgeSectionForArtifact(task), "", "Tell me what to do next in this workspace."]
+            .filter(Boolean)
+            .join("\n"),
     };
 }
 
@@ -158,29 +171,8 @@ export function isSubmitApprovalMessage(message) {
  * @param {object} task
  */
 export async function runPersonalSarahTaskExecution(uid, task) {
-    const { updatePersonalSarahTask, getPersonalSarahTask } = await import("./personalSarahTaskStore.js");
-    const artifact = buildExecutionArtifact(task);
-    const artifacts = [...(Array.isArray(task.artifacts) ? task.artifacts : []), artifact].slice(-8);
-    const chatIntro =
-        executionModeForTask(task) === "application"
-            ? "I've prepared an application pack for your review (below). I have not submitted anything."
-            : "I've completed the first execution pass for this task. Review the artifact below.";
-
-    const updated = await updatePersonalSarahTask(uid, task.id, {
-        artifacts,
-        lifecycleState: EXECUTION_REVIEW,
-        executionState: { mode: executionModeForTask(task), lastRunAt: new Date().toISOString() },
-        meta: {
-            ...(task.meta || {}),
-            lastArtifactId: artifacts.length - 1,
-        },
-    });
-
-    return {
-        task: updated || (await getPersonalSarahTask(uid, task.id)),
-        artifact,
-        reply: `${chatIntro}\n\n---\n\n${artifact.body}`,
-    };
+    const { runTaskExecution } = await import("../ste/taskExecutionEngine.js");
+    return runTaskExecution(uid, task);
 }
 
 /**

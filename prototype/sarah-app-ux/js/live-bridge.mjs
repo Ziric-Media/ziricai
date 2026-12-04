@@ -454,6 +454,30 @@ export async function fetchPersonalSessions() {
   return { sessions: res.data?.sessions || [] };
 }
 
+export async function archivePersonalSarahSession(sessionId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(sessionId || '').trim();
+  if (!id) return { error: 'Session id required', code: 'SESSION_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { session: res.data?.session };
+}
+
+export async function patchChatConversationPreferences(conversationId, patch = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(conversationId || '').trim();
+  if (!id) return { error: 'Conversation id required', code: 'CONVERSATION_ID_REQUIRED' };
+  const res = await apiRequest(`/api/chat/conversations/${encodeURIComponent(id)}/preferences`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { preferences: res.data?.preferences };
+}
+
 export async function createPersonalSession(options = {}) {
   const body = { title: options.title || undefined };
   if (options.mode) body.mode = options.mode;
@@ -466,6 +490,29 @@ export async function createPersonalSession(options = {}) {
   const session = res.data?.session;
   if (session?.id) persistSessionId(session.id);
   return { session };
+}
+
+export async function fetchPersonalVoiceConfig() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/config', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { voice: res.data?.voice || res.data };
+}
+
+export async function speakPersonalSarahText(text, opts = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const clean = String(text || '').trim();
+  if (!clean) return { error: 'text required', code: 'TEXT_REQUIRED' };
+  const res = await apiRequest('/api/personal-sarah/voice/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: clean.slice(0, 4096), voice: opts.voice }),
+    timeoutMs: 60_000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { audioBase64: res.data?.audioBase64, mimeType: res.data?.mimeType || 'audio/mpeg' };
 }
 
 export async function fetchPersonalQuota() {
@@ -657,7 +704,12 @@ export async function fetchPersonalSarahTaskWorkspace(taskId) {
   if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
   const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/workspace`, { silent: true });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
-  return { task: res.data?.task, session: res.data?.session, networkMatch: res.data?.networkMatch || null };
+  return {
+    task: res.data?.task,
+    session: res.data?.session,
+    networkMatch: res.data?.networkMatch || null,
+    knowledge: res.data?.knowledge || null,
+  };
 }
 
 export async function fetchTaskPersonalisation() {
@@ -806,6 +858,34 @@ export function saveSarahHomePrefsLocal(prefs) {
   }
 }
 
+export async function patchPersonalKnowledgeSection(sectionKey, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const key = String(sectionKey || '').trim();
+  if (!key) return { error: 'Section required', code: 'SECTION_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/sections/${encodeURIComponent(key)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { section: res.data?.section };
+}
+
+export async function patchPersonalKnowledgeDocument(docId, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { document: res.data?.document };
+}
+
 export async function upsertPersonalKnowledgeSection(sectionKey, body) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -885,6 +965,147 @@ export async function fetchPersonalKnowledgeDocuments() {
   const res = await apiRequest('/api/personal-knowledge/documents', { silent: true });
   if (res.error) return { error: res.error, code: res.code };
   return { documents: res.data?.documents || [] };
+}
+
+export async function deletePersonalKnowledgeDocument(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data || { deleted: true };
+}
+
+export async function fetchPersonalKnowledgeDocument(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { document: res.data?.document };
+}
+
+export async function fetchPersonalKnowledgeDocumentProcessing(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}/processing`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return {
+    document: res.data?.document,
+    job: res.data?.job,
+  };
+}
+
+export async function retryPersonalKnowledgeDocumentProcessing(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { document: res.data?.document, job: res.data?.job };
+}
+
+export async function searchPersonalKnowledge(query, opts = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const q = String(query || '').trim();
+  if (!q) return { error: 'Enter a search phrase', code: 'QUERY_REQUIRED' };
+  const res = await apiRequest('/api/personal-knowledge/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: q,
+      scope: opts.scope || 'all',
+      limit: opts.limit || 8,
+    }),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { result: res.data };
+}
+
+export async function fetchPersonalKnowledgeMemories() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/memories', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { memories: res.data?.memories || [] };
+}
+
+export async function upsertPersonalKnowledgeMemory(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const memoryId = String(body.memoryId || body.id || '').trim();
+  const path = memoryId
+    ? `/api/personal-knowledge/memories/${encodeURIComponent(memoryId)}`
+    : '/api/personal-knowledge/memories';
+  const res = await apiRequest(path, {
+    method: memoryId ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { memory: res.data?.memory };
+}
+
+export async function fetchPersonalKnowledgeShareCatalog() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/shares/catalog', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data || {};
+}
+
+export async function fetchPersonalKnowledgeShares() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/shares', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { shares: res.data?.shares || [] };
+}
+
+export async function createPersonalKnowledgeShare(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/shares', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { share: res.data?.share };
+}
+
+export async function revokePersonalKnowledgeShare(shareId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(shareId || '').trim();
+  if (!id) return { error: 'Share id required', code: 'SHARE_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/shares/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { share: res.data?.share };
+}
+
+export async function deletePersonalKnowledgeMemory(memoryId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(memoryId || '').trim();
+  if (!id) return { error: 'Memory id required', code: 'MEMORY_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/memories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data || { deleted: true };
 }
 
 export async function fetchSarahNewsProfile() {
@@ -1669,6 +1890,8 @@ function mountPublicApi() {
     getSessionId,
     fetchActiveSession,
     fetchPersonalSessions,
+    archivePersonalSarahSession,
+    patchChatConversationPreferences,
     createPersonalSession,
     fetchPersonalQuota,
     fetchPersonalUsageExport,
@@ -1709,6 +1932,20 @@ function mountPublicApi() {
     createPersonalKnowledgeDocumentUpload,
     uploadPersonalKnowledgeDocument,
     fetchPersonalKnowledgeDocuments,
+    deletePersonalKnowledgeDocument,
+    fetchPersonalKnowledgeDocument,
+    fetchPersonalKnowledgeDocumentProcessing,
+    retryPersonalKnowledgeDocumentProcessing,
+    searchPersonalKnowledge,
+    fetchPersonalKnowledgeMemories,
+    upsertPersonalKnowledgeMemory,
+    deletePersonalKnowledgeMemory,
+    fetchPersonalKnowledgeShareCatalog,
+    fetchPersonalKnowledgeShares,
+    createPersonalKnowledgeShare,
+    revokePersonalKnowledgeShare,
+    patchPersonalKnowledgeSection,
+    patchPersonalKnowledgeDocument,
     saveSarahHomePrefsLocal,
     readSarahHomePrefs,
     fetchRevenuePublicConfig,
@@ -1716,6 +1953,8 @@ function mountPublicApi() {
     checkoutConsumerPlan,
     verifyConsumerCheckout,
     fetchPersonalSession,
+    fetchPersonalVoiceConfig,
+    speakPersonalSarahText,
     sendPersonalMessage,
     checkApiHealth,
     getConnectionState,

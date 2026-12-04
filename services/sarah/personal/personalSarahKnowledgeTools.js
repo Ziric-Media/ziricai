@@ -10,8 +10,8 @@ import {
 import {
     listPersonalKnowledgeDocuments,
     readPersonalKnowledgeDocumentText,
-    searchKnowledgeDocuments,
 } from "../../users/personalKnowledgeDocumentService.js";
+import { formatKnowledgeSourcesBlock, normalizeKnowledgeCitation } from "../../users/personalKnowledgeCitations.js";
 
 export const PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS = [
     {
@@ -173,11 +173,22 @@ export async function executePersonalSarahKnowledgeTool(toolName, ctx, args = {}
         const docId = String(args.docId || "").trim();
         if (!docId) return { success: false, tool: toolName, error: "docId is required" };
         const result = await readPersonalKnowledgeDocumentText(ctx.uid, docId);
+        const citation = result.authorized
+            ? normalizeKnowledgeCitation({
+                  kind: "document",
+                  docId,
+                  fileName: result.doc?.fileName,
+                  snippet: (result.text || result.message || "").slice(0, 200),
+                  score: 1,
+              })
+            : null;
+        const sources = citation ? formatKnowledgeSourcesBlock([citation], { max: 1 }) : "";
+        const message = sources ? `${result.message}\n\n${sources}` : result.message;
         return {
             success: true,
             tool: toolName,
-            message: result.message,
-            data: { docId, authorized: result.authorized, status: result.doc?.status },
+            message,
+            data: { docId, authorized: result.authorized, status: result.doc?.status, citations: citation ? [citation] : [] },
         };
     }
     if (toolName === "readKnowledgeSection") {
@@ -210,15 +221,24 @@ export async function executePersonalSarahKnowledgeTool(toolName, ctx, args = {}
                 data: { sectionKey, authorized: true, empty: true },
             };
         }
+        const citation = normalizeKnowledgeCitation({
+            kind: "section",
+            sectionKey,
+            label: result.section.label || sectionKey,
+            snippet: result.formatted.slice(0, 200),
+            score: 1,
+        });
+        const sources = formatKnowledgeSourcesBlock([citation], { max: 1 });
         return {
             success: true,
             tool: toolName,
-            message: `[${result.section.label || sectionKey}]\n${result.formatted}`,
+            message: `[${result.section.label || sectionKey}]\n${result.formatted}\n\n${sources}`,
             data: {
                 sectionKey,
                 label: result.section.label,
                 authorized: true,
                 charCount: result.formatted.length,
+                citations: [citation],
             },
         };
     }
@@ -228,41 +248,46 @@ export async function executePersonalSarahKnowledgeTool(toolName, ctx, args = {}
             return { success: false, tool: toolName, error: "query is required" };
         }
         const maxResults = Math.min(Math.max(Number(args.maxResults) || 6, 1), 12);
-        const { matches, query: normalized } = await searchMyKnowledgeSections(ctx.uid, query, {
-            limit: maxResults,
-        });
-        const docHits = await searchKnowledgeDocuments(ctx.uid, query, { limit: maxResults });
-        if (!matches.length && !docHits.matches.length) {
+        const { getAuthorizedKnowledge } = await import("../../users/personalKnowledgeRetrievalService.js");
+        const bundle = await getAuthorizedKnowledge(ctx.uid, query, { scope: "all", limit: maxResults });
+        const normalized = bundle.query;
+        if (!bundle.sections.length && !bundle.documents.length) {
             return {
                 success: true,
                 tool: toolName,
                 message: `No My Knowledge sections or documents matched "${normalized}". Try listKnowledgeSections and listKnowledgeDocuments.`,
-                data: { matches: [], documents: [], query: normalized },
+                data: { matches: [], documents: [], query: normalized, citations: [] },
             };
         }
         const parts = [];
-        if (matches.length) {
+        if (bundle.sections.length) {
             parts.push(
                 "Categories:",
-                ...matches.map(
+                ...bundle.sections.map(
                     (m, i) =>
                         `${i + 1}. ${m.label} (${m.sectionKey})\n${m.snippet.replace(/\s+/g, " ").trim()}`
                 )
             );
         }
-        if (docHits.matches.length) {
+        if (bundle.documents.length) {
             parts.push(
                 "Documents:",
-                ...docHits.matches.map(
+                ...bundle.documents.map(
                     (m, i) => `${i + 1}. ${m.fileName} (docId=${m.docId})\n${m.snippet.replace(/\s+/g, " ").trim()}`
                 )
             );
         }
+        const sources = bundle.sourcesBlock ? `\n\n${bundle.sourcesBlock}` : "";
         return {
             success: true,
             tool: toolName,
-            message: `Matches for "${normalized}":\n\n${parts.join("\n\n")}`,
-            data: { matches, documents: docHits.matches, query: normalized },
+            message: `Matches for "${normalized}":\n\n${parts.join("\n\n")}${sources}`,
+            data: {
+                matches: bundle.sections,
+                documents: bundle.documents,
+                query: normalized,
+                citations: bundle.citations,
+            },
         };
     }
     return { success: false, tool: toolName, error: `Unknown knowledge tool: ${toolName}` };

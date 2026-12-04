@@ -19,8 +19,15 @@ import { notifyWorkMilestoneIfMeaningful, notifyWorkPaused } from "./personalSar
 import { assertConsumerSarahCreditsForRequest } from "../../revenue/consumerSarahCreditMeter.js";
 import { estimateSarahCredits } from "../../revenue/sarahCreditEstimator.js";
 import { getPersonalSarahSessionForUser } from "./personalSarahSessionStore.js";
+import { resolvePersonalSarahModelPolicy } from "./personalSarahModelPolicy.js";
+import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
 
 bootstrapEnv();
+
+async function workModelForUser(userId) {
+    const entitlements = await getConsumerEntitlements(userId).catch(() => null);
+    return resolvePersonalSarahModelPolicy({ entitlements }).modelId;
+}
 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 
@@ -94,7 +101,7 @@ async function runResearchStep(session, ctx) {
             "Connect OPENAI_API_KEY for live research.";
         return { metering: templateMetering(), artifact: ctx.researchSummary };
     }
-    const modelId = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const modelId = await workModelForUser(session.userId);
     const res = await openai.chat.completions.create({
         model: modelId,
         max_tokens: 450,
@@ -147,7 +154,7 @@ async function runDraftStep(session, ctx) {
         ctx.draft = { taskTitle, summary: `Draft for: ${taskTitle}`, sections, markdown, mode: "template" };
         return { metering: templateMetering(), artifact: ctx.draft };
     }
-    const modelId = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const modelId = await workModelForUser(session.userId);
     const res = await openai.chat.completions.create({
         model: modelId,
         max_tokens: 900,
@@ -212,7 +219,7 @@ async function runQualityStep(session, ctx) {
         };
         return { metering: templateMetering(), artifact: ctx.finalReport };
     }
-    const modelId = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const modelId = await workModelForUser(session.userId);
     const res = await openai.chat.completions.create({
         model: modelId,
         max_tokens: 500,

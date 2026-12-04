@@ -2566,10 +2566,21 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
     retry = `<button type="button" class="thread-retry-btn" data-retry-send="${escapeHtml(message.retryText)}">Retry</button>`;
   }
   const recPanel = isPersonal && message.recommendationsUi ? renderRecommendationsUiMarkup(message.recommendationsUi) : '';
+  let listenBtn = '';
+  if (isPersonal && !message.thinking) {
+    const plain = String(message.content || message.markdown || '')
+      .replace(/<[^>]+>/g, '')
+      .trim()
+      .slice(0, 3800);
+    if (plain.length > 12) {
+      listenBtn = `<button type="button" class="thread-listen-btn" data-psi-listen="${encodeURIComponent(plain)}">Listen</button>`;
+    }
+  }
   return `<article class="thread-turn thread-turn--assistant">
     <div class="thread-msg thread-msg--assistant">
       <div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>
       ${recPanel}
+      ${listenBtn}
       ${retry}
     </div>
   </article>`;
@@ -3880,13 +3891,17 @@ function upsertPersonalThreadFromSession(session, { partial = false } = {}) {
   if (!messages.length && !partial && personalSarahUsesMockThreads()) {
     messages.push({ role: 'assistant', markdown: SARAH_CHAT_GREETING });
   }
-  const isWork =
+  const mode =
     session.mode != null
-      ? String(session.mode).toLowerCase() === 'work'
-      : Boolean(existing?.work);
+      ? String(session.mode).toLowerCase()
+      : String(existing?.mode || 'chat').toLowerCase();
+  const isWork = mode === 'work';
+  const isTask = mode === 'task';
   rt.threads[session.id] = {
     kind: 'personal',
+    mode,
     work: isWork,
+    task: isTask,
     workSubmitted: mergeWorkThreadField(session, existing, 'workSubmitted', 'workSubmittedAt', { asBool: true }),
     workSubmittedAt: mergeWorkThreadField(session, existing, 'workSubmittedAt'),
     workCompleted: mergeWorkThreadField(session, existing, 'workCompleted', 'workCompletedAt', { asBool: true }),
@@ -3955,7 +3970,7 @@ function listPersonalThreads(opts = {}) {
     .map((id) => {
       const thread = rt.threads[id];
       if (!thread || thread.kind !== 'personal') return null;
-      if (chatOnly && thread.work) return null;
+      if (chatOnly && (thread.work || thread.task)) return null;
       if (workOnly && !thread.work) return null;
       return {
         id,
@@ -3964,6 +3979,7 @@ function listPersonalThreads(opts = {}) {
         preview: getPersonalThreadPreview(thread),
         lastMessageAt: thread.lastMessageAt || 0,
         work: Boolean(thread.work),
+        task: Boolean(thread.task),
       };
     })
     .filter(Boolean);
@@ -4178,6 +4194,35 @@ let chatsListLoadGen = 0;
 let chatsListLastFetchAt = 0;
 const CHATS_LIST_FETCH_MIN_MS = 45_000;
 const CHATS_LIST_SESSION_KEY = 'sarah.chats.list.cache.v1';
+const CHATS_HIDDEN_KEY = 'sarah.chats.hidden.v1';
+
+function loadHiddenChatIds() {
+  try {
+    const raw = localStorage.getItem(CHATS_HIDDEN_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenChatId(convId) {
+  const id = String(convId || '').trim();
+  if (!id) return;
+  const set = loadHiddenChatIds();
+  set.add(id);
+  try {
+    localStorage.setItem(CHATS_HIDDEN_KEY, JSON.stringify([...set]));
+  } catch {
+    /* ignore */
+  }
+}
+
+function filterHiddenChatRows(chats) {
+  const hidden = loadHiddenChatIds();
+  if (!hidden.size) return chats;
+  return (chats || []).filter((c) => !hidden.has(String(c.convId || c.id || '')));
+}
 const companyThreadFetchInflight = new Map();
 /** @type {object[]|null} */
 let chatsListMemoryCache = null;
@@ -4822,13 +4867,24 @@ async function toggleThreadVoiceRecording(scope) {
     btn?.classList.remove('is-recording');
     return;
   }
+  if (!window.isSecureContext) {
+    showProtoToast('Microphone needs HTTPS — open Sarah at https://sarah.ziricai.com');
+    return;
+  }
   if (!navigator.mediaDevices?.getUserMedia) {
-    showProtoToast('Microphone not available on this device.');
+    showProtoToast('Microphone not available on this device or browser.');
     return;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const recorder = new MediaRecorder(stream);
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
     const chunks = [];
     recorder.ondataavailable = (ev) => {
       if (ev.data?.size) chunks.push(ev.data);
@@ -4850,8 +4906,19 @@ async function toggleThreadVoiceRecording(scope) {
         btn?.classList.remove('is-recording');
       }
     }, 90_000);
-  } catch {
-    showProtoToast('Could not access the microphone.');
+  } catch (err) {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      showProtoToast('Microphone blocked — allow mic for this site in browser settings, then try again.');
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      showProtoToast('No microphone found — check device settings or connect a mic.');
+    } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+      showProtoToast('Microphone is in use by another app — close it and try again.');
+    } else if (name === 'SecurityError') {
+      showProtoToast('Microphone blocked by browser policy — refresh after updating site permissions.');
+    } else {
+      showProtoToast(err?.message || 'Could not access the microphone.');
+    }
   }
 }
 
@@ -7058,14 +7125,18 @@ function renderChatRowHtml(c) {
   const avatarAttrs = personalSarah
     ? `src="${escapeHtml(prototypeAsset(SARAH_AVATAR_SRC))}" alt="" width="52" height="52" ${profileImgOnError(SARAH_AVATAR_SRC)}`
     : chatRowAvatarImgAttrs(c);
+  const deleteConvId = escapeHtml(c.convId || c.id || '');
   return `
-    <div class="chat-row" data-open-thread="${escapeHtml(c.id)}" data-company="${c.company ? '1' : '0'}" data-personal-sarah="${personalSarah ? '1' : '0'}" data-company-id="${escapeHtml(c.company ? c.id : '')}" data-conv-id="${escapeHtml(c.convId || c.id || '')}" data-kind="${escapeHtml(c.conversationKind || '')}" role="button" tabindex="0">
+    <div class="chat-row" data-open-thread="${escapeHtml(c.id)}" data-company="${c.company ? '1' : '0'}" data-personal-sarah="${personalSarah ? '1' : '0'}" data-company-id="${escapeHtml(c.company ? c.id : '')}" data-conv-id="${deleteConvId}" data-kind="${escapeHtml(c.conversationKind || '')}" role="button" tabindex="0">
       <img class="avatar chat-row-avatar" ${avatarAttrs} />
       <div class="meta">
         <div class="name">${escapeHtml(c.name)}${c.company ? ` ${verifiedBadge}` : ''}</div>
         <div class="preview">${escapeHtml(c.preview)}</div>
       </div>
-      <div class="time">${escapeHtml(c.time || '')}</div>
+      <div class="chat-row-trail">
+        <span class="time">${escapeHtml(c.time || '')}</span>
+        <button type="button" class="chat-row-delete" data-delete-chat="${deleteConvId}" data-delete-personal="${personalSarah ? '1' : '0'}" data-delete-company="${c.company ? '1' : '0'}" aria-label="Delete conversation" title="Delete">&times;</button>
+      </div>
     </div>`;
 }
 
@@ -7082,12 +7153,64 @@ function renderChatsTabOrgRowHtml(company) {
     </div>`;
 }
 
+async function deleteChatConversationFromList(row) {
+  if (!row) return;
+  const convId = row.getAttribute('data-conv-id') || row.getAttribute('data-open-thread') || '';
+  const personal = row.getAttribute('data-personal-sarah') === '1';
+  const label = row.querySelector('.name')?.textContent?.trim() || 'this conversation';
+  if (!convId) return;
+  if (!window.confirm(`Delete ${label}? This removes it from your Chats list.`)) return;
+
+  let err = null;
+  if (personal && personalSarahLiveActive() && window.SarahLive?.archivePersonalSarahSession) {
+    const res = await window.SarahLive.archivePersonalSarahSession(convId);
+    err = res.error || null;
+    if (!err) {
+      const rt = getSarahRuntime();
+      delete rt.threads[convId];
+      rt.personalThreadOrder = (rt.personalThreadOrder || []).filter((id) => id !== convId);
+      if (rt.activeThreadId === convId) rt.activeThreadId = null;
+    }
+  } else if (window.SarahLive?.patchChatConversationPreferences) {
+    const res = await window.SarahLive.patchChatConversationPreferences(convId, { archived: true });
+    err = res.error || null;
+  } else {
+    saveHiddenChatId(convId);
+  }
+
+  if (err) {
+    showProtoToast(err);
+    return;
+  }
+
+  try {
+    sessionStorage.removeItem(CHATS_LIST_SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+  chatsListLastFetchAt = 0;
+  showProtoToast('Conversation deleted');
+  await renderChatsList({ force: true });
+}
+
 function bindChatsListInteractions(host) {
+  host.querySelectorAll('[data-delete-chat]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = btn.closest('.chat-row');
+      void deleteChatConversationFromList(row);
+    });
+  });
   host.querySelectorAll('[data-open-thread]').forEach((row) => {
     const open = () => openChatFromList(row.dataset.openThread || 'smilemore-demo', row);
-    row.addEventListener('click', open);
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-delete-chat]')) return;
+      open();
+    });
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target.closest('[data-delete-chat]')) return;
         e.preventDefault();
         open();
       }
@@ -7123,7 +7246,7 @@ async function renderChatsList(opts = {}) {
   }
   const gen = ++chatsListLoadGen;
 
-  let chats = getAllChats();
+  let chats = filterHiddenChatRows(getAllChats());
   if (!q && consumerChatLiveActive()) {
     const cached = loadChatsListSessionCache();
     if (cached.length && !host.querySelector('.chat-row')) {
@@ -7149,7 +7272,7 @@ async function renderChatsList(opts = {}) {
     const payload = res.data || {};
     const conversations = payload.conversations;
     if (!res.error && Array.isArray(conversations) && (searchApi || conversations.length)) {
-      chats = conversations.map(mapFederatedConversationToChatRow);
+      chats = filterHiddenChatRows(conversations.map(mapFederatedConversationToChatRow));
       if (!q) saveChatsListSessionCache(chats);
     }
   }
@@ -7242,6 +7365,7 @@ const MK_PROPERTY_STORAGE_KEY = 'sarah.prototype.myKnowledge.propertyAssets.v1';
 const MK_TRAVEL_STORAGE_KEY = 'sarah.prototype.myKnowledge.travelPlaces.v1';
 const MK_VALUES_STORAGE_KEY = 'sarah.prototype.myKnowledge.valuesPrinciples.v1';
 const MK_UPLOAD_STORAGE_KEY = 'sarah.prototype.myKnowledge.uploadedFiles.v1';
+const MK_CATEGORY_PERMS_KEY = 'sarah.prototype.myKnowledge.categoryPerms.v1';
 const MK_SARAH_UNDERSTANDING_STORAGE_KEY = 'sarah.prototype.myKnowledge.sarahUnderstanding.v1';
 
 const MK_FAMILY_RELATIONSHIP_OPTIONS = [
@@ -9880,6 +10004,45 @@ function mkCategoryMeta(categoryKey) {
   return mk?.categories?.find((c) => c.key === categoryKey) || null;
 }
 
+function loadMkCategoryPerms() {
+  try {
+    const raw = localStorage.getItem(MK_CATEGORY_PERMS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMkCategoryPerms(map) {
+  try {
+    localStorage.setItem(MK_CATEGORY_PERMS_KEY, JSON.stringify(map || {}));
+  } catch {
+    /* ignore */
+  }
+}
+
+function getMkCategoryEffective(categoryKey) {
+  const cat = mkCategoryMeta(categoryKey);
+  const overrides = loadMkCategoryPerms()[categoryKey] || {};
+  return {
+    ...cat,
+    sarahMayUse: overrides.sarahMayUse !== undefined ? Boolean(overrides.sarahMayUse) : Boolean(cat?.sarahMayUse),
+    learnFromConversations:
+      overrides.learnFromConversations !== undefined
+        ? Boolean(overrides.learnFromConversations)
+        : Boolean(cat?.learnFromConversations),
+  };
+}
+
+function isMkUnsupportedUpload(file) {
+  const mime = String(file?.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  const name = String(file?.name || '').toLowerCase();
+  return /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/.test(name);
+}
+
 function mkApiSectionKey(categoryKey) {
   return MK_API_SECTION_BY_CATEGORY[categoryKey] || categoryKey;
 }
@@ -11047,7 +11210,47 @@ function mkBuildUnderstandingSummaryLine(memories) {
   return parts.join(' · ');
 }
 
+function mkMemoryProvenanceLine(m) {
+  if (!m || typeof m !== 'object') return '';
+  const refs = Array.isArray(m.provenanceRefs)
+    ? m.provenanceRefs
+    : Array.isArray(m.provenance?.citations)
+      ? m.provenance.citations.map((c) => c.ref || c.docId || c.sectionKey).filter(Boolean)
+      : [];
+  if (!refs.length) return '';
+  return `Provenance: ${refs.join(' · ')}`;
+}
+
+async function refreshMkUnderstandingFromServer() {
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalKnowledgeMemories) {
+    window.__mkServerMemories = null;
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeMemories();
+  if (!res.error && Array.isArray(res.memories)) {
+    window.__mkServerMemories = res.memories.map((row) => ({
+      id: row.id || row.memoryId,
+      memoryId: row.memoryId || row.id,
+      type: row.type,
+      title: row.title,
+      snippet: row.snippet,
+      confidence: row.confidence,
+      source: row.source || row.sourceLabel,
+      provenance: row.provenance,
+      provenanceRefs: row.provenanceRefs,
+    }));
+  }
+}
+
 function getMergedMkSarahUnderstanding() {
+  const server = Array.isArray(window.__mkServerMemories) ? window.__mkServerMemories : null;
+  if (server && personalSarahLiveActive() && server.length) {
+    return {
+      summary: mkBuildUnderstandingSummaryLine(server),
+      memories: server,
+      fromServer: true,
+    };
+  }
   const baseline = getBaselineMkSarahUnderstanding();
   const state = loadMkSarahUnderstandingState();
   const merged = mergeMkUnderstandingWithState(baseline, state);
@@ -11105,6 +11308,11 @@ function refreshMkUnderstandingAndActivity() {
   renderMkActivity(getEffectiveMkActivity());
 }
 
+async function refreshMkUnderstandingAndActivityAsync() {
+  await refreshMkUnderstandingFromServer();
+  refreshMkUnderstandingAndActivity();
+}
+
 function renderMkUnderstanding(data) {
   const host = document.getElementById('mkUnderstanding');
   if (!host || !data) return;
@@ -11130,6 +11338,7 @@ function renderMkUnderstanding(data) {
           <strong class="ms-knowledge-memory-title">${escapeHtml(m.title)}</strong>
           <p class="ms-knowledge-memory-snippet">${escapeHtml(m.snippet)}</p>
           <p class="ms-knowledge-memory-source">${escapeHtml(m.source)}</p>
+          ${mkMemoryProvenanceLine(m) ? `<p class="ms-knowledge-memory-prov">${escapeHtml(mkMemoryProvenanceLine(m))}</p>` : ''}
           <div class="ms-knowledge-memory-actions">
             <button type="button" class="ms-knowledge-chip-btn" data-mk-mock="memory-edit" data-id="${escapeHtml(m.id)}">Edit</button>
             <button type="button" class="ms-knowledge-chip-btn" data-mk-mock="memory-remove" data-id="${escapeHtml(m.id)}">Remove</button>
@@ -11290,47 +11499,93 @@ function bindMkSuggestionModalOnce() {
   });
 
   document.getElementById('mkSuggestionApprove')?.addEventListener('click', () => {
-    const p = collectMkSuggestionPatchFromForm();
-    if (!p.id) return;
-    applyMkMemoryPatch(
-      {
-        id: p.id,
-        type: p.type,
-        title: p.title,
-        snippet: p.snippet,
-        source: p.source,
-      },
-      { confirmApproved: true }
-    );
-    closeMkSuggestionModal();
-    refreshMkUnderstandingAndActivity();
-    showProtoToast('Suggestion approved (this device)');
+    void (async () => {
+      const p = collectMkSuggestionPatchFromForm();
+      if (!p.id) return;
+      const mem = getMkMemoryById(p.id);
+      const serverId = mem?.memoryId && String(mem.memoryId).startsWith('mkmem_') ? mem.memoryId : undefined;
+      if (personalSarahLiveActive() && window.SarahLive?.upsertPersonalKnowledgeMemory) {
+        const res = await window.SarahLive.upsertPersonalKnowledgeMemory({
+          memoryId: serverId,
+          legacyId: p.id,
+          type: p.type,
+          title: p.title,
+          snippet: p.snippet,
+          sourceLabel: p.source,
+          confidence: 'confirmed',
+          inferProvenance: true,
+        });
+        if (res.error) {
+          showProtoToast(res.error);
+          return;
+        }
+        closeMkSuggestionModal();
+        await refreshMkUnderstandingAndActivityAsync();
+        showProtoToast('Memory approved and linked to My Knowledge sources');
+        return;
+      }
+      applyMkMemoryPatch(
+        { id: p.id, type: p.type, title: p.title, snippet: p.snippet, source: p.source },
+        { confirmApproved: true }
+      );
+      closeMkSuggestionModal();
+      refreshMkUnderstandingAndActivity();
+      showProtoToast('Suggestion approved (this device)');
+    })();
   });
 
   document.getElementById('mkSuggestionSaveEdit')?.addEventListener('click', () => {
-    const p = collectMkSuggestionPatchFromForm();
-    if (!p.id) return;
-    applyMkMemoryPatch({
-      id: p.id,
-      type: p.type,
-      title: p.title,
-      snippet: p.snippet,
-      source: p.source,
-    });
-    closeMkSuggestionModal();
-    refreshMkUnderstandingAndActivity();
-    showProtoToast('Memory updated (this device)');
+    void (async () => {
+      const p = collectMkSuggestionPatchFromForm();
+      if (!p.id) return;
+      const mem = getMkMemoryById(p.id);
+      const serverId = mem?.memoryId && String(mem.memoryId).startsWith('mkmem_') ? mem.memoryId : undefined;
+      if (personalSarahLiveActive() && window.SarahLive?.upsertPersonalKnowledgeMemory) {
+        const res = await window.SarahLive.upsertPersonalKnowledgeMemory({
+          memoryId: serverId,
+          legacyId: p.id,
+          type: p.type,
+          title: p.title,
+          snippet: p.snippet,
+          sourceLabel: p.source,
+          inferProvenance: false,
+        });
+        if (res.error) {
+          showProtoToast(res.error);
+          return;
+        }
+        closeMkSuggestionModal();
+        await refreshMkUnderstandingAndActivityAsync();
+        showProtoToast('Memory saved');
+        return;
+      }
+      applyMkMemoryPatch({ id: p.id, type: p.type, title: p.title, snippet: p.snippet, source: p.source });
+      closeMkSuggestionModal();
+      refreshMkUnderstandingAndActivity();
+      showProtoToast('Memory updated (this device)');
+    })();
   });
 
   document.getElementById('mkSuggestionRemove')?.addEventListener('click', () => {
-    const p = collectMkSuggestionPatchFromForm();
-    if (!p.id) return;
-    const approveEl = document.getElementById('mkSuggestionApprove');
-    const isReviewFlow = approveEl && !approveEl.hidden;
-    removeMkMemory(p.id);
-    closeMkSuggestionModal();
-    refreshMkUnderstandingAndActivity();
-    showProtoToast(isReviewFlow ? 'Rejected (this device)' : 'Removed from list (this device)');
+    void (async () => {
+      const p = collectMkSuggestionPatchFromForm();
+      if (!p.id) return;
+      const approveEl = document.getElementById('mkSuggestionApprove');
+      const isReviewFlow = approveEl && !approveEl.hidden;
+      const mem = getMkMemoryById(p.id);
+      const serverId = mem?.memoryId && String(mem.memoryId).startsWith('mkmem_') ? mem.memoryId : null;
+      if (serverId && personalSarahLiveActive() && window.SarahLive?.deletePersonalKnowledgeMemory) {
+        await window.SarahLive.deletePersonalKnowledgeMemory(serverId);
+        closeMkSuggestionModal();
+        await refreshMkUnderstandingAndActivityAsync();
+        showProtoToast(isReviewFlow ? 'Rejected' : 'Removed');
+        return;
+      }
+      removeMkMemory(p.id);
+      closeMkSuggestionModal();
+      refreshMkUnderstandingAndActivity();
+      showProtoToast(isReviewFlow ? 'Rejected (this device)' : 'Removed from list (this device)');
+    })();
   });
 
   document.getElementById('mkSuggestionNotNow')?.addEventListener('click', () => {
@@ -11376,38 +11631,616 @@ function saveMkUploadedFiles(list) {
   return list;
 }
 
+let __mkPollTimer = null;
+let __mkPollTicks = 0;
+const MK_PROCESSING_POLL_MAX = 40;
+
+function mkDocStatusLabel(status) {
+  const s = String(status || 'pending');
+  const map = {
+    ready: 'Indexed',
+    processing: 'Processing…',
+    failed: 'Failed',
+    pending: 'Queued',
+    unsupported: 'Unsupported',
+  };
+  return map[s] || s;
+}
+
+function mkDocStatusPillClass(status) {
+  const s = String(status || 'pending');
+  if (s === 'ready') return 'ms-knowledge-status-pill ms-knowledge-status-pill--ready';
+  if (s === 'failed') return 'ms-knowledge-status-pill ms-knowledge-status-pill--failed';
+  if (s === 'unsupported') return 'ms-knowledge-status-pill ms-knowledge-status-pill--unsupported';
+  if (s === 'processing' || s === 'pending') return 'ms-knowledge-status-pill ms-knowledge-status-pill--processing';
+  return 'ms-knowledge-status-pill';
+}
+
+function mkClearProcessingPoll() {
+  if (__mkPollTimer) window.clearTimeout(__mkPollTimer);
+  __mkPollTimer = null;
+}
+
+function mkScheduleProcessingPoll() {
+  mkClearProcessingPoll();
+  const docs = window.__mkServerDocuments || [];
+  const needs = docs.some((d) => d.status === 'processing' || d.status === 'pending');
+  if (!needs || !personalSarahLiveActive()) {
+    __mkPollTicks = 0;
+    return;
+  }
+  if (__mkPollTicks >= MK_PROCESSING_POLL_MAX) return;
+  __mkPollTimer = window.setTimeout(async () => {
+    __mkPollTicks += 1;
+    await refreshMkDocumentLibrary({ silent: true });
+  }, 3000);
+}
+
+function updateMkAskHint() {
+  const hint = document.getElementById('mkAskHint');
+  const btn = document.getElementById('mkAskBtn');
+  const input = document.getElementById('mkAskInput');
+  const live = personalSarahLiveActive() && window.SarahLive?.searchPersonalKnowledge;
+  if (hint) hint.hidden = !!live;
+  if (btn) btn.disabled = !live;
+  if (input) input.disabled = !live;
+}
+
+async function refreshMkDocumentLibrary(opts = {}) {
+  if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalKnowledgeDocuments) {
+    const res = await window.SarahLive.fetchPersonalKnowledgeDocuments();
+    if (!res.error) {
+      window.__mkServerDocuments = res.documents || [];
+      const list = loadMkUploadedFiles();
+      let dirty = false;
+      for (const row of list) {
+        if (!row.serverDocId) continue;
+        const srv = (window.__mkServerDocuments || []).find((d) => d.docId === row.serverDocId);
+        if (!srv) continue;
+        if (row.serverStatus !== srv.status) {
+          row.serverStatus = srv.status;
+          dirty = true;
+        }
+        if (srv.fileName && row.name !== srv.fileName) {
+          row.name = srv.fileName;
+          dirty = true;
+        }
+      }
+      if (dirty) saveMkUploadedFiles(list);
+    }
+  } else {
+    window.__mkServerDocuments = [];
+  }
+  renderMkUploadedFilesList();
+  if (!opts.silent) updateMkAskHint();
+  mkScheduleProcessingPoll();
+}
+
+function mkRenderLocalUploadRow(f) {
+  const id = escapeHtml(f.id);
+  const catKey = f.linkedCategoryKey ? escapeHtml(f.linkedCategoryKey) : '';
+  const catLabel = f.linkedCategoryLabel ? escapeHtml(f.linkedCategoryLabel) : '';
+  const cat =
+    catKey && catLabel
+      ? `<span class="ms-knowledge-upload-meta">${catLabel} <span class="ms-knowledge-upload-key">(${catKey})</span></span>`
+      : '';
+  const status = f.serverStatus
+    ? `<span class="ms-knowledge-status-pill ${mkDocStatusPillClass(f.serverStatus)}">${escapeHtml(mkDocStatusLabel(f.serverStatus))}</span>`
+    : `<span class="ms-knowledge-upload-meta">Local only — sign in to sync</span>`;
+  const sarahToggle = f.serverDocId
+    ? `<label class="ms-knowledge-upload-sarah-use"><input type="checkbox" data-mk-upload-sarah-use="${id}" data-mk-server-doc="${escapeHtml(
+        String(f.serverDocId)
+      )}" ${f.sarahMayUse !== false ? 'checked' : ''} /> Sarah may use</label>`
+    : '';
+  const preview = f.serverDocId
+    ? `<button type="button" class="ms-knowledge-chip-btn" data-mk-doc-preview="${escapeHtml(String(f.serverDocId))}">Preview</button>`
+    : '';
+  return `
+    <li class="ms-knowledge-upload-item" data-mk-upload-id="${id}">
+      <div class="ms-knowledge-upload-item-main">
+        <strong class="ms-knowledge-upload-name">${escapeHtml(f.name || 'Untitled')}</strong>
+        <span class="ms-knowledge-upload-meta">${escapeHtml(formatMkFileSize(f.size))} · ${escapeHtml(f.type || 'unknown type')}</span>
+        ${status}
+        ${cat}
+        ${sarahToggle}
+      </div>
+      <div class="ms-knowledge-upload-item-actions">
+        ${preview}
+        <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-upload-remove="${id}">Remove</button>
+      </div>
+    </li>`;
+}
+
+function mkRenderServerUploadRow(d) {
+  const docId = escapeHtml(d.docId);
+  const status = d.status || 'pending';
+  const chunks = Number(d.chunkCount) ? `${d.chunkCount} chunks` : '';
+  const metaBits = [formatMkFileSize(d.byteLength), d.mimeType || 'unknown type', chunks].filter(Boolean);
+  const err = d.errorMessage ? `<span class="ms-knowledge-upload-meta">${escapeHtml(d.errorMessage)}</span>` : '';
+  const retry =
+    status === 'failed'
+      ? `<button type="button" class="ms-knowledge-chip-btn" data-mk-doc-retry="${docId}">Retry</button>`
+      : '';
+  return `
+    <li class="ms-knowledge-upload-item" data-mk-server-doc-id="${docId}">
+      <div class="ms-knowledge-upload-item-main">
+        <strong class="ms-knowledge-upload-name">${escapeHtml(d.fileName || 'Untitled')}</strong>
+        <span class="ms-knowledge-upload-meta">${escapeHtml(metaBits.join(' · '))}</span>
+        <span class="${mkDocStatusPillClass(status)}">${escapeHtml(mkDocStatusLabel(status))}</span>
+        ${err}
+        <label class="ms-knowledge-upload-sarah-use"><input type="checkbox" data-mk-upload-sarah-use="srv-${docId}" data-mk-server-doc="${docId}" ${
+    d.sarahMayUse !== false ? 'checked' : ''
+  } /> Sarah may use</label>
+      </div>
+      <div class="ms-knowledge-upload-item-actions">
+        <button type="button" class="ms-knowledge-chip-btn" data-mk-doc-preview="${docId}">Preview</button>
+        ${retry}
+        <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-doc-delete="${docId}">Delete</button>
+      </div>
+    </li>`;
+}
+
 function renderMkUploadedFilesList() {
   const host = document.getElementById('mkUploadList');
   if (!host) return;
-  const items = loadMkUploadedFiles();
-  if (!items.length) {
+  const serverDocs = Array.isArray(window.__mkServerDocuments) ? window.__mkServerDocuments : [];
+  const local = loadMkUploadedFiles();
+  const syncedIds = new Set(serverDocs.map((d) => d.docId));
+  const localOnly = local.filter((x) => !x.serverDocId || !syncedIds.has(x.serverDocId));
+  const rows = [];
+  for (const d of serverDocs) rows.push(mkRenderServerUploadRow(d));
+  for (const f of localOnly) rows.push(mkRenderLocalUploadRow(f));
+  if (!rows.length) {
     host.innerHTML =
-      '<p class="ms-knowledge-upload-empty">No files yet — use <strong>Upload</strong> to add reference documents (metadata only in this prototype).</p>';
+      '<p class="ms-knowledge-upload-empty">No files yet — use <strong>Upload</strong> to add PDF, Word, or text documents.</p>';
     return;
   }
+  host.innerHTML = `<ul class="ms-knowledge-upload-list-inner" role="list">${rows.join('')}</ul>`;
+}
+
+function closeMkDocPreviewModal() {
+  const modal = document.getElementById('mkDocPreviewModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+async function openMkDocPreview(docId) {
+  const modal = document.getElementById('mkDocPreviewModal');
+  const title = document.getElementById('mkDocPreviewTitle');
+  const meta = document.getElementById('mkDocPreviewMeta');
+  const body = document.getElementById('mkDocPreviewBody');
+  if (!modal || !meta || !body) return;
+  const cached = (window.__mkServerDocuments || []).find((d) => d.docId === docId);
+  if (title) title.textContent = cached?.fileName || 'Document preview';
+  meta.innerHTML = '<dt>Status</dt><dd>Loading…</dd>';
+  body.textContent = '';
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalKnowledgeDocument) {
+    meta.innerHTML = '<dt>Note</dt><dd>Sign in to load preview from the server.</dd>';
+    body.textContent = cached?.textPreview || 'No preview on this device.';
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeDocument(docId);
+  if (res.error) {
+    meta.innerHTML = `<dt>Error</dt><dd>${escapeHtml(res.error)}</dd>`;
+    return;
+  }
+  const doc = res.document || cached || {};
+  if (title) title.textContent = doc.fileName || 'Document preview';
+  meta.innerHTML = `
+    <dt>Status</dt><dd>${escapeHtml(mkDocStatusLabel(doc.status))}</dd>
+    <dt>Size</dt><dd>${escapeHtml(formatMkFileSize(doc.byteLength))}</dd>
+    <dt>Chunks</dt><dd>${escapeHtml(String(doc.chunkCount || 0))}</dd>
+    <dt>Sarah may use</dt><dd>${doc.sarahMayUse !== false ? 'Yes' : 'No'}</dd>`;
+  const text = String(doc.textPreview || '').trim();
+  body.textContent = text || '(No extracted text yet — wait for indexing or retry if failed.)';
+}
+
+const MK09_SIGNOFF_KEY = 'sarah.mk09.signoff.v1';
+
+function loadMk09SignoffState() {
+  try {
+    const raw = localStorage.getItem(MK09_SIGNOFF_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMk09SignoffState(state) {
+  try {
+    localStorage.setItem(MK09_SIGNOFF_KEY, JSON.stringify(state || {}));
+  } catch {
+    /* ignore */
+  }
+}
+
+function bindMk09SignoffOnce() {
+  if (window.__mk09SignoffBound) return;
+  window.__mk09SignoffBound = true;
+  const state = loadMk09SignoffState();
+  document.querySelectorAll('[data-mk-signoff]').forEach((input) => {
+    if (!(input instanceof HTMLInputElement)) return;
+    const key = input.getAttribute('data-mk-signoff');
+    if (key && state[key]) input.checked = true;
+    input.addEventListener('change', () => {
+      const k = input.getAttribute('data-mk-signoff');
+      if (!k) return;
+      const next = loadMk09SignoffState();
+      next[k] = input.checked;
+      saveMk09SignoffState(next);
+      renderMk09SignoffProgress();
+    });
+  });
+}
+
+function renderMk09SignoffProgress() {
+  const host = document.getElementById('mkSignoffProgress');
+  const gate = document.getElementById('mkSignoffGate');
+  if (!host) return;
+  const inputs = [...document.querySelectorAll('[data-mk-signoff]')].filter((el) => el instanceof HTMLInputElement);
+  const done = inputs.filter((i) => i.checked).length;
+  const total = inputs.length;
+  host.textContent = total ? `${done} of ${total} complete` : '';
+  if (gate) gate.hidden = !personalSarahLiveActive();
+}
+
+function updateMkShareHint() {
+  const hint = document.getElementById('mkShareHint');
+  const btn = document.getElementById('mkShareOpenBtn');
+  const live =
+    personalSarahLiveActive() &&
+    window.SarahLive?.createPersonalKnowledgeShare &&
+    window.SarahLive?.fetchPersonalKnowledgeShareCatalog;
+  if (hint) hint.hidden = !!live;
+  if (btn) btn.disabled = !live;
+}
+
+async function refreshMkNetworkShares() {
+  updateMkShareHint();
+  const host = document.getElementById('mkSharesList');
+  if (!host) return;
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalKnowledgeShares) {
+    host.innerHTML =
+      '<p class="ms-knowledge-upload-empty">Sign in to share selected sections and documents with a business on Sarah Network.</p>';
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeShares();
+  if (res.error) {
+    host.innerHTML = `<p class="ms-knowledge-footnote">${escapeHtml(res.error)}</p>`;
+    return;
+  }
+  const shares = (res.shares || []).filter((s) => s.status !== 'revoked');
+  if (!shares.length) {
+    host.innerHTML =
+      '<p class="ms-knowledge-upload-empty">No active shares — create one before asking Company Sarah about your documents.</p>';
+    return;
+  }
+  host.innerHTML = shares
+    .map((s) => {
+      const id = escapeHtml(s.shareId);
+      const label = escapeHtml(s.label || s.companyId || 'Share');
+      const bits = [
+        s.companyId ? `Org: ${s.companyId}` : '',
+        s.sectionKeys?.length ? `Sections: ${s.sectionKeys.join(', ')}` : '',
+        s.docIds?.length ? `${s.docIds.length} doc(s)` : '',
+        s.expiresAt ? `Expires ${new Date(s.expiresAt).toLocaleString()}` : '',
+      ].filter(Boolean);
+      return `<article class="ms-knowledge-share-item" data-mk-share-id="${id}">
+        <div class="ms-knowledge-share-item-main">
+          <div class="ms-knowledge-share-item-title">${label}</div>
+          <div class="ms-knowledge-share-item-meta">${escapeHtml(bits.join(' · '))}</div>
+        </div>
+        <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-share-revoke="${id}">Revoke</button>
+      </article>`;
+    })
+    .join('');
+}
+
+function closeMkShareModal() {
+  const modal = document.getElementById('mkShareModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+let __mkShareCatalogCache = null;
+
+async function loadMkShareCatalog() {
+  if (__mkShareCatalogCache) return __mkShareCatalogCache;
+  if (!window.SarahLive?.fetchPersonalKnowledgeShareCatalog) {
+    return { sections: [], documents: [] };
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeShareCatalog();
+  if (res.error) return { sections: [], documents: [] };
+  __mkShareCatalogCache = {
+    sections: res.sections || [],
+    documents: res.documents || [],
+  };
+  return __mkShareCatalogCache;
+}
+
+function renderMkShareCatalogPickers(catalog) {
+  const secHost = document.getElementById('mkShareSections');
+  const docHost = document.getElementById('mkShareDocuments');
+  if (secHost) {
+    const sections = catalog.sections || [];
+    secHost.innerHTML = sections.length
+      ? sections
+          .map(
+            (s) =>
+              `<label><input type="checkbox" data-mk-share-section="${escapeHtml(s.sectionKey)}" /> ${escapeHtml(s.label || s.sectionKey)}</label>`
+          )
+          .join('')
+      : '<p class="ms-knowledge-footnote">No shareable sections — add content and turn Sarah may use on.</p>';
+  }
+  if (docHost) {
+    const docs = catalog.documents || [];
+    docHost.innerHTML = docs.length
+      ? docs
+          .map(
+            (d) =>
+              `<label><input type="checkbox" data-mk-share-doc="${escapeHtml(d.docId)}" /> ${escapeHtml(d.fileName || d.docId)}</label>`
+          )
+          .join('')
+      : '<p class="ms-knowledge-footnote">No indexed documents yet — upload PDF or text first.</p>';
+  }
+}
+
+function mkShareUpdateSubmitState() {
+  const btn = document.getElementById('mkShareSubmit');
+  const companyId = document.getElementById('mkShareCompanyId');
+  if (!btn) return;
+  const hasCo = companyId && 'value' in companyId && String(companyId.value || '').trim();
+  const hasPick =
+    document.querySelector('[data-mk-share-section]:checked') || document.querySelector('[data-mk-share-doc]:checked');
+  btn.disabled = !(hasCo && hasPick);
+}
+
+async function openMkShareModal() {
+  const modal = document.getElementById('mkShareModal');
+  if (!modal) return;
+  __mkShareCatalogCache = null;
+  document.getElementById('mkShareCompanyId').value = '';
+  const sel = document.getElementById('mkShareOrgSelected');
+  if (sel) {
+    sel.hidden = true;
+    sel.textContent = '';
+  }
+  document.getElementById('mkShareOrgResults').innerHTML = '';
+  document.getElementById('mkShareOrgSearch').value = '';
+  document.getElementById('mkShareLabel').value = '';
+  const catalog = await loadMkShareCatalog();
+  renderMkShareCatalogPickers(catalog);
+  mkShareUpdateSubmitState();
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  document.getElementById('mkShareOrgSearch')?.focus();
+}
+
+async function mkShareSearchOrgs() {
+  const input = document.getElementById('mkShareOrgSearch');
+  const host = document.getElementById('mkShareOrgResults');
+  const q = input && 'value' in input ? String(input.value || '').trim() : '';
+  if (!host) return;
+  if (!q || q.length < 2) {
+    host.innerHTML = '<li class="ms-knowledge-footnote">Type at least 2 characters.</li>';
+    return;
+  }
+  if (!window.SarahLive?.fetchDiscoverCompanies) {
+    host.innerHTML = '<li class="ms-knowledge-footnote">Discover search unavailable offline.</li>';
+    return;
+  }
+  host.innerHTML = '<li class="ms-knowledge-footnote">Searching…</li>';
+  const res = await window.SarahLive.fetchDiscoverCompanies({ q, limit: 12 });
+  const companies = res.error ? [] : res.data?.companies || [];
+  if (!companies.length) {
+    host.innerHTML = '<li class="ms-knowledge-footnote">No listings — try Discover for the exact name.</li>';
+    return;
+  }
+  host.innerHTML = companies
+    .map((c) => {
+      const cid = escapeHtml(c.companyId || c.id || '');
+      const name = escapeHtml(c.displayName || c.name || cid);
+      return `<li><button type="button" data-mk-share-pick-org="${cid}">${name} <span class="ms-knowledge-upload-key">(${cid})</span></button></li>`;
+    })
+    .join('');
+}
+
+function bindMkShareUiOnce() {
+  if (window.__mkShareBound) return;
+  window.__mkShareBound = true;
+
+  document.getElementById('mkShareOpenBtn')?.addEventListener('click', () => {
+    void openMkShareModal();
+  });
+
+  document.getElementById('mkShareModal')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-share-close]')) {
+      e.preventDefault();
+      closeMkShareModal();
+    }
+    const pick = e.target.closest('[data-mk-share-pick-org]');
+    if (pick) {
+      const cid = pick.getAttribute('data-mk-share-pick-org');
+      const hidden = document.getElementById('mkShareCompanyId');
+      if (hidden) hidden.value = cid || '';
+      const sel = document.getElementById('mkShareOrgSelected');
+      if (sel) {
+        sel.hidden = false;
+        sel.textContent = `Selected: ${pick.textContent?.trim() || cid}`;
+      }
+      pick.closest('.ms-knowledge-share-org-pick')?.querySelectorAll('button').forEach((b) => b.classList.remove('is-selected'));
+      pick.classList.add('is-selected');
+      mkShareUpdateSubmitState();
+    }
+  });
+
+  document.getElementById('mkShareOrgSearchBtn')?.addEventListener('click', () => {
+    void mkShareSearchOrgs();
+  });
+  document.getElementById('mkShareOrgSearch')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void mkShareSearchOrgs();
+    }
+  });
+
+  document.getElementById('mkShareModal')?.addEventListener('change', (e) => {
+    if (e.target.matches('[data-mk-share-section],[data-mk-share-doc]')) mkShareUpdateSubmitState();
+  });
+
+  document.getElementById('mkSharesList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mk-share-revoke]');
+    if (!btn) return;
+    const shareId = btn.getAttribute('data-mk-share-revoke');
+      if (!shareId || !window.SarahLive?.revokePersonalKnowledgeShare) return;
+    if (!window.confirm('Revoke this share? Company Sarah will stop seeing scoped excerpts.')) return;
+    void (async () => {
+      const res = await window.SarahLive.revokePersonalKnowledgeShare(shareId);
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      __mkShareCatalogCache = null;
+      await refreshMkNetworkShares();
+      showProtoToast('Share revoked');
+    })();
+  });
+
+  document.getElementById('mkShareSubmit')?.addEventListener('click', () => {
+    void (async () => {
+      const companyId = String(document.getElementById('mkShareCompanyId')?.value || '').trim();
+      const sectionKeys = [...document.querySelectorAll('[data-mk-share-section]:checked')].map((el) =>
+        el.getAttribute('data-mk-share-section')
+      );
+      const docIds = [...document.querySelectorAll('[data-mk-share-doc]:checked')].map((el) => el.getAttribute('data-mk-share-doc'));
+      const ttlHours = Number(document.getElementById('mkShareTtl')?.value || 168);
+      const label = String(document.getElementById('mkShareLabel')?.value || '').trim();
+      if (!companyId) {
+        showProtoToast('Select an organisation');
+        return;
+      }
+      const res = await window.SarahLive.createPersonalKnowledgeShare({
+        companyId,
+        sectionKeys,
+        docIds,
+        ttlHours,
+        label,
+      });
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      closeMkShareModal();
+      await refreshMkNetworkShares();
+      showProtoToast('Share created — Company Sarah will see excerpts on network asks');
+    })();
+  });
+}
+
+async function mkDeleteServerDocument(docId) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.deletePersonalKnowledgeDocument) {
+    showProtoToast('Sign in to delete server documents');
+    return;
+  }
+  if (!window.confirm('Remove this file from My Knowledge on the server? This cannot be undone.')) return;
+  const res = await window.SarahLive.deletePersonalKnowledgeDocument(docId);
+  if (res.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  const list = loadMkUploadedFiles().filter((x) => x.serverDocId !== docId);
+  saveMkUploadedFiles(list);
+  showProtoToast('Document deleted');
+  await refreshMkDocumentLibrary({ silent: true });
+}
+
+async function mkRetryDocumentProcessing(docId) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.retryPersonalKnowledgeDocumentProcessing) {
+    showProtoToast('Sign in to retry processing');
+    return;
+  }
+  showProtoToast('Retrying…');
+  const res = await window.SarahLive.retryPersonalKnowledgeDocumentProcessing(docId);
+  if (res.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  showProtoToast('Processing restarted');
+  __mkPollTicks = 0;
+  await refreshMkDocumentLibrary({ silent: true });
+}
+
+function renderMkAskResults(bundle) {
+  const host = document.getElementById('mkAskResults');
+  if (!host) return;
+  if (!bundle || (!bundle.citations?.length && !bundle.sections?.length && !bundle.documents?.length)) {
+    host.hidden = false;
+    host.innerHTML = '<p class="ms-knowledge-footnote">No matches in your authorised knowledge.</p>';
+    return;
+  }
+  const hits = (bundle.citations || []).slice(0, 8);
+  host.hidden = false;
   host.innerHTML = `
-    <ul class="ms-knowledge-upload-list-inner" role="list">
-      ${items
-        .map((f) => {
-          const id = escapeHtml(f.id);
-          const catKey = f.linkedCategoryKey ? escapeHtml(f.linkedCategoryKey) : '';
-          const catLabel = f.linkedCategoryLabel ? escapeHtml(f.linkedCategoryLabel) : '';
-          const cat =
-            catKey && catLabel
-              ? `<span class="ms-knowledge-upload-meta">${catLabel} <span class="ms-knowledge-upload-key">(${catKey})</span></span>`
-              : '';
-          return `
-        <li class="ms-knowledge-upload-item" data-mk-upload-id="${id}">
-          <div class="ms-knowledge-upload-item-main">
-            <strong class="ms-knowledge-upload-name">${escapeHtml(f.name || 'Untitled')}</strong>
-            <span class="ms-knowledge-upload-meta">${escapeHtml(formatMkFileSize(f.size))} · ${escapeHtml(f.type || 'unknown type')}</span>
-            ${cat}
-          </div>
-          <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-upload-remove="${id}">Remove</button>
-        </li>`;
-        })
-        .join('')}
-    </ul>`;
+    ${hits
+      .map((c) => {
+        const label = escapeHtml(c.label || c.fileName || c.sectionKey || 'Source');
+        const snippet = escapeHtml(c.snippet || '');
+        return `<article class="ms-knowledge-ask-hit"><h4 class="ms-knowledge-ask-hit-title">${label}</h4><p class="ms-knowledge-ask-hit-snippet">${snippet}</p></article>`;
+      })
+      .join('')}
+    ${bundle.sourcesBlock ? `<p class="ms-knowledge-ask-sources">${escapeHtml(bundle.sourcesBlock)}</p>` : ''}`;
+}
+
+async function runMkAskSearch() {
+  const input = document.getElementById('mkAskInput');
+  const q = input && 'value' in input ? String(input.value || '').trim() : '';
+  if (!q) {
+    showProtoToast('Type something to search');
+    return;
+  }
+  if (!personalSarahLiveActive() || !window.SarahLive?.searchPersonalKnowledge) {
+    showProtoToast('Sign in to search My Knowledge');
+    return;
+  }
+  const host = document.getElementById('mkAskResults');
+  if (host) {
+    host.hidden = false;
+    host.innerHTML = '<p class="ms-knowledge-footnote">Searching…</p>';
+  }
+  const res = await window.SarahLive.searchPersonalKnowledge(q, { limit: 8 });
+  if (res.error) {
+    if (host) host.innerHTML = `<p class="ms-knowledge-footnote">${escapeHtml(res.error)}</p>`;
+    return;
+  }
+  renderMkAskResults(res.result);
+}
+
+function bindMkLibraryUiOnce() {
+  if (window.__mkLibraryBound) return;
+  window.__mkLibraryBound = true;
+
+  document.getElementById('mkAskBtn')?.addEventListener('click', () => {
+    void runMkAskSearch();
+  });
+  document.getElementById('mkAskInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void runMkAskSearch();
+    }
+  });
+
+  document.getElementById('mkDocPreviewModal')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-doc-preview-close]')) {
+      e.preventDefault();
+      closeMkDocPreviewModal();
+    }
+  });
 }
 
 function mkUploadCategoryOptionsHtml(selectedKey) {
@@ -11443,9 +12276,130 @@ function closeMkUploadModal() {
   modal.setAttribute('aria-hidden', 'true');
 }
 
+function closeMkCategoryPermsModal() {
+  const modal = document.getElementById('mkCategoryPermsModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+async function openMkCategoryPermissionsModal(categoryKey) {
+  const key = String(categoryKey || '').trim();
+  if (!key) return;
+  const cat = getMkCategoryEffective(key);
+  const modal = document.getElementById('mkCategoryPermsModal');
+  if (!modal) return;
+  document.getElementById('mkCategoryPermsKey').value = key;
+  const title = document.getElementById('mkCategoryPermsTitle');
+  if (title) title.textContent = cat?.label ? `${cat.label} — permissions` : 'Category permissions';
+  const lead = document.getElementById('mkCategoryPermsLead');
+  if (lead) {
+    lead.textContent = cat?.blurb
+      ? `${cat.blurb} Control whether Personal Sarah may read this when you chat.`
+      : 'Control whether Personal Sarah may read this category when you chat.';
+  }
+  let mayUse = cat?.sarahMayUse !== false;
+  let learn = cat?.learnFromConversations === true;
+  if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalKnowledgeSections) {
+    const res = await window.SarahLive.fetchPersonalKnowledgeSections();
+    const apiKey = mkApiSectionKey(key);
+    const sec = (res.sections || []).find((s) => s.sectionKey === apiKey);
+    if (sec) {
+      if (sec.sarahMayUse !== undefined) mayUse = Boolean(sec.sarahMayUse);
+      if (sec.learnFromConversations !== undefined) learn = Boolean(sec.learnFromConversations);
+    }
+  }
+  const mayInput = document.getElementById('mkCategoryPermsSarahUseInput');
+  const learnInput = document.getElementById('mkCategoryPermsLearnInput');
+  if (mayInput) mayInput.checked = mayUse;
+  if (learnInput) learnInput.checked = learn;
+  const status = document.getElementById('mkCategoryPermsStatus');
+  if (status) status.hidden = true;
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function bindMkCategoryPermsOnce() {
+  if (window.__mkCategoryPermsBound) return;
+  window.__mkCategoryPermsBound = true;
+
+  document.getElementById('mkCategoryPermsModal')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-perms-close]')) {
+      e.preventDefault();
+      closeMkCategoryPermsModal();
+    }
+  });
+
+  document.getElementById('mkCategoryPermsSave')?.addEventListener('click', async () => {
+    const key = String(document.getElementById('mkCategoryPermsKey')?.value || '').trim();
+    if (!key) return;
+    const mayUse = Boolean(document.getElementById('mkCategoryPermsSarahUseInput')?.checked);
+    const learn = Boolean(document.getElementById('mkCategoryPermsLearnInput')?.checked);
+    const perms = loadMkCategoryPerms();
+    perms[key] = { sarahMayUse: mayUse, learnFromConversations: learn };
+    saveMkCategoryPerms(perms);
+    const status = document.getElementById('mkCategoryPermsStatus');
+    const apiKey = mkApiSectionKey(key);
+
+    if (personalSarahLiveActive() && window.SarahLive?.patchPersonalKnowledgeSection) {
+      const res = await window.SarahLive.patchPersonalKnowledgeSection(apiKey, {
+        sarahMayUse: mayUse,
+        learnFromConversations: learn,
+      });
+      if (res?.error) {
+        if (status) {
+          status.hidden = false;
+          status.textContent = `Saved on this device; server sync failed: ${res.error}`;
+        }
+        showProtoToast('Permissions saved locally — sync failed');
+      } else {
+        if (status) status.hidden = true;
+        showProtoToast(mayUse ? 'Sarah may use this category' : 'Category hidden from Sarah');
+      }
+    } else {
+      showProtoToast('Permissions saved on this device — sign in to sync');
+    }
+
+    closeMkCategoryPermsModal();
+    const mk = window.SARAH_PROTOTYPE?.MOCK_MY_KNOWLEDGE;
+    if (mk?.categories) {
+      const input = document.getElementById('mkSearchInput');
+      const cats = mk.categories.map((c) => getMkCategoryEffective(c.key));
+      renderMkCategoryGrid(cats, input?.value || '');
+    }
+  });
+}
+
 function bindMkUploadUiOnce() {
   if (window.__mkUploadBound) return;
   window.__mkUploadBound = true;
+
+  document.getElementById('mkUploadList')?.addEventListener('change', async (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || !input.dataset.mkUploadSarahUse) return;
+    const localId = input.dataset.mkUploadSarahUse;
+    const docId = input.dataset.mkServerDoc;
+    const mayUse = input.checked;
+    const list = loadMkUploadedFiles();
+    const row = list.find((x) => x.id === localId);
+    if (row) {
+      row.sarahMayUse = mayUse;
+      saveMkUploadedFiles(list);
+    }
+    if (docId && personalSarahLiveActive() && window.SarahLive?.patchPersonalKnowledgeDocument) {
+      const res = await window.SarahLive.patchPersonalKnowledgeDocument(docId, { sarahMayUse: mayUse });
+      if (res?.error) {
+        showProtoToast(`Could not update server: ${res.error}`);
+        input.checked = !mayUse;
+        if (row) {
+          row.sarahMayUse = !mayUse;
+          saveMkUploadedFiles(list);
+        }
+        return;
+      }
+      showProtoToast(mayUse ? 'Sarah may use this file' : 'File hidden from Sarah');
+    }
+  });
 
   document.getElementById('mkUploadModal')?.addEventListener('click', (e) => {
     if (e.target.closest('[data-mk-upload-close]')) {
@@ -11470,10 +12424,27 @@ function bindMkUploadUiOnce() {
     const list = loadMkUploadedFiles();
     const added = [];
     const files = Array.from(input.files);
+    const supported = [];
+    const rejected = [];
+    for (const file of files) {
+      if (isMkUnsupportedUpload(file)) rejected.push(file.name);
+      else supported.push(file);
+    }
+    if (rejected.length) {
+      showProtoToast(
+        rejected.length === 1
+          ? `“${rejected[0]}” is a photo or image — Sarah cannot search those yet. Use PDF, Word, or text, or type the detail in a category.`
+          : `${rejected.length} image files skipped — use PDF, Word, or plain text for searchable uploads.`
+      );
+    }
+    if (!supported.length) {
+      input.value = '';
+      return;
+    }
     const canServerUpload =
       personalSarahLiveActive() && window.SarahLive?.uploadPersonalKnowledgeDocument;
     if (canServerUpload) {
-      for (const file of files) {
+      for (const file of supported) {
         const res = await window.SarahLive.uploadPersonalKnowledgeDocument(file, {
           sectionKey: rawKey ? mkApiSectionKey(rawKey) : '',
           sarahMayUse: true,
@@ -11491,14 +12462,15 @@ function bindMkUploadUiOnce() {
           serverDocId: res.document?.docId || null,
           serverStatus: res.document?.status || (res.error ? 'failed' : 'pending'),
           serverError: res.error || null,
+          sarahMayUse: res.document?.sarahMayUse !== false,
         });
         added.push(file.name);
       }
       saveMkUploadedFiles(list);
-      renderMkUploadedFilesList();
       closeMkUploadModal();
       input.value = '';
-      const anyFail = list.slice(-files.length).some((x) => x.serverError);
+      await refreshMkDocumentLibrary({ silent: true });
+      const anyFail = list.slice(-supported.length).some((x) => x.serverError);
       if (anyFail) {
         showProtoToast('Some files could not upload — check connection and try again.');
       } else {
@@ -11510,7 +12482,7 @@ function bindMkUploadUiOnce() {
       }
       return;
     }
-    files.forEach((file) => {
+    supported.forEach((file) => {
       list.push({
         id: mkNewUploadId(),
         name: file.name,
@@ -11572,15 +12544,18 @@ let __mkKnowledgeUiBound = false;
 function bindMyKnowledgePanelOnce() {
   if (__mkKnowledgeUiBound) return;
   __mkKnowledgeUiBound = true;
+  bindMkLibraryUiOnce();
 
   const onFilter = () => {
     const mk = window.SARAH_PROTOTYPE?.MOCK_MY_KNOWLEDGE;
     if (!mk?.categories) return;
     const input = document.getElementById('mkSearchInput');
-    renderMkCategoryGrid(mk.categories, input?.value || '');
+    const cats = mk.categories.map((c) => getMkCategoryEffective(c.key));
+    renderMkCategoryGrid(cats, input?.value || '');
   };
 
   document.getElementById('mkSearchInput')?.addEventListener('input', onFilter);
+  bindMkCategoryPermsOnce();
 
   document.getElementById('mkAreasNav')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-mk-area-jump]');
@@ -11591,6 +12566,24 @@ function bindMyKnowledgePanelOnce() {
   });
 
   document.getElementById('mkHomeRoot')?.addEventListener('click', (e) => {
+    const previewBtn = e.target.closest('[data-mk-doc-preview]');
+    if (previewBtn) {
+      const id = previewBtn.getAttribute('data-mk-doc-preview');
+      if (id) void openMkDocPreview(id);
+      return;
+    }
+    const retryBtn = e.target.closest('[data-mk-doc-retry]');
+    if (retryBtn) {
+      const id = retryBtn.getAttribute('data-mk-doc-retry');
+      if (id) void mkRetryDocumentProcessing(id);
+      return;
+    }
+    const deleteBtn = e.target.closest('[data-mk-doc-delete]');
+    if (deleteBtn) {
+      const id = deleteBtn.getAttribute('data-mk-doc-delete');
+      if (id) void mkDeleteServerDocument(id);
+      return;
+    }
     const rmUpload = e.target.closest('[data-mk-upload-remove]');
     if (rmUpload) {
       const id = rmUpload.getAttribute('data-mk-upload-remove');
@@ -11636,7 +12629,8 @@ function bindMyKnowledgePanelOnce() {
       return;
     }
     if (t.dataset.mkMock === 'cat-perms') {
-      showProtoToast('MK-06: category permissions');
+      const key = t.getAttribute('data-key');
+      if (key) void openMkCategoryPermissionsModal(key);
       return;
     }
     if (t.dataset.mkMock === 'memory-edit') {
@@ -11671,14 +12665,19 @@ function renderKnowledge(knowledgeCategory) {
   if (detailHost) detailHost.innerHTML = '';
 
   bindMyKnowledgePanelOnce();
+  bindMkShareUiOnce();
+  bindMk09SignoffOnce();
   bindMkUploadUiOnce();
   bindMkSuggestionModalOnce();
   renderMkKnowledgeAreas(mk.areas);
-  renderMkUploadedFilesList();
-  refreshMkUnderstandingAndActivity();
+  void refreshMkNetworkShares();
+  renderMk09SignoffProgress();
+  void refreshMkDocumentLibrary();
+  void refreshMkUnderstandingAndActivityAsync();
   const input = document.getElementById('mkSearchInput');
   if (input) input.value = '';
-  renderMkCategoryGrid(mk.categories, '');
+  const cats = mk.categories.map((c) => getMkCategoryEffective(c.key));
+  renderMkCategoryGrid(cats, '');
 }
 
 const MS_QUICK_ICONS = {
@@ -13303,6 +14302,31 @@ function renderThread() {
         if (last?.retryable) thread.messages.pop();
       }
       await deliverPersonalSarahMessage(retryText, { threadId: rt.activeThreadId, work: ctx.work, retry: true });
+    });
+  });
+  log.querySelectorAll('[data-psi-listen]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.speakPersonalSarahText) {
+        showProtoToast('Sign in to use Listen.');
+        return;
+      }
+      const raw = btn.getAttribute('data-psi-listen') || '';
+      const text = decodeURIComponent(raw);
+      btn.disabled = true;
+      const res = await window.SarahLive.speakPersonalSarahText(text);
+      btn.disabled = false;
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      if (res.audioBase64) {
+        const audio = new Audio(`data:${res.mimeType || 'audio/mpeg'};base64,${res.audioBase64}`);
+        try {
+          await audio.play();
+        } catch {
+          showProtoToast('Could not play audio.');
+        }
+      }
     });
   });
   log.querySelectorAll('[data-rec-discover]').forEach((btn) => {

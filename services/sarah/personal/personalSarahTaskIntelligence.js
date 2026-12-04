@@ -219,15 +219,30 @@ export async function applyTaskIntelligence(uid, task) {
     const checklist = mergeTaskChecklists(task.checklist, intel.checklist);
     const done = checklist.filter((c) => c.done).length;
     const progress = checklist.length ? Math.round((100 * done) / checklist.length) : task.progress || 0;
+    let suggestions = intel.suggestions;
+    let meta = {
+        ...(task.meta || {}),
+        intelligenceVersion: intel.version,
+        intelligenceGeneratedAt: intel.generatedAt,
+    };
+    let sourceDocIds = Array.isArray(task.sourceDocIds) ? task.sourceDocIds.slice() : [];
+    try {
+        const { applyAuthorizedKnowledgeToTaskPlan } = await import("../../users/personalKnowledgeTaskContext.js");
+        const enriched = await applyAuthorizedKnowledgeToTaskPlan(uid, task);
+        if (enriched) {
+            meta = { ...meta, ...enriched.metaPatch };
+            sourceDocIds = enriched.sourceDocIds;
+            suggestions = [...suggestions, ...(enriched.extraSuggestions || [])].slice(0, 12);
+        }
+    } catch {
+        /* retrieval optional */
+    }
     return updatePersonalSarahTask(uid, task.id, {
         checklist,
         progress,
         timeline: intel.timeline,
-        suggestions: intel.suggestions,
-        meta: {
-            ...(task.meta || {}),
-            intelligenceVersion: intel.version,
-            intelligenceGeneratedAt: intel.generatedAt,
-        },
+        suggestions,
+        sourceDocIds,
+        meta,
     });
 }

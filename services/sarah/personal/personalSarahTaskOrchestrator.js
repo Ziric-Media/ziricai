@@ -197,9 +197,17 @@ export async function handlePersonalSarahTaskMessage(uid, taskId, message, auth 
         return { task: approved, session: fresh || session, reply: confirm };
     }
 
+    let taskKnowledgeBlock = "";
+    try {
+        const { buildTaskChatKnowledgeBlock } = await import("../../users/personalKnowledgeTaskContext.js");
+        taskKnowledgeBlock = await buildTaskChatKnowledgeBlock(uid, task, text);
+    } catch {
+        /* optional */
+    }
+
     const result = await handlePersonalSarahChat(
         { uid, consumerProfile: auth.consumerProfile || {} },
-        { message: text, sessionId: session.id }
+        { message: text, sessionId: session.id, taskKnowledgeBlock }
     );
 
     const fresh = await getPersonalSarahSessionForUser(uid, task.sessionId);
@@ -235,5 +243,12 @@ export async function getPersonalSarahTaskWorkspace(uid, taskId) {
     } catch (err) {
         console.warn("[personalSarahTaskOrchestrator] networkMatch", err?.message || err);
     }
-    return { task, session, networkMatch };
+    let knowledge = null;
+    try {
+        const { taskKnowledgeForWorkspace } = await import("../../users/personalKnowledgeTaskContext.js");
+        knowledge = taskKnowledgeForWorkspace(task);
+    } catch {
+        /* ignore */
+    }
+    return { task, session, networkMatch, knowledge };
 }
