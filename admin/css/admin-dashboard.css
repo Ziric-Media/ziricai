@@ -8874,6 +8874,36 @@ body.mc-platform-operator #sidebarNav a[data-page]:not([data-page="sarahNetwork"
     display: none;
 }
 
+.mc-sarah-app-dash {
+    margin-bottom: 1rem;
+}
+
+.mc-sarah-app-tier-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 12px;
+}
+
+.mc-sarah-app-dash-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.mc-po-period-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 1rem;
+}
+
+.mc-po-period-toolbar select {
+    max-width: 120px;
+}
+
 /* MC-PO — platform governance forms + user detail metadata */
 .mc-po-panel-title {
     margin: 0 0 14px;

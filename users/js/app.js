@@ -2027,6 +2027,14 @@ const VIEWS = [
 const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
 const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
 const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
+const SARAH_HAD_SESSION_KEY = 'sarah.consumer.hadSession';
+const MK_LOCAL_REV_PREFIX = 'mk.localRev.';
+const MK_LOCKED_PREFIX = 'mk.locked.';
+const PSI_TTS_CACHE_MAX = 12;
+const psiTtsCache = new Map();
+const psiTtsInflight = new Map();
+let psiNarrationBound = false;
+let psiNarrationObjectUrl = '';
 const SARAH_PENDING_TASK_DEEPLINK_KEY = 'sarah.pending-task-deeplink.v1';
 
 const MW01_DEMO_STORAGE_KEY = 'sarah.prototype.myWallet.demo.v1';
@@ -2538,6 +2546,205 @@ function escapeHtml(s) {
     .replace(/>/g, '&gt;');
 }
 
+function psiTtsCacheKey(text) {
+  return String(text || '').trim().slice(0, 512);
+}
+
+function rememberPsiTtsCache(key, payload) {
+  if (!key || !payload?.audioBase64) return;
+  if (psiTtsCache.size >= PSI_TTS_CACHE_MAX) {
+    const first = psiTtsCache.keys().next().value;
+    psiTtsCache.delete(first);
+  }
+  psiTtsCache.set(key, payload);
+}
+
+async function fetchPersonalSarahSpeech(text, { useCache = true } = {}) {
+  const clean = String(text || '').trim().slice(0, 3800);
+  if (!clean || !window.SarahLive?.speakPersonalSarahText) {
+    return { error: 'Sign in to use Listen.' };
+  }
+  const key = psiTtsCacheKey(clean);
+  if (useCache && psiTtsCache.has(key)) {
+    return { ...psiTtsCache.get(key), cached: true };
+  }
+  if (useCache && psiTtsInflight.has(key)) {
+    return psiTtsInflight.get(key);
+  }
+  const run = (async () => {
+    const res = await window.SarahLive.speakPersonalSarahText(clean);
+    if (!res.error && res.audioBase64) rememberPsiTtsCache(key, res);
+    return res;
+  })();
+  psiTtsInflight.set(key, run);
+  try {
+    return await run;
+  } finally {
+    psiTtsInflight.delete(key);
+  }
+}
+
+function applyPsiNarrationAudioPayload(res) {
+  const audio = document.getElementById('psiNarrationAudio');
+  if (!audio || !res?.audioBase64) return false;
+  if (psiNarrationObjectUrl) URL.revokeObjectURL(psiNarrationObjectUrl);
+  const mime = res.mimeType || 'audio/mpeg';
+  const bin = atob(res.audioBase64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  psiNarrationObjectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  audio.src = psiNarrationObjectUrl;
+  audio.load();
+  return true;
+}
+
+function psiFormatAudioTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function bindPsiNarrationOverlayOnce() {
+  if (psiNarrationBound) return;
+  psiNarrationBound = true;
+  const overlay = document.getElementById('psiNarrationOverlay');
+  const audio = document.getElementById('psiNarrationAudio');
+  const closeBtn = document.getElementById('psiNarrationClose');
+  const playBtn = document.getElementById('psiNarrationPlayPause');
+  const fill = document.getElementById('psiNarrationProgress');
+  const elapsedEl = document.getElementById('psiNarrationElapsed');
+  const durationEl = document.getElementById('psiNarrationDuration');
+  const loadingEl = document.getElementById('psiNarrationLoading');
+  const close = () => {
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+    }
+    if (psiNarrationObjectUrl) {
+      URL.revokeObjectURL(psiNarrationObjectUrl);
+      psiNarrationObjectUrl = '';
+    }
+    overlay?.classList.remove('is-speaking');
+    document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
+    overlay?.classList.add('hidden');
+    overlay?.setAttribute('aria-hidden', 'true');
+  };
+  closeBtn?.addEventListener('click', close);
+  overlay?.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  playBtn?.addEventListener('click', () => {
+    if (!audio?.src) return;
+    if (audio.paused) void audio.play();
+    else audio.pause();
+  });
+  audio?.addEventListener('play', () => {
+    if (playBtn) playBtn.textContent = '❚❚';
+    overlay?.classList.add('is-speaking');
+    document.getElementById('psiNarrationAvatarStage')?.classList.add('is-speaking');
+  });
+  audio?.addEventListener('pause', () => {
+    if (playBtn) playBtn.textContent = '▶';
+    overlay?.classList.remove('is-speaking');
+    document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
+  });
+  audio?.addEventListener('timeupdate', () => {
+    if (fill && audio.duration) {
+      fill.style.width = `${Math.min(100, (audio.currentTime / audio.duration) * 100)}%`;
+    }
+    if (elapsedEl) elapsedEl.textContent = psiFormatAudioTime(audio.currentTime);
+  });
+  audio?.addEventListener('loadedmetadata', () => {
+    if (durationEl) durationEl.textContent = psiFormatAudioTime(audio.duration);
+    loadingEl?.classList.add('hidden');
+  });
+  audio?.addEventListener('ended', close);
+}
+
+async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
+  bindPsiNarrationOverlayOnce();
+  const overlay = document.getElementById('psiNarrationOverlay');
+  const audio = document.getElementById('psiNarrationAudio');
+  const loadingEl = document.getElementById('psiNarrationLoading');
+  const fill = document.getElementById('psiNarrationProgress');
+  const playBtn = document.getElementById('psiNarrationPlayPause');
+  const durationEl = document.getElementById('psiNarrationDuration');
+  const elapsedEl = document.getElementById('psiNarrationElapsed');
+  if (!overlay || !audio) return { error: 'Player unavailable' };
+  const key = psiTtsCacheKey(String(text || '').trim().slice(0, 3800));
+  let res = psiTtsCache.get(key);
+  if (!prefetchOnly) {
+    overlay.classList.remove('hidden');
+    overlay.setAttribute('aria-hidden', 'false');
+    if (fill) fill.style.width = '0%';
+    if (elapsedEl) elapsedEl.textContent = '0:00';
+    if (durationEl) durationEl.textContent = '0:00';
+    if (playBtn) playBtn.textContent = '▶';
+    if (res?.audioBase64) {
+      loadingEl?.classList.add('hidden');
+      applyPsiNarrationAudioPayload(res);
+      try {
+        await audio.play();
+      } catch {
+        showProtoToast('Tap play to start listening.');
+      }
+      return res;
+    }
+    loadingEl?.classList.remove('hidden');
+  }
+  res = await fetchPersonalSarahSpeech(text);
+  if (res.error) {
+    if (!prefetchOnly) {
+      overlay.classList.add('hidden');
+      showProtoToast(res.error);
+    }
+    return res;
+  }
+  applyPsiNarrationAudioPayload(res);
+  if (!prefetchOnly) {
+    loadingEl?.classList.add('hidden');
+    try {
+      await audio.play();
+    } catch {
+      showProtoToast('Tap play to start listening.');
+    }
+  }
+  return res;
+}
+
+function prefetchPersonalSarahSpeech(text) {
+  void fetchPersonalSarahSpeech(text, { useCache: true });
+}
+
+function flagLatestAssistantVoiceDelivery(messages) {
+  const list = Array.isArray(messages) ? [...messages] : [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const m = list[i];
+    if (m.role !== 'assistant' || m.thinking) continue;
+    if (m.authorKind === 'human' || m.source === 'human') break;
+    const md = String(m.markdown ?? m.content ?? '').trim();
+    if (md.length < 12 || m.retryable || /^\*\*(Could not reach Sarah|Daily chat limit|AI credits)/i.test(md)) {
+      break;
+    }
+    if (!m.deliveryMode) {
+      list[i] = { ...m, deliveryChoice: true };
+      prefetchPersonalSarahSpeech(md);
+    }
+    break;
+  }
+  return list;
+}
+
+function setPersonalMessageDeliveryMode(threadId, messageIndex, mode) {
+  const rt = getSarahRuntime();
+  const thread = rt.threads[threadId];
+  const msg = thread?.messages?.[messageIndex];
+  if (!msg) return;
+  msg.deliveryMode = mode;
+  if (mode === 'listen') void openPsiNarrationPlayer(msg.markdown || msg.content || '');
+}
+
 function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
   const fmt = window.SARAH_THREAD_FORMAT;
   if (message.thinking) {
@@ -2560,27 +2767,46 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
     </article>`;
   }
   const proseKind = isPersonal ? 'thread-prose--personal' : 'thread-prose--company';
-  const body = fmt ? fmt.renderAssistantContent(message) : escapeHtml(message.content || message.markdown || '');
+  const rawMarkdown = message.markdown != null ? message.markdown : message.content || '';
+  const companySarahLive = !isPersonal && ctx?.kind === 'company' && Boolean(ctx?.api);
+  const voiceReplyUx = isPersonal || companySarahLive;
+  const needsDeliveryChoice =
+    voiceReplyUx &&
+    message.deliveryChoice &&
+    !message.deliveryMode &&
+    !message.retryable &&
+    String(rawMarkdown).trim().length > 12;
+  let body = '';
+  if (!needsDeliveryChoice || message.deliveryMode === 'read') {
+    body = fmt ? fmt.renderAssistantContent(message) : escapeHtml(rawMarkdown);
+  }
   let retry = '';
   if (message.retryable && message.retryText) {
     retry = `<button type="button" class="thread-retry-btn" data-retry-send="${escapeHtml(message.retryText)}">Retry</button>`;
   }
   const recPanel = isPersonal && message.recommendationsUi ? renderRecommendationsUiMarkup(message.recommendationsUi) : '';
-  let listenBtn = '';
-  if (isPersonal && !message.thinking) {
-    const plain = String(message.content || message.markdown || '')
+  let deliveryUi = '';
+  const msgIndex = ctx?.messageIndex;
+  if (needsDeliveryChoice) {
+    prefetchPersonalSarahSpeech(rawMarkdown);
+    deliveryUi = `<div class="thread-delivery-row" data-delivery-choice="${msgIndex ?? ''}">
+      <button type="button" class="thread-delivery-btn thread-delivery-btn--listen" data-delivery-pick="listen" data-msg-index="${msgIndex ?? ''}">Listen</button>
+      <button type="button" class="thread-delivery-btn thread-delivery-btn--read" data-delivery-pick="read" data-msg-index="${msgIndex ?? ''}">Read</button>
+    </div>`;
+  } else if (voiceReplyUx && message.deliveryMode === 'read' && !message.retryable) {
+    const plain = String(rawMarkdown)
       .replace(/<[^>]+>/g, '')
       .trim()
       .slice(0, 3800);
     if (plain.length > 12) {
-      listenBtn = `<button type="button" class="thread-listen-btn" data-psi-listen="${encodeURIComponent(plain)}">Listen</button>`;
+      deliveryUi = `<button type="button" class="thread-listen-btn" data-psi-listen="${encodeURIComponent(plain)}">Listen</button>`;
     }
   }
   return `<article class="thread-turn thread-turn--assistant">
     <div class="thread-msg thread-msg--assistant">
-      <div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>
+      ${body ? `<div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>` : ''}
+      ${deliveryUi}
       ${recPanel}
-      ${listenBtn}
       ${retry}
     </div>
   </article>`;
@@ -2633,9 +2859,15 @@ async function resolveInitialRouteForBoot() {
     if (!location.hash) location.hash = 'welcome';
     return;
   }
-  const { signedIn, profile } = await waitForSarahAuthReady();
+  const hadSession = localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1';
+  const { signedIn, profile } = await waitForSarahAuthReady({ timeoutMs: hadSession ? 25_000 : 14_000 });
   const { route } = parseLocationHash();
   if (signedIn) {
+    try {
+      localStorage.setItem(SARAH_HAD_SESSION_KEY, '1');
+    } catch {
+      /* ignore */
+    }
     const landingOnAuthGate = !location.hash || route === 'welcome' || route === 'auth';
     if (landingOnAuthGate) {
       let dest = 'home';
@@ -2649,6 +2881,10 @@ async function resolveInitialRouteForBoot() {
       location.hash = dest.replace(/^#/, '');
       await syncPersonalSarahSessionsFromServer({ force: true, silent: true });
     }
+    return;
+  }
+  if (hadSession && route === 'auth') {
+    location.hash = 'welcome';
     return;
   }
   if (!location.hash) location.hash = 'welcome';
@@ -2866,10 +3102,12 @@ function applyMySarahPanel(panel, prompt) {
     el.hidden = !active;
   });
 
+  const composeStack = document.getElementById('personalComposeStack');
   const compose = document.getElementById('personalChatForm');
   const composeInput = document.getElementById('personalChatInput');
   const showCompose =
     panel === 'home' || panel === 'organisations' || panel === 'wallet' || panel === 'pay';
+  composeStack?.classList.toggle('hidden', !showCompose);
   compose?.classList.toggle('hidden', !showCompose);
   if (composeInput) {
     if (panel === 'tasks') composeInput.placeholder = 'Tell Sarah what to do…';
@@ -3674,10 +3912,16 @@ function bindStatusSheetKeyboardPin() {
 function bindMsComposeViewportPin() {
   if (window.__msComposeViewportBound || !window.visualViewport) return;
   window.__msComposeViewportBound = true;
-  const composeEls = () =>
-    [...document.querySelectorAll('.ms-compose, .thread-compose')].filter(
-      (el) => el instanceof HTMLElement
-    );
+  const composePinRoots = () => {
+    const roots = [];
+    const homeStack = document.getElementById('personalComposeStack');
+    if (homeStack instanceof HTMLElement) roots.push(homeStack);
+    const threadZone = document.getElementById('threadComposeZone');
+    if (threadZone instanceof HTMLElement && parseLocationHash().route === 'chat-thread') {
+      roots.push(threadZone);
+    }
+    return roots;
+  };
   const composeBaseBottom = () => {
     const onThread = parseLocationHash().route === 'chat-thread';
     return onThread
@@ -3691,8 +3935,11 @@ function bindMsComposeViewportPin() {
     const baseBottom = composeBaseBottom();
     const bottom =
       keyboardOffset > 0 ? `calc(${baseBottom} + ${Math.round(keyboardOffset)}px)` : baseBottom;
-    composeEls().forEach((el) => {
+    composePinRoots().forEach((el) => {
       el.style.bottom = bottom;
+    });
+    document.querySelectorAll('.ms-compose, .thread-compose').forEach((el) => {
+      el.style.bottom = '';
     });
   };
   window.visualViewport.addEventListener('resize', update);
@@ -4462,6 +4709,11 @@ async function syncConsumerProfileToPersonalKnowledge(profile, extras = {}) {
 
 async function routeAfterConsumerAuth(profile) {
   const p = profile || window.SarahLive?.getConsumerProfile?.();
+  try {
+    localStorage.setItem(SARAH_HAD_SESSION_KEY, '1');
+  } catch {
+    /* ignore */
+  }
   applyConsumerProfileToUi(p);
   if (!consumerRegistrationComplete(p)) {
     if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
@@ -4672,7 +4924,14 @@ function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendat
   const rt = getSarahRuntime();
   const thread = rt.threads[threadId];
   if (!thread) return;
-  const msg = { role: 'assistant', markdown: String(markdown || '…') };
+  const md = String(markdown || '…');
+  const msg = { role: 'assistant', markdown: md };
+  const isNotice =
+    /^\*\*(Daily chat limit|AI credits|Could not reach Sarah)/i.test(md.trim()) || md.trim().length < 20;
+  if (!isNotice && md.trim().length > 12) {
+    msg.deliveryChoice = true;
+    prefetchPersonalSarahSpeech(md);
+  }
   if (creditsMeta && Number.isFinite(Number(creditsMeta.credits))) {
     msg.creditsUsed = Number(creditsMeta.credits);
     msg.creditArchetype = creditsMeta.archetype || null;
@@ -4763,18 +5022,34 @@ function renderComposePendingStrip(bucket, hostId) {
   }
   host.classList.remove('hidden');
   host.innerHTML = bucket.items
-    .map(
-      (item, index) => `
+    .map((item, index) => {
+      if (item.kind === 'audio' && item.file) {
+        if (!item.previewUrl) item.previewUrl = URL.createObjectURL(item.file);
+        const wavePlayer =
+          window.SARAH_THREAD_FORMAT?.renderVoiceNotePlayer?.({
+            src: item.previewUrl,
+            seed: index + 1,
+            timeLabel: '0:00',
+          }) ||
+          `<div class="thread-voice-note" data-voice-note><audio class="thread-voice-note-audio" src="${escapeHtml(item.previewUrl)}" preload="metadata"></audio></div>`;
+        return `
+    <div class="thread-compose-pending-voice-row${item.error ? ' is-error' : ''}${item.uploading ? ' is-uploading' : ''}" data-pending-index="${index}">
+      ${wavePlayer}
+      <button type="button" class="thread-compose-chip-remove" data-remove-pending="${index}" aria-label="Remove">×</button>
+    </div>`;
+      }
+      return `
     <div class="thread-compose-chip${item.error ? ' is-error' : ''}${item.uploading ? ' is-uploading' : ''}" data-pending-index="${index}">
       ${
-        item.previewUrl
+        item.previewUrl && item.kind === 'image'
           ? `<img src="${escapeHtml(item.previewUrl)}" alt="" class="thread-compose-chip-thumb" />`
           : `<span class="thread-compose-chip-icon" aria-hidden="true">${item.kind === 'audio' ? '🎙' : '📎'}</span>`
       }
       <button type="button" class="thread-compose-chip-remove" data-remove-pending="${index}" aria-label="Remove">×</button>
-    </div>`
-    )
+    </div>`;
+    })
     .join('');
+  bindVoiceNotePlayers(host);
   host.querySelectorAll('[data-remove-pending]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const i = Number(btn.getAttribute('data-remove-pending'));
@@ -4808,6 +5083,19 @@ async function uploadComposePending(bucket) {
   return out;
 }
 
+async function preuploadComposePendingItem(item) {
+  if (!item?.file || item.attachment || item.uploading || item.error) return;
+  if (!window.SarahLive?.uploadChatMedia) return;
+  item.uploading = true;
+  const res = await window.SarahLive.uploadChatMedia(item.file);
+  item.uploading = false;
+  if (res.error || !res.attachment) {
+    item.error = res.error || 'Upload failed';
+    return;
+  }
+  item.attachment = res.attachment;
+}
+
 function addFilesToComposePending(files, bucket, hostId) {
   const list = Array.from(files || []).slice(0, 4);
   list.forEach((file) => {
@@ -4818,10 +5106,13 @@ function addFilesToComposePending(files, bucket, hostId) {
         : file.type.startsWith('image/')
           ? 'image'
           : 'file';
-    const previewUrl = kind === 'image' ? URL.createObjectURL(file) : '';
+    const previewUrl = kind === 'image' || kind === 'audio' ? URL.createObjectURL(file) : '';
     bucket.items.push({ file, kind, previewUrl, attachment: null, uploading: false, error: '' });
   });
   renderComposePendingStrip(bucket, hostId);
+  bucket.items.forEach((item) => {
+    if (item.kind === 'audio' || item.kind === 'image') void preuploadComposePendingItem(item);
+  });
 }
 
 function clearComposePending(bucket, hostId) {
@@ -4858,15 +5149,206 @@ function bindThreadComposeMedia() {
   personalVoice?.addEventListener('click', () => void toggleThreadVoiceRecording('personal'));
 }
 
+function voiceDraftBarId(scope) {
+  return scope === 'personal' ? 'personalVoiceDraftBar' : 'threadVoiceDraftBar';
+}
+
+function composePendingHostId(scope) {
+  return scope === 'personal' ? 'personalComposePending' : 'threadComposePending';
+}
+
+function voiceWaveBarsHtml(seed = 0) {
+  const n = Number(seed) || 0;
+  let html = '';
+  for (let i = 0; i < 28; i += 1) {
+    const h = 6 + ((n + i * 17) % 18);
+    html += `<span style="height:${h}px"></span>`;
+  }
+  return html;
+}
+
+function bindVoiceNotePlayers(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-voice-note]').forEach((note) => {
+    if (note.dataset.voiceBound === '1') return;
+    note.dataset.voiceBound = '1';
+    const audio = note.querySelector('.thread-voice-note-audio');
+    const playBtn = note.querySelector('[data-voice-note-play]');
+    const timeEl = note.querySelector('[data-voice-note-time]');
+    const wave = note.querySelector('.thread-voice-note-wave');
+    if (!audio || !playBtn) return;
+    playBtn.addEventListener('click', () => {
+      if (audio.paused) {
+        void audio.play();
+        playBtn.textContent = '❚❚';
+        wave?.classList.add('is-playing');
+      } else {
+        audio.pause();
+        playBtn.textContent = '▶';
+        wave?.classList.remove('is-playing');
+      }
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (timeEl) timeEl.textContent = psiFormatAudioTime(audio.currentTime);
+    });
+    audio.addEventListener('loadedmetadata', () => {
+      if (timeEl && Number.isFinite(audio.duration) && audio.duration > 0) {
+        timeEl.textContent = psiFormatAudioTime(audio.duration);
+      }
+    });
+    audio.addEventListener('durationchange', () => {
+      if (timeEl && Number.isFinite(audio.duration) && audio.duration > 0 && audio.paused) {
+        timeEl.textContent = psiFormatAudioTime(audio.duration);
+      }
+    });
+    audio.addEventListener('ended', () => {
+      playBtn.textContent = '▶';
+      wave?.classList.remove('is-playing');
+      if (timeEl && audio.duration) timeEl.textContent = psiFormatAudioTime(audio.duration);
+    });
+  });
+}
+
+function clearThreadVoiceDraft(scope) {
+  const rec = threadVoiceRecorder;
+  if (rec?.previewUrl) URL.revokeObjectURL(rec.previewUrl);
+  if (rec?.previewAudio) {
+    rec.previewAudio.pause();
+    rec.previewAudio = null;
+  }
+  if (rec?.stream) rec.stream.getTracks().forEach((t) => t.stop());
+  if (rec?.timer) clearInterval(rec.timer);
+  threadVoiceRecorder = null;
+  const bar = document.getElementById(voiceDraftBarId(scope));
+  if (bar) {
+    bar.innerHTML = '';
+    bar.classList.add('hidden');
+  }
+  document.getElementById('personalComposeStack')?.classList.remove('is-voice-draft-open');
+  document.getElementById('threadComposeZone')?.classList.remove('is-voice-draft-open');
+  const btn =
+    scope === 'personal' ? document.getElementById('personalChatVoiceBtn') : document.getElementById('threadComposeVoiceBtn');
+  btn?.classList.remove('is-recording');
+}
+
+function renderThreadVoiceDraftUi(scope) {
+  const bar = document.getElementById(voiceDraftBarId(scope));
+  const rec = threadVoiceRecorder;
+  if (!bar || !rec || rec.scope !== scope) return;
+  bar.classList.remove('hidden');
+  document.getElementById(scope === 'personal' ? 'personalComposeStack' : 'threadComposeZone')?.classList.add(
+    'is-voice-draft-open'
+  );
+  const waveBars = voiceWaveBarsHtml(rec.mode === 'preview' ? 42 : 7);
+  const mode = rec.mode || 'recording';
+  const canPause = typeof rec.recorder?.pause === 'function';
+  const waveCls =
+    mode === 'recording' && !rec.paused
+      ? ' is-live'
+      : rec.previewAudio && !rec.previewAudio.paused
+        ? ' is-playing'
+        : '';
+  const statusLine =
+    rec.awaitingMic && mode === 'recording'
+      ? '<p class="thread-voice-draft-status">Starting microphone…</p>'
+      : '';
+  bar.innerHTML = `<div class="thread-voice-draft" data-voice-draft>
+    ${statusLine}
+    <div class="thread-voice-draft-row">
+      <button type="button" class="thread-voice-draft-play" data-voice-draft-play aria-label="Play preview" ${mode !== 'preview' ? 'disabled' : ''}>${
+        rec.previewAudio && !rec.previewAudio.paused ? '❚❚' : '▶'
+      }</button>
+      <div class="thread-voice-draft-wave${waveCls}" aria-hidden="true">${waveBars}</div>
+      <span class="thread-voice-draft-time" data-voice-draft-time>0:00</span>
+    </div>
+    <div class="thread-voice-draft-actions">
+      ${mode === 'recording' && canPause ? `<button type="button" class="thread-voice-draft-pause" data-voice-draft-pause>${rec.paused ? 'Resume' : 'Pause'}</button>` : ''}
+      ${mode === 'recording' ? `<button type="button" class="thread-voice-draft-send" data-voice-draft-stop>Done</button>` : ''}
+      ${mode === 'preview' ? `<button type="button" class="thread-voice-draft-send" data-voice-draft-commit>Send</button>` : ''}
+      <button type="button" class="thread-voice-draft-delete" data-voice-draft-delete>Delete</button>
+    </div>
+  </div>`;
+  bar.querySelector('[data-voice-draft-play]')?.addEventListener('click', () => {
+    if (rec.mode !== 'preview' || !rec.previewUrl) return;
+    if (!rec.previewAudio) rec.previewAudio = new Audio(rec.previewUrl);
+    const a = rec.previewAudio;
+    const playBtn = bar.querySelector('[data-voice-draft-play]');
+    const wave = bar.querySelector('.thread-voice-draft-wave');
+    if (a.paused) {
+      void a.play();
+      if (playBtn) playBtn.textContent = '❚❚';
+      wave?.classList.add('is-playing');
+    } else {
+      a.pause();
+      if (playBtn) playBtn.textContent = '▶';
+      wave?.classList.remove('is-playing');
+    }
+    a.onended = () => {
+      if (playBtn) playBtn.textContent = '▶';
+      wave?.classList.remove('is-playing');
+    };
+  });
+  bar.querySelector('[data-voice-draft-pause]')?.addEventListener('click', () => {
+    if (!rec.recorder) return;
+    if (rec.recorder.state === 'recording') {
+      rec.recorder.pause();
+      rec.paused = true;
+    } else if (rec.recorder.state === 'paused') {
+      rec.recorder.resume();
+      rec.paused = false;
+    }
+    renderThreadVoiceDraftUi(scope);
+  });
+  bar.querySelector('[data-voice-draft-stop]')?.addEventListener('click', () => {
+    if (rec.recorder?.state === 'recording' || rec.recorder?.state === 'paused') rec.recorder.stop();
+  });
+  bar.querySelector('[data-voice-draft-delete]')?.addEventListener('click', () => {
+    if (rec.recorder?.state === 'recording' || rec.recorder?.state === 'paused') {
+      rec.discardOnStop = true;
+      rec.recorder.stop();
+    }
+    clearThreadVoiceDraft(scope);
+  });
+  bar.querySelector('[data-voice-draft-commit]')?.addEventListener('click', () => {
+    if (!rec.previewBlob) return;
+    const bucket = composePendingBucket(scope);
+    const file = new File([rec.previewBlob], `voice-${Date.now()}.webm`, {
+      type: rec.previewBlob.type || 'audio/webm',
+    });
+    addFilesToComposePending([file], bucket, composePendingHostId(scope));
+    clearThreadVoiceDraft(scope);
+  });
+}
+
+function startVoiceDraftTimer(scope) {
+  const rec = threadVoiceRecorder;
+  if (!rec) return;
+  rec.startedAt = Date.now();
+  if (rec.timer) clearInterval(rec.timer);
+  rec.timer = setInterval(() => {
+    if (!threadVoiceRecorder || threadVoiceRecorder.scope !== scope || threadVoiceRecorder.paused) return;
+    const ms = Date.now() - threadVoiceRecorder.startedAt;
+    const el = document.querySelector(`#${voiceDraftBarId(scope)} [data-voice-draft-time]`);
+    if (el) el.textContent = psiFormatAudioTime(ms / 1000);
+  }, 300);
+}
+
 async function toggleThreadVoiceRecording(scope) {
-  const bucket = composePendingBucket(scope);
-  const hostId = scope === 'personal' ? 'personalComposePending' : 'threadComposePending';
-  const btn = scope === 'personal' ? document.getElementById('personalChatVoiceBtn') : document.getElementById('threadComposeVoiceBtn');
-  if (threadVoiceRecorder?.scope === scope && threadVoiceRecorder?.recorder?.state === 'recording') {
+  const btn =
+    scope === 'personal' ? document.getElementById('personalChatVoiceBtn') : document.getElementById('threadComposeVoiceBtn');
+  if (
+    threadVoiceRecorder?.scope === scope &&
+    threadVoiceRecorder?.recorder &&
+    (threadVoiceRecorder.recorder.state === 'recording' || threadVoiceRecorder.recorder.state === 'paused')
+  ) {
     threadVoiceRecorder.recorder.stop();
-    btn?.classList.remove('is-recording');
     return;
   }
+  if (threadVoiceRecorder?.scope === scope && threadVoiceRecorder?.mode === 'preview') {
+    showProtoToast('Send or delete your voice note first.');
+    return;
+  }
+  clearThreadVoiceDraft(scope);
   if (!window.isSecureContext) {
     showProtoToast('Microphone needs HTTPS — open Sarah at https://sarah.ziricai.com');
     return;
@@ -4875,6 +5357,17 @@ async function toggleThreadVoiceRecording(scope) {
     showProtoToast('Microphone not available on this device or browser.');
     return;
   }
+  threadVoiceRecorder = {
+    scope,
+    mode: 'recording',
+    paused: false,
+    discardOnStop: false,
+    awaitingMic: true,
+    startedAt: Date.now(),
+  };
+  btn?.classList.add('is-recording');
+  renderThreadVoiceDraftUi(scope);
+  startVoiceDraftTimer(scope);
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
@@ -4889,24 +5382,50 @@ async function toggleThreadVoiceRecording(scope) {
     recorder.ondataavailable = (ev) => {
       if (ev.data?.size) chunks.push(ev.data);
     };
+    if (threadVoiceRecorder?.awaitingMic) {
+      threadVoiceRecorder.awaitingMic = false;
+      threadVoiceRecorder.stream = stream;
+      threadVoiceRecorder.recorder = recorder;
+      threadVoiceRecorder.chunks = chunks;
+    }
     recorder.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-      const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type });
-      addFilesToComposePending([file], bucket, hostId);
+      const rec = threadVoiceRecorder;
       threadVoiceRecorder = null;
-    };
-    threadVoiceRecorder = { recorder, scope };
-    recorder.start();
-    btn?.classList.add('is-recording');
-    showProtoToast('Recording… tap mic again to stop.');
-    setTimeout(() => {
-      if (recorder.state === 'recording') {
-        recorder.stop();
-        btn?.classList.remove('is-recording');
+      if (rec?.timer) clearInterval(rec.timer);
+      btn?.classList.remove('is-recording');
+      if (rec?.discardOnStop) {
+        clearThreadVoiceDraft(scope);
+        return;
       }
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      threadVoiceRecorder = {
+        scope,
+        mode: 'preview',
+        previewBlob: blob,
+        previewUrl: URL.createObjectURL(blob),
+        previewAudio: null,
+      };
+      renderThreadVoiceDraftUi(scope);
+    };
+    Object.assign(threadVoiceRecorder, {
+      recorder,
+      stream,
+      chunks,
+      scope,
+      mode: 'recording',
+      paused: false,
+      discardOnStop: false,
+      awaitingMic: false,
+      startedAt: threadVoiceRecorder.startedAt || Date.now(),
+    });
+    recorder.start(400);
+    renderThreadVoiceDraftUi(scope);
+    setTimeout(() => {
+      if (recorder.state === 'recording' || recorder.state === 'paused') recorder.stop();
     }, 90_000);
   } catch (err) {
+    clearThreadVoiceDraft(scope);
     const name = err?.name || '';
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
       showProtoToast('Microphone blocked — allow mic for this site in browser settings, then try again.');
@@ -10108,6 +10627,125 @@ function mkCategoryFromApiSection(sectionKey) {
 
 let __mkServerHydratePromise = null;
 
+function mkBumpLocalRevision(categoryKey) {
+  try {
+    localStorage.setItem(`${MK_LOCAL_REV_PREFIX}${categoryKey}`, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}
+
+function mkGetLocalRevision(categoryKey) {
+  return Number(localStorage.getItem(`${MK_LOCAL_REV_PREFIX}${categoryKey}`) || 0);
+}
+
+function mkIsCategoryLocked(categoryKey) {
+  try {
+    return localStorage.getItem(`${MK_LOCKED_PREFIX}${categoryKey}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function mkSetCategoryLocked(categoryKey, locked) {
+  try {
+    localStorage.setItem(`${MK_LOCKED_PREFIX}${categoryKey}`, locked ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
+function mkCategorySnapshot(categoryKey) {
+  const key = String(categoryKey || '').trim();
+  const loaders = {
+    identity: loadPersonalIdentity,
+    family: loadFamilyRelationships,
+    goals: loadGoalsAmbitions,
+    work: loadWorkProfessional,
+    business: loadBusinessEntrepreneurship,
+    education: loadEducationLearning,
+    health: loadHealthWellbeing,
+    financial: loadFinancialLife,
+    lifestyle: loadLifestylePreferences,
+    dates: loadImportantDatesEvents,
+    documents: loadDocumentsRecords,
+    routines: loadRoutinesDailyLife,
+    property: loadPropertyAssets,
+    travel: loadTravelPlaces,
+    values: loadValuesPrinciples,
+  };
+  return loaders[key]?.() || null;
+}
+
+function mkDataHasContent(categoryKey, data) {
+  if (!data || typeof data !== 'object') return false;
+  const s = JSON.stringify(data).replace(/\s/g, '');
+  if (s.length < 8 || s === '{}' || s === '{"people":[]}' || s === '{"goals":[]}' || s === '{"roles":[]}') {
+    return false;
+  }
+  if (categoryKey === 'identity') {
+    return Boolean(
+      String(data.fullName || data.preferredName || data.personalBiography || data.skillsExpertise || '').trim()
+    );
+  }
+  return true;
+}
+
+function shouldApplyMkServerSection(categoryKey, section) {
+  const cat = String(categoryKey || '').trim();
+  const local = mkCategorySnapshot(cat);
+  const localRev = mkGetLocalRevision(cat);
+  const serverRev = Date.parse(section?.updatedAt || section?.updated_at || '') || 0;
+  if (localRev && serverRev && localRev > serverRev && mkDataHasContent(cat, local)) return false;
+  try {
+    const j = JSON.parse(String(section?.content || ''));
+    const data = j?.data != null ? j.data : j;
+    if (mkDataHasContent(cat, local) && !mkDataHasContent(cat, data)) return false;
+  } catch {
+    return true;
+  }
+  return true;
+}
+
+function syncMkFormReadonlyState(container, categoryKey) {
+  const form = container?.querySelector?.('.ms-knowledge-form');
+  if (!form) return;
+  const hasContent = mkDataHasContent(categoryKey, mkCategorySnapshot(categoryKey));
+  const locked = hasContent && mkIsCategoryLocked(categoryKey);
+  form.classList.toggle('ms-knowledge-form--saved', locked);
+  let bar = form.querySelector('[data-mk-saved-bar]');
+  if (locked) {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'ms-knowledge-saved-bar';
+      bar.setAttribute('data-mk-saved-bar', '');
+      bar.innerHTML =
+        '<span>Saved — your details are stored on this device and your account.</span><button type="button" data-mk-form-edit>Edit</button>';
+      form.prepend(bar);
+    }
+    form.querySelectorAll('input, textarea, select').forEach((el) => {
+      if (el.type === 'hidden') return;
+      if (el.tagName === 'SELECT') el.disabled = true;
+      else el.readOnly = true;
+    });
+    form.querySelector('[type="submit"]')?.setAttribute('hidden', '');
+    form.querySelectorAll('button[data-mk-add], button[data-mk-remove]').forEach((b) => {
+      b.disabled = true;
+    });
+  } else {
+    bar?.remove();
+    form.querySelectorAll('input, textarea, select').forEach((el) => {
+      if (el.type === 'hidden') return;
+      el.readOnly = false;
+      el.disabled = false;
+    });
+    form.querySelector('[type="submit"]')?.removeAttribute('hidden');
+    form.querySelectorAll('button[data-mk-add], button[data-mk-remove]').forEach((b) => {
+      b.disabled = false;
+    });
+  }
+}
+
 function applyMkServerSectionToLocal(categoryKey, content) {
   const raw = String(content || '').trim();
   if (!raw) return;
@@ -10155,7 +10793,9 @@ function ensureMkHydratedFromServer() {
       if (!sec?.content) return;
       const cat = mkCategoryFromApiSection(sec.sectionKey);
       if (!mkCategoryMeta(cat)) return;
+      if (!shouldApplyMkServerSection(cat, sec)) return;
       applyMkServerSectionToLocal(cat, sec.content);
+      if (mkDataHasContent(cat, mkCategorySnapshot(cat))) mkSetCategoryLocked(cat, true);
     });
   })();
   return __mkServerHydratePromise;
@@ -10367,8 +11007,10 @@ async function openMkSectionModal(categoryKey) {
   body.innerHTML =
     '<p class="ms-knowledge-detail-note" aria-live="polite">Loading your saved details…</p>';
   await ensureMkHydratedFromServer();
+  window.__mkActiveCategory = String(categoryKey);
   body.innerHTML = renderMkCategoryFormBody(categoryKey);
-  body.querySelector('input, select, textarea')?.focus();
+  syncMkFormReadonlyState(body, categoryKey);
+  if (!mkIsCategoryLocked(categoryKey)) body.querySelector('input, select, textarea')?.focus();
 }
 
 function renderMkPersonalIdentityForm(data) {
@@ -10540,6 +11182,17 @@ function bindMkCategoryDetailOnce() {
   __mkCategoryDetailBound = true;
 
   document.addEventListener('click', (e) => {
+    const editMk = e.target.closest('[data-mk-form-edit]');
+    if (editMk) {
+      e.preventDefault();
+      const cat = window.__mkActiveCategory;
+      if (cat) {
+        mkSetCategoryLocked(cat, false);
+        syncMkFormReadonlyState(document.getElementById('mkSectionModalBody'), cat);
+        document.getElementById('mkSectionModalBody')?.querySelector('input, textarea, select')?.focus();
+      }
+      return;
+    }
     if (!mkKnowledgeInteractionRoot(e.target) && !e.target.closest('#mkCategoryBack')) return;
     const back = e.target.closest('#mkCategoryBack');
     if (back) {
@@ -10959,14 +11612,23 @@ function bindMkCategoryDetailOnce() {
     }
   });
 
-  document.addEventListener('submit', (e) => {
+  document.addEventListener('submit', async (e) => {
     const form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (!mkKnowledgeInteractionRoot(form)) return;
     e.preventDefault();
-    const mkSavedRemote = (categoryKey, data) => {
-      void syncMkCategoryToServer(categoryKey, data);
+    const mkSavedRemote = async (categoryKey, data) => {
+      mkBumpLocalRevision(categoryKey);
+      const res = await syncMkCategoryToServer(categoryKey, data);
+      if (!res.ok) {
+        showProtoToast(res.error || 'Saved on this device — cloud sync failed. Try again when online.');
+        return false;
+      }
+      mkSetCategoryLocked(categoryKey, true);
       void refreshProfileSarahKnowledgeUi();
+      const body = document.getElementById('mkSectionModalBody');
+      if (body) syncMkFormReadonlyState(body, categoryKey);
+      return true;
     };
     if (form.id === 'mkIdentityForm') {
       const fd = new FormData(form);
@@ -10980,7 +11642,11 @@ function bindMkCategoryDetailOnce() {
       partial.sarahBehavior = { ...(prev.sarahBehavior || {}), ...behavior };
       partial.responseStyle = partial.sarahBehavior.responseStyle || partial.responseStyle;
       const saved = savePersonalIdentity(partial);
-      void syncPersonalProfileKnowledge(saved);
+      mkBumpLocalRevision('identity');
+      await syncPersonalProfileKnowledge(saved);
+      mkSetCategoryLocked('identity', true);
+      const bodyId = document.getElementById('mkSectionModalBody');
+      if (bodyId) syncMkFormReadonlyState(bodyId, 'identity');
       showProtoToast('Personal identity saved — Personal Sarah will use your name and details');
       return;
     }
@@ -10988,7 +11654,7 @@ function bindMkCategoryDetailOnce() {
       const people = collectFamilyPeopleFromDom();
       const data = { people };
       saveFamilyRelationships(data);
-      mkSavedRemote('family', data);
+      void mkSavedRemote('family', data);
       showProtoToast('Family & relationships saved');
       return;
     }
@@ -14276,6 +14942,8 @@ function renderThread() {
   const composeInput = document.getElementById('threadComposeInput');
   const companyLive = !isPersonal && Boolean(ctx.api);
   composeForm?.classList.toggle('is-disabled', !isPersonal && !companyLive);
+  const threadVoiceBtn = document.getElementById('threadComposeVoiceBtn');
+  threadVoiceBtn?.toggleAttribute('disabled', !isPersonal && !companyLive);
   if (composeInput) {
     composeInput.disabled = !isPersonal && !companyLive;
     composeInput.placeholder = isPersonal
@@ -14291,7 +14959,9 @@ function renderThread() {
   if (!messages.length && thread?.fetching && !isPersonal) {
     messages = [{ thinking: true }];
   }
-  log.innerHTML = messages.map((m) => renderThreadMessageMarkup(m, isPersonal, ctx)).join('');
+  log.innerHTML = messages
+    .map((m, messageIndex) => renderThreadMessageMarkup(m, isPersonal, { ...ctx, messageIndex }))
+    .join('');
   log.querySelectorAll('[data-retry-send]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const retryText = btn.getAttribute('data-retry-send') || '';
@@ -14306,27 +14976,30 @@ function renderThread() {
   });
   log.querySelectorAll('[data-psi-listen]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      if (!window.SarahLive?.speakPersonalSarahText) {
-        showProtoToast('Sign in to use Listen.');
-        return;
-      }
       const raw = btn.getAttribute('data-psi-listen') || '';
       const text = decodeURIComponent(raw);
       btn.disabled = true;
-      const res = await window.SarahLive.speakPersonalSarahText(text);
+      const res = await openPsiNarrationPlayer(text);
       btn.disabled = false;
-      if (res.error) {
-        showProtoToast(res.error);
-        return;
+      if (res?.error && !document.getElementById('psiNarrationOverlay')?.classList.contains('hidden')) {
+        /* toast shown in player */
       }
-      if (res.audioBase64) {
-        const audio = new Audio(`data:${res.mimeType || 'audio/mpeg'};base64,${res.audioBase64}`);
-        try {
-          await audio.play();
-        } catch {
-          showProtoToast('Could not play audio.');
-        }
+    });
+  });
+  log.querySelectorAll('[data-delivery-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rt = getSarahRuntime();
+      const pick = btn.getAttribute('data-delivery-pick');
+      const idx = Number(btn.getAttribute('data-msg-index'));
+      const thread = rt.threads[rt.activeThreadId];
+      const msg = thread?.messages?.[idx];
+      if (!msg || !pick) return;
+      msg.deliveryMode = pick;
+      msg.deliveryChoice = false;
+      if (pick === 'listen') {
+        void openPsiNarrationPlayer(msg.markdown || msg.content || '');
       }
+      renderThread();
     });
   });
   log.querySelectorAll('[data-rec-discover]').forEach((btn) => {
@@ -14336,6 +15009,7 @@ function renderThread() {
       location.hash = `discover-company/${encodeURIComponent(sn)}`;
     });
   });
+  bindVoiceNotePlayers(log);
   requestAnimationFrame(() => {
     log.scrollTop = log.scrollHeight;
   });
@@ -16397,7 +17071,9 @@ function init() {
         applyCompanySarahUiHints(payload.uiHints, companyId);
         const rt = getSarahRuntime();
         if (payload.messages && rt.threads[companyId]) {
-          rt.threads[companyId].messages = mapApiMessagesToThread(payload.messages);
+          rt.threads[companyId].messages = flagLatestAssistantVoiceDelivery(
+            mapApiMessagesToThread(payload.messages)
+          );
         } else {
           await loadCompanyThreadFromApiIfNeeded();
         }

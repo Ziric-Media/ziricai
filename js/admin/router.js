@@ -29,16 +29,19 @@ import { renderSarahNetwork } from './modules/sarah-network.js';
 import { renderMcRecommendations } from './modules/mc-recommendations.js';
 import { renderKnowledge } from './modules/knowledge.js';
 import { renderSettings } from './modules/settings.js';
+import { renderMcSarahNewsAds } from './modules/mc-sarah-news-ads.js';
+import { renderMcSarahAppDashboard } from './modules/platformSarahAppDashboard.js';
 
 import { errorState, loadingState } from './ui.js';
 import { perfMark, perfNavClick } from '../shared/perfNav.js';
 
 void MODULES;
 
-const PAGE_TITLES = { ...MODULE_LABELS };
+const PAGE_TITLES = { ...MODULE_LABELS, sarahNewsAds: 'Sarah News ads' };
 
 const RENDERERS = {
   dashboard: renderDashboard,
+  mcSarahAppDashboard: renderMcSarahAppDashboard,
   mcPlatformUsers: renderMcPlatformUsers,
   mcPlatformActivity: renderMcPlatformActivity,
   mcPlatformSafety: renderMcPlatformSafety,
@@ -64,6 +67,7 @@ const RENDERERS = {
   mcRecommendations: renderMcRecommendations,
   knowledge: renderKnowledge,
   settings: renderSettings,
+  sarahNewsAds: renderMcSarahNewsAds,
 };
 
 export function navigateTo(page, params = {}) {

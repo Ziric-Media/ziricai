@@ -75,13 +75,21 @@ export function completeChatMediaUpload(uploadId, personId, token, body) {
     record.buffer = body;
     record.completedAt = new Date().toISOString();
     record.storageKey = `chat-media/${personId}/${uploadId}`;
+    const mime = record.mimeType;
+    const kind = mime.startsWith("image/")
+        ? "image"
+        : mime.startsWith("audio/")
+          ? "audio"
+          : mime.startsWith("video/")
+            ? "video"
+            : "file";
     const attachment = {
         id: uploadId,
         mimeType: record.mimeType,
         fileName: record.fileName,
         byteLength: size,
-        url: `/api/chat/media/${encodeURIComponent(uploadId)}/download?token=${token}`,
-        kind: record.mimeType.startsWith("image/") ? "image" : "file",
+        url: `/api/chat/media/${encodeURIComponent(uploadId)}/content?token=${token}`,
+        kind,
     };
     record.attachment = attachment;
     uploads.set(uploadId, record);

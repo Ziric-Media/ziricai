@@ -3,6 +3,7 @@
  */
 export const MODULES = [
   'dashboard',
+  'mcSarahAppDashboard',
   'mcPlatformUsers',
   'mcPlatformActivity',
   'mcPlatformSafety',
@@ -32,6 +33,7 @@ export const MODULES = [
 
 export const MODULE_LABELS = {
   dashboard: 'Dashboard',
+  mcSarahAppDashboard: 'Sarah App Dashboard',
   mcPlatformUsers: 'Sarah Users',
   mcPlatformActivity: 'Platform Activity',
   mcPlatformSafety: 'User Safety',

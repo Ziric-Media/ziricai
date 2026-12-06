@@ -44,19 +44,67 @@ function timelineHtml(task, esc) {
 
 function artifactsHtml(task, esc) {
     const rows = Array.isArray(task?.artifacts) ? task.artifacts : [];
-    if (!rows.length) return '';
-    const latest = rows[rows.length - 1];
-    const status = latest.status === 'approved' ? 'Approved' : 'Draft';
-    return `<h3 class="st-detail-h">Execution artifact <span class="st-ws-pill">${esc(status)}</span></h3>
-      <article class="st-ws-artifact"><pre class="st-ws-artifact-body">${esc(latest.body || '')}</pre></article>`;
+    const dels = Array.isArray(task?.deliverables) ? task.deliverables : [];
+    const parts = [];
+    if (dels.length) {
+        const files = dels
+            .filter((d) => d.fileName || d.title)
+            .map(
+                (d) =>
+                    `<li><strong>${esc(d.title || d.kind || 'Deliverable')}</strong>${d.fileName ? ` · <code>${esc(d.fileName)}</code>` : ''} <span class="st-ws-pill">${esc(d.status || 'draft')}</span></li>`
+            )
+            .join('');
+        if (files) {
+            parts.push(`<h3 class="st-detail-h">Deliverables</h3><ul class="st-ws-suggestions">${files}</ul>`);
+        }
+        const latestDel = dels[dels.length - 1];
+        if (latestDel?.body && !rows.length) {
+            parts.push(
+                `<article class="st-ws-artifact"><pre class="st-ws-artifact-body">${esc(latestDel.body || '')}</pre></article>`
+            );
+        }
+    }
+    if (rows.length) {
+        const latest = rows[rows.length - 1];
+        const status = latest.status === 'approved' ? 'Approved' : 'Draft';
+        parts.push(`<h3 class="st-detail-h">Execution artifact <span class="st-ws-pill">${esc(status)}</span></h3>
+      <article class="st-ws-artifact"><pre class="st-ws-artifact-body">${esc(latest.body || '')}</pre></article>`);
+    }
+    return parts.join('');
 }
 
 function suggestionsHtml(task, esc) {
-    const rows = Array.isArray(task?.suggestions) ? task.suggestions : [];
-    if (!rows.length) return '';
-    return `<h3 class="st-detail-h">Sarah suggests</h3><ul class="st-ws-suggestions">${rows
-        .map((s) => `<li>${esc(s)}</li>`)
-        .join('')}</ul>`;
+  const rows = Array.isArray(task?.suggestions) ? task.suggestions : [];
+  if (!rows.length) return '';
+  return `<h3 class="st-detail-h">Sarah suggests</h3><ul class="st-ws-suggestions">${rows
+    .map((s) => `<li>${esc(s)}</li>`)
+    .join('')}</ul>`;
+}
+
+function knowledgeHtml(task, esc, knowledge) {
+  const citations = knowledge?.citations?.length
+    ? knowledge.citations
+    : Array.isArray(task?.meta?.knowledgeCitations)
+      ? task.meta.knowledgeCitations
+      : [];
+  const block = knowledge?.sourcesBlock || task?.meta?.knowledgeSourcesBlock || '';
+  const docIds = knowledge?.sourceDocIds?.length ? knowledge.sourceDocIds : task?.sourceDocIds || [];
+  if (!citations.length && !block && !docIds.length) return '';
+  const hits = citations.length
+    ? `<ul class="st-ws-knowledge-hits">${citations
+        .map((c) => {
+          const label = esc(c.fileName || c.label || c.sectionKey || 'Source');
+          const snip = esc(String(c.snippet || '').slice(0, 240));
+          return `<li><strong>${label}</strong>${snip ? `<p>${snip}</p>` : ''}</li>`;
+        })
+        .join('')}</ul>`
+    : '';
+  const docs =
+    docIds.length > 0
+      ? `<p class="st-ws-knowledge-docs">Linked documents: ${docIds.map((id) => esc(id)).join(', ')}</p>`
+      : '';
+  const sources = block ? `<pre class="st-ws-knowledge-sources">${esc(block)}</pre>` : '';
+  return `<h3 class="st-detail-h">My Knowledge</h3><div class="st-ws-knowledge">${hits}${docs}${sources}</div>`;
 }
 
 function networkMatchHtml(networkMatch, esc) {
@@ -73,7 +121,7 @@ function networkMatchHtml(networkMatch, esc) {
     return `<ul class="st-network-list">${items}</ul>`;
 }
 
-export function renderTaskWorkspace(task, session, esc, { networkMatch } = {}) {
+export function renderTaskWorkspace(task, session, esc, { networkMatch, knowledge } = {}) {
     const messages = session?.messages || [];
     const phase = task?.sarahPhase || 'idle';
     const isDone = task?.lifecycleState === 'completed' || task?.status === 'completed';
@@ -161,6 +209,7 @@ export function renderTaskWorkspace(task, session, esc, { networkMatch } = {}) {
       </dl>
       <h3 class="st-detail-h">Sarah Network</h3>
       ${networkMatchHtml(networkMatch, esc)}
+      ${knowledgeHtml(task, esc, knowledge)}
     </section>
     <section class="st-ws-panel is-hidden" data-st-ws-panel="progress" hidden>
       <div class="st-ws-intel-head">
@@ -172,6 +221,7 @@ export function renderTaskWorkspace(task, session, esc, { networkMatch } = {}) {
       ${checklist}
       ${artifactsHtml(task, esc)}
       ${suggestionsHtml(task, esc)}
+      ${knowledgeHtml(task, esc, knowledge)}
       ${task?.planSummary ? `<h3 class="st-detail-h">Sarah's plan</h3><p class="st-ws-plan">${esc(task.planSummary)}</p>` : ''}
     </section>`;
 }

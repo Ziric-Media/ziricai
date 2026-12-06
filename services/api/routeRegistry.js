@@ -51,8 +51,12 @@ export const ROUTE_CATALOG = [
     { method: "GET", path: "/api/network/v1/orgs/:companyId/subscriber-events/delivery-summary", domain: "network", tenantScoped: true, description: "Subscriber communications delivery monitor (counts only)" },
     { method: "GET", path: "/api/personal-knowledge/sections", domain: "consumer", tenantScoped: false, description: "My Knowledge sections" },
     { method: "PUT", path: "/api/personal-knowledge/sections/:sectionKey", domain: "consumer", tenantScoped: false, description: "Update My Knowledge section" },
+    { method: "PATCH", path: "/api/personal-knowledge/sections/:sectionKey", domain: "consumer", tenantScoped: false, description: "Patch My Knowledge section permissions" },
     { method: "GET", path: "/api/personal-knowledge/documents", domain: "consumer", tenantScoped: false, description: "List My Knowledge uploaded documents (metadata + index status)" },
     { method: "GET", path: "/api/personal-knowledge/documents/:docId", domain: "consumer", tenantScoped: false, description: "My Knowledge document metadata" },
+    { method: "PATCH", path: "/api/personal-knowledge/documents/:docId", domain: "consumer", tenantScoped: false, description: "Patch My Knowledge document permissions" },
+    { method: "GET", path: "/api/personal-knowledge/documents/:docId/processing", domain: "consumer", tenantScoped: false, description: "My Knowledge document processing job status" },
+    { method: "POST", path: "/api/personal-knowledge/documents/:docId/retry", domain: "consumer", tenantScoped: false, description: "Retry My Knowledge document processing" },
     { method: "POST", path: "/api/personal-knowledge/documents/uploads", domain: "consumer", tenantScoped: false, description: "Start My Knowledge document upload (signed token)" },
     { method: "PUT", path: "/api/personal-knowledge/documents/uploads/:uploadId", domain: "consumer", tenantScoped: false, description: "Complete My Knowledge document upload (raw body; indexes text)" },
 

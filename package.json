@@ -9,6 +9,7 @@
         "sync:sarah-ux": "node scripts/sync-sarah-app-ux-from-users.mjs",
         "deploy:sarah": "node scripts/verify-sarah-deploy-source.mjs && npm run prepare:users && cd users && netlify deploy --prod --dir . --no-build",
         "deploy:app": "node scripts/prepare-sites.js app && cd app && netlify deploy --prod --dir . --no-build",
+        "deploy:admin": "node scripts/prepare-sites.js admin && cd admin && netlify deploy --prod --dir . --no-build",
         "verify:twa-assetlinks": "node scripts/verify-twa-assetlinks.mjs",
         "twa:bootstrap-signing": "powershell -ExecutionPolicy Bypass -File scripts/sarah-twa-bootstrap-signing.ps1",
         "twa:sync-assetlinks": "node scripts/sync-twa-assetlinks.mjs",

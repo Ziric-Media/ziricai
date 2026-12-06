@@ -110,6 +110,16 @@ export async function getKnowledgeSection(uid, sectionKey) {
     return snap.exists() ? { sectionKey, uid, ...snap.data() } : defaultSection(uid, sectionKey);
 }
 
+export async function patchKnowledgeSection(uid, sectionKey, { sarahMayUse, learnFromConversations } = {}) {
+    if (sarahMayUse === undefined && learnFromConversations === undefined) {
+        throw Object.assign(new Error("No fields to update"), { status: 400, code: "PATCH_EMPTY" });
+    }
+    const patch = {};
+    if (sarahMayUse !== undefined) patch.sarahMayUse = sarahMayUse;
+    if (learnFromConversations !== undefined) patch.learnFromConversations = Boolean(learnFromConversations);
+    return upsertKnowledgeSection(uid, sectionKey, patch);
+}
+
 export async function upsertKnowledgeSection(uid, sectionKey, patch = {}) {
     if (!KNOWLEDGE_SECTION_KEYS.includes(sectionKey)) {
         throw Object.assign(new Error("Invalid section"), { status: 400, code: "INVALID_SECTION" });
@@ -123,6 +133,10 @@ export async function upsertKnowledgeSection(uid, sectionKey, patch = {}) {
         content: patch.content !== undefined ? String(patch.content).slice(0, 12000) : current.content,
         sarahMayUse:
             patch.sarahMayUse !== undefined ? Boolean(patch.sarahMayUse) : current.sarahMayUse,
+        learnFromConversations:
+            patch.learnFromConversations !== undefined
+                ? Boolean(patch.learnFromConversations)
+                : current.learnFromConversations ?? false,
         source: "user",
         updatedAt: Date.now(),
     };
@@ -141,6 +155,7 @@ export async function upsertKnowledgeSection(uid, sectionKey, patch = {}) {
             classification: next.classification,
             content: next.content,
             sarahMayUse: next.sarahMayUse,
+            learnFromConversations: next.learnFromConversations,
             source: next.source,
             updatedAt: serverTimestamp(),
         },

@@ -245,28 +245,8 @@
   }
 
   function renderStoryIntelSections(story) {
-    const facts = Array.isArray(story.facts) ? story.facts : [];
     const related = Array.isArray(story.related) ? story.related : [];
-    const sources = Array.isArray(story.sources) ? story.sources : [];
-    const timeline = Array.isArray(story.timeline) ? story.timeline : [];
     const parts = [];
-    if (facts.length) {
-      parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Key facts</h3><ul class="snews-facts">${facts
-          .map((f) => `<li>${escapeHtml(f)}</li>`)
-          .join('')}</ul></section>`
-      );
-    }
-    if (timeline.length) {
-      parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Timeline</h3><ol class="snews-timeline">${timeline
-          .map((t) => {
-            const when = t.at ? new Date(t.at).toLocaleString() : '';
-            return `<li><span class="snews-timeline-when">${escapeHtml(when)}</span> — ${escapeHtml(t.label || '')}</li>`;
-          })
-          .join('')}</ol></section>`
-      );
-    }
     if (related.length) {
       parts.push(
         `<section class="snews-intel-block"><h3 class="snews-block-title">Related reporting</h3><ul class="snews-related">${related
@@ -277,21 +257,10 @@
           .join('')}</ul></section>`
       );
     }
-    if (sources.length) {
-      parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Sources</h3><ul class="snews-sources">${sources
-          .map(
-            (src) =>
-              `<li>${escapeHtml(src.publisher || 'Publisher')}${
-                src.link
-                  ? ` · <a href="${escapeHtml(src.link)}" rel="noopener noreferrer" target="_blank">Original report</a>`
-                  : ''
-              }</li>`
-          )
-          .join('')}</ul></section>`
-      );
-    }
-  if (story.background) {
+    parts.push(
+      '<p class="snews-read-more-lead">For more depth, context, and what it means for you, ask Sarah for her opinion on this story below.</p>'
+    );
+    if (story.background) {
       parts.push(`<p class="snews-intel-bg">${escapeHtml(story.background)}</p>`);
     }
     return parts.join('');
@@ -830,8 +799,8 @@
           <div class="snews-article-intel" data-snews-article-intel>${renderStoryIntelSections(story)}</div>
           <footer class="snews-article-foot">${escapeHtml(foot)}</footer>
           <section class="snews-opinion-card" aria-labelledby="snewsOpinionHeading">
-            <h3 id="snewsOpinionHeading">Sarah's take</h3>
-            <p class="snews-opinion-lead">Ask Sarah for her opinion on this story — she answers here, without sending you to another site.</p>
+            <h3 id="snewsOpinionHeading">Read more with Sarah</h3>
+            <p class="snews-opinion-lead">Ask Sarah for her opinion on this story — she explains what matters, what might happen next, and how it could affect you.</p>
             <button type="button" class="btn btn-primary" id="snewsAskOpinion">Ask Sarah for her opinion</button>
             <div class="snews-opinion-reply hidden" id="snewsOpinionReply" role="status"></div>
           </section>
@@ -917,7 +886,17 @@
           reply = 'I added this to your My Sarah chat — open My Sarah to continue the thread.';
         }
         replyEl.classList.remove('snews-opinion-loading');
-        replyEl.textContent = reply;
+        const fmt = global.SARAH_THREAD_FORMAT;
+        if (fmt?.renderAssistantContent) {
+          replyEl.classList.add('thread-prose', 'thread-prose--rich', 'thread-prose--personal', 'snews-opinion-rich');
+          replyEl.innerHTML = fmt.renderAssistantContent({ markdown: reply });
+        } else if (fmt?.formatAssistantMarkdown) {
+          replyEl.classList.add('thread-prose', 'thread-prose--rich', 'thread-prose--personal', 'snews-opinion-rich');
+          replyEl.innerHTML = fmt.formatAssistantMarkdown(reply);
+        } else {
+          replyEl.textContent = reply;
+        }
+        btn.disabled = false;
       } catch (err) {
         replyEl.classList.remove('snews-opinion-loading');
         replyEl.textContent = err?.message || 'Could not reach Sarah right now.';

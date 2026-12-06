@@ -18,6 +18,7 @@ import {
     createChatMediaUpload,
     completeChatMediaUpload,
     getChatMediaAttachment,
+    getChatMediaContent,
 } from "../users/chatMediaService.js";
 import { applyRetentionPolicy, recordChatSecurityAudit } from "../users/chatRetentionService.js";
 import { createOrganisationGroup } from "../users/groupConversationService.js";
@@ -129,6 +130,22 @@ export function mountChatUxRoutes(app) {
                 String(req.query?.token || "")
             );
             res.json({ attachment });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.get("/api/chat/media/:uploadId/content", async (req, res) => {
+        try {
+            const token = String(req.query?.token || "");
+            const { buffer, mimeType, fileName } = getChatMediaContent(req.params.uploadId, token);
+            res.setHeader("Content-Type", mimeType || "application/octet-stream");
+            res.setHeader("Content-Length", String(buffer.length));
+            res.setHeader("Cache-Control", "private, max-age=3600");
+            if (fileName) {
+                res.setHeader("Content-Disposition", `inline; filename="${String(fileName).replace(/"/g, "")}"`);
+            }
+            res.send(buffer);
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message, code: err.code });
         }

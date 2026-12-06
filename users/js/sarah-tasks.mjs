@@ -877,7 +877,10 @@ async function paintWorkspace(root) {
     });
     return;
   }
-  root.innerHTML = renderTaskWorkspace(res.task, res.session, esc, { networkMatch: res.networkMatch });
+  root.innerHTML = renderTaskWorkspace(res.task, res.session, esc, {
+    networkMatch: res.networkMatch,
+    knowledge: res.knowledge,
+  });
   bindTaskWorkspace(root, {
     esc,
     hooks: {
@@ -897,7 +900,10 @@ async function paintWorkspace(root) {
     onRefresh: async () => {
       const fresh = await hooks.fetchTaskWorkspace?.(workspaceTaskId);
       if (fresh?.task) {
-        root.innerHTML = renderTaskWorkspace(fresh.task, fresh.session, esc, { networkMatch: fresh.networkMatch });
+        root.innerHTML = renderTaskWorkspace(fresh.task, fresh.session, esc, {
+          networkMatch: fresh.networkMatch,
+          knowledge: fresh.knowledge,
+        });
       }
       bindTaskWorkspace(root, {
         esc,

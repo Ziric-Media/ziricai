@@ -16,10 +16,21 @@ export const ROOT = {
     PLATFORM: "platform",
 };
 
+/** Subcollections under personalKnowledge/{uid} */
+export const PERSONAL_KNOWLEDGE_COLLECTIONS = {
+    SECTIONS: "sections",
+    DOCUMENTS: "documents",
+    MEMORIES: "memories",
+    SHARES: "shares",
+    PROCESSING_JOBS: "processingJobs",
+};
+
 export const PERSONAL_SARAH_COLLECTIONS = {
     SESSIONS: "sessions",
     TASKS: "tasks",
     MEMORIES: "memories",
+    /** STE-06 — consumer activity index for Personal Sarah context. */
+    ACTIVITY: "activityEvents",
     /** Daily RS02 chat usage counters (personalSarah/{uid}/usage/{dayKey}). */
     USAGE: "usage",
 };

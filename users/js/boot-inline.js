@@ -75,6 +75,10 @@
   var VIEWS = ['welcome', 'auth', 'home', 'status', 'discover', 'discover-company', 'chats', 'chat-thread', 'profile'];
 
   function basicNav(raw) {
+    var splash = document.getElementById('appBootSplash');
+    if (splash && !window.__appBootSplashDismissed && !splash.hidden && !splash.classList.contains('is-hidden')) {
+      return;
+    }
     var route = raw.split('/')[0];
     if (raw.indexOf('discover/') === 0 && raw.length > 'discover/'.length) route = 'discover-company';
     if (raw === 'knowledge' || raw.indexOf('home/') === 0 || raw.indexOf('my-sarah/') === 0) route = 'home';

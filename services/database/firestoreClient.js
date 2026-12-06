@@ -316,6 +316,63 @@ export function personalKnowledgeDocumentRef(uid, docId) {
     return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "documents", docId);
 }
 
+export function personalKnowledgeDocumentChunksCollectionRef(uid, docId) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/documents/${docId}/chunks`;
+    if (useAdminBackend()) {
+        return { __path: path, __adminCol: getAdminFirestore().collection(path) };
+    }
+    return collection(db, ROOT.PERSONAL_KNOWLEDGE, uid, "documents", docId, "chunks");
+}
+
+export function personalKnowledgeDocumentChunkRef(uid, docId, chunkIndex) {
+    const id = String(chunkIndex);
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/documents/${docId}/chunks/${id}`;
+    if (useAdminBackend()) {
+        return { __path: path, __admin: getAdminFirestore().doc(path), id };
+    }
+    return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "documents", docId, "chunks", id);
+}
+
+export function personalKnowledgeProcessingJobRef(uid, jobId) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/processingJobs/${jobId}`;
+    if (useAdminBackend()) {
+        return { __path: path, __admin: getAdminFirestore().doc(path), id: jobId };
+    }
+    return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "processingJobs", jobId);
+}
+
+export function personalKnowledgeMemoriesCollectionRef(uid) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/memories`;
+    if (useAdminBackend()) {
+        return { __path: path, __adminCol: getAdminFirestore().collection(path) };
+    }
+    return collection(db, ROOT.PERSONAL_KNOWLEDGE, uid, "memories");
+}
+
+export function personalKnowledgeMemoryRef(uid, memoryId) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/memories/${memoryId}`;
+    if (useAdminBackend()) {
+        return { __path: path, __admin: getAdminFirestore().doc(path), id: memoryId };
+    }
+    return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "memories", memoryId);
+}
+
+export function personalKnowledgeSharesCollectionRef(uid) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/shares`;
+    if (useAdminBackend()) {
+        return { __path: path, __adminCol: getAdminFirestore().collection(path) };
+    }
+    return collection(db, ROOT.PERSONAL_KNOWLEDGE, uid, "shares");
+}
+
+export function personalKnowledgeShareRef(uid, shareId) {
+    const path = `${ROOT.PERSONAL_KNOWLEDGE}/${uid}/shares/${shareId}`;
+    if (useAdminBackend()) {
+        return { __path: path, __admin: getAdminFirestore().doc(path), id: shareId };
+    }
+    return doc(db, ROOT.PERSONAL_KNOWLEDGE, uid, "shares", shareId);
+}
+
 export async function getDoc(ref) {
     if (ref?.__admin) {
         return normalizeSnap(await ref.__admin.get());

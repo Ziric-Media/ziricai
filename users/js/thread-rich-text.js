@@ -148,6 +148,51 @@
       .trim();
   }
 
+  /** Fix common LLM markdown glitches before parse (lists, section headers, inline bullets). */
+  function normalizeAssistantMarkdown(md) {
+    let t = sanitizeAssistantMarkdown(md);
+    t = t.replace(/\r\n/g, '\n');
+    // Section labels like "**Key Points:** - **Foo**" → header line + bullet list
+    t = t.replace(/\*\*([^*\n]+):\*\*\s*-\s+/g, '**$1:**\n\n- ');
+    t = t.replace(/([.!?])\s+-\s+\*\*/g, '$1\n\n- **');
+    t = t.replace(/:\s+-\s+\*\*/g, ':\n\n- **');
+    // Collapse "1." restarts across blank lines into one list (renumber for safety)
+    const lines = t.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length) {
+          const lineTrim = lines[i].trim();
+          if (/^\d+\.\s+/.test(lineTrim)) {
+            items.push(lineTrim.replace(/^\d+\.\s+/, ''));
+            i += 1;
+            while (i < lines.length && !lines[i].trim()) {
+              const peek = lines[i + 1]?.trim() || '';
+              if (/^\d+\.\s+/.test(peek)) i += 1;
+              else break;
+            }
+            continue;
+          }
+          if (!lineTrim) {
+            i += 1;
+            continue;
+          }
+          break;
+        }
+        items.forEach((item, idx) => {
+          out.push(`${idx + 1}. ${item}`);
+        });
+        continue;
+      }
+      out.push(lines[i]);
+      i += 1;
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
   function renderFigure(src, alt, caption, fallbackUrls) {
     const raw = String(src || '').trim();
     const resolved = resolveMediaUrl(raw);
@@ -181,8 +226,11 @@
   }
 
   function resolveMediaUrl(url) {
-    const raw = String(url || "").trim();
+    let raw = String(url || "").trim();
     if (!raw) return "";
+    if (/\/api\/chat\/media\/[^/]+\/download\?/i.test(raw)) {
+      raw = raw.replace(/\/download\?/i, "/content?");
+    }
     if (/(?:centralmotorsrtb|babescarsales)\.co\.za/i.test(raw)) {
       let base =
         (typeof window !== "undefined" && window.SarahLive?.resolveApiBase?.()) ||
@@ -229,22 +277,53 @@
     img.src = next;
   }
 
+  function voiceWaveBars(seed, count = 28) {
+    const n = Number(seed) || 0;
+    let html = "";
+    for (let i = 0; i < count; i += 1) {
+      const h = 6 + ((n + i * 17) % 18);
+      html += `<span style="height:${h}px"></span>`;
+    }
+    return html;
+  }
+
+  function renderVoiceNotePlayer({ src, seed = 0, timeLabel = "0:00" } = {}) {
+    const url = resolveMediaUrl(src || "");
+    if (!url) return "";
+    const seedNum = Number(seed) || String(src || "").length;
+    return `<div class="thread-voice-note" data-voice-note>
+      <button type="button" class="thread-voice-note-play" data-voice-note-play aria-label="Play voice note">▶</button>
+      <div class="thread-voice-note-mid">
+        <div class="thread-voice-note-wave" aria-hidden="true">${voiceWaveBars(seedNum)}</div>
+        <span class="thread-voice-note-time" data-voice-note-time>${escapeHtml(timeLabel)}</span>
+      </div>
+      <audio class="thread-voice-note-audio" src="${escapeHtml(url)}" preload="metadata" playsinline></audio>
+    </div>`;
+  }
+
   function renderAttachments(attachments) {
     if (!Array.isArray(attachments) || !attachments.length) return "";
     return attachments
       .map((att) => {
         const mime = String(att.mimeType || att.type || "");
-        const src = resolveMediaUrl(att.url || att.src || "");
+        let src = resolveMediaUrl(att.url || att.src || "");
+        if (!src && att.url) src = resolveMediaUrl(att.url);
         if (!src) return "";
         const name = att.name || att.fileName || "";
+        const isAudio =
+          mime.startsWith("audio/") || att.kind === "audio" || (att.kind === "file" && mime.startsWith("audio/"));
         if (mime.startsWith("video/") || att.kind === "video") {
           return renderVideoFigure(src, name);
         }
-        if (mime.startsWith("audio/") || att.kind === "audio") {
-          return `<figure class="thread-msg-media thread-msg-media--audio">
-            <audio class="thread-msg-audio" src="${escapeHtml(src)}" controls preload="metadata"></audio>
-            ${name ? `<figcaption class="thread-msg-caption">${escapeHtml(name)}</figcaption>` : ""}
-          </figure>`;
+        if (isAudio) {
+          const rawUrl = att.url || att.src || src;
+          const playSrc = String(rawUrl || "").includes("/content?")
+            ? resolveMediaUrl(rawUrl)
+            : src;
+          return renderVoiceNotePlayer({
+            src: playSrc,
+            seed: String(name || playSrc).length,
+          });
         }
         if (mime.startsWith("image/") || att.kind === "image") {
           const fallbacks = []
@@ -359,12 +438,30 @@
         if (/^\d+\.\s+/.test(trimmed)) {
           state.ul = [];
           const items = [];
-          while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-            items.push(lines[i].trim().replace(/^\d+\.\s+/, ''));
-            i += 1;
+          while (i < lines.length) {
+            const lineTrim = lines[i].trim();
+            if (/^\d+\.\s+/.test(lineTrim)) {
+              items.push(lineTrim.replace(/^\d+\.\s+/, ''));
+              i += 1;
+              while (i < lines.length && !lines[i].trim()) {
+                const peek = lines[i + 1]?.trim() || '';
+                if (/^\d+\.\s+/.test(peek)) i += 1;
+                else break;
+              }
+              continue;
+            }
+            break;
           }
           state.ol = items;
           flushList(state);
+          continue;
+        }
+
+        const boldSection = trimmed.match(/^\*\*([^*\n]+)\*\*:?\s*$/);
+        if (boldSection) {
+          flushList(state);
+          out.push(renderHeading(2, boldSection[1].trim()));
+          i += 1;
           continue;
         }
 
@@ -490,7 +587,7 @@
     const speaker = resolveSpeakerName(message);
     let raw = message.markdown != null ? message.markdown : message.content;
     if (!human) raw = stripLeadingSarahPrefix(raw);
-    let md = sanitizeAssistantMarkdown(speaker ? emphasizeLeadingSpeaker(raw, speaker) : raw);
+    let md = normalizeAssistantMarkdown(speaker ? emphasizeLeadingSpeaker(raw, speaker) : raw);
     if (hasAttachmentImages) md = stripMarkdownImages(md);
     const body = parseRichMarkdown(md);
     const hasInlineImage = /!\[[^\]]*\]\([^)]+\)/.test(String(md || ''));
@@ -516,16 +613,26 @@
   }
 
   function formatUserMessage(message) {
-    const body = formatUserPlain(message?.content || message);
+    const content =
+      message && typeof message === "object" && message.content != null ? message.content : message;
+    const body =
+      content && typeof content === "object" ? "" : formatUserPlain(String(content || ""));
     const media = renderAttachments(message?.attachments);
     return `${media}${body}`;
   }
 
+  function formatAssistantMarkdown(md) {
+    return parseRichMarkdown(normalizeAssistantMarkdown(md));
+  }
+
   window.SARAH_THREAD_FORMAT = {
     renderAssistantContent,
+    formatAssistantMarkdown,
+    normalizeAssistantMarkdown,
     formatUserPlain,
     formatUserMessage,
     renderAttachments,
+    renderVoiceNotePlayer,
     resolveMediaUrl,
   };
   window.threadImgTryFallback = threadImgTryFallback;

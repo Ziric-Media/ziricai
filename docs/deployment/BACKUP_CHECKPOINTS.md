@@ -1,0 +1,11 @@
+# Spencer GitHub restore points
+
+Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents should append a row after each pushed backup (see `.cursor/rules/spencer-github-backup-cadence.mdc`).
+
+| Date (UTC+2) | Branch | Commit | Notes |
+|--------------|--------|--------|-------|
+| 2026-12-06 | `recovery/sarah-tasks-integration` | *(pending push — see latest on branch after agent commit)* | Sarah voice UX: company Listen/mic, chat media `/content` playback, MK persist UI, news formatting, compose stack, narration player, TTS prefetch |
+
+## Cadence
+
+- Target: **at least every 3 days** while active product work is in progress, or immediately after a large UX deploy tranche when Spencer asks to save.

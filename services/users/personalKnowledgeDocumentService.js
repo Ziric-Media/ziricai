@@ -1,32 +1,43 @@
 /**
- * PSP-02 Phase B — My Knowledge document uploads, extraction, and retrieval.
+ * PSP-02 Phase B + MK-02 — My Knowledge document uploads and metadata API.
  */
 import { randomUUID, createHmac } from "node:crypto";
-import admin from "firebase-admin";
-import { getConfiguredStorageBackend } from "../storage/storageAdapter.js";
-import { hasAdminCredentials } from "../database/firestoreAdmin.js";
-import { getFirebaseProjectId } from "../../js/firebase-config.js";
 import {
     getDoc,
-    setDoc,
     getDocs,
     query,
     queryLimit,
+    deleteDoc,
     personalKnowledgeDocumentRef,
     personalKnowledgeDocumentsCollectionRef,
-    serverTimestamp,
     useAdminBackend,
 } from "../database/firestoreClient.js";
+import { getConfiguredStorageBackend } from "../storage/storageAdapter.js";
+import { hasAdminCredentials } from "../database/firestoreAdmin.js";
+import { getFirebaseProjectId } from "../../js/firebase-config.js";
+import admin from "firebase-admin";
+import { searchPersonalKnowledgeChunks, purgePersonalKnowledgeDocumentChunks } from "./personalKnowledgeChunkService.js";
+import {
+    loadPersonalKnowledgeDocumentRow,
+    savePersonalKnowledgeDocumentRow,
+    normalizePersonalKnowledgeDocRow,
+    memoryKnowledgeDocs,
+    rememberPersonalKnowledgeBytes,
+    forgetPersonalKnowledgeBytes,
+} from "./personalKnowledgeDocumentPipeline.js";
+import {
+    createPersonalKnowledgeProcessingJob,
+    runPersonalKnowledgeDocumentProcessing,
+    retryPersonalKnowledgeDocumentProcessing,
+    getPersonalKnowledgeProcessingJobForDoc,
+} from "./personalKnowledgeProcessingService.js";
 
 const UPLOAD_TTL_MS = 20 * 60 * 1000;
 const MAX_BYTES = 8 * 1024 * 1024;
-const MAX_EXTRACTED_CHARS = 120_000;
 const PREVIEW_CHARS = 480;
 
 /** @type {Map<string, object>} */
 const pendingUploads = new Map();
-/** @type {Map<string, object>} memory docs */
-const memoryDocs = new Map();
 
 function memoryDocKey(uid, docId) {
     return `${uid}:${docId}`;
@@ -48,106 +59,15 @@ function apiBaseUrl() {
 }
 
 function normalizeDocRow(row) {
-    if (!row) return null;
-    return {
-        docId: row.docId,
-        uid: row.uid,
-        fileName: row.fileName || "",
-        mimeType: row.mimeType || "application/octet-stream",
-        byteLength: Number(row.byteLength) || 0,
-        sectionKey: row.sectionKey || null,
-        sarahMayUse: row.sarahMayUse !== false,
-        status: row.status || "pending",
-        textPreview: row.textPreview || "",
-        extractedChars: Number(row.extractedChars) || 0,
-        errorMessage: row.errorMessage || null,
-        storagePath: row.storagePath || null,
-        createdAt: row.createdAt || null,
-        updatedAt: row.updatedAt || null,
-        indexedAt: row.indexedAt || null,
-    };
-}
-
-const INDEXABLE = new Set([
-    "text/plain",
-    "text/markdown",
-    "text/csv",
-    "application/json",
-    "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/msword",
-]);
-
-async function extractTextFromBuffer(buffer, mimeType, fileName = "") {
-    const mime = String(mimeType || "").toLowerCase();
-    const name = String(fileName || "").toLowerCase();
-    if (mime.startsWith("text/") || mime === "application/json") {
-        return String(buffer.toString("utf8") || "").slice(0, MAX_EXTRACTED_CHARS);
-    }
-    if (mime === "application/pdf" || name.endsWith(".pdf")) {
-        const { default: pdfParse } = await import("pdf-parse");
-        const parsed = await pdfParse(buffer);
-        return String(parsed?.text || "").slice(0, MAX_EXTRACTED_CHARS);
-    }
-    if (
-        mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-        name.endsWith(".docx")
-    ) {
-        const mammoth = await import("mammoth");
-        const result = await mammoth.extractRawText({ buffer });
-        return String(result?.value || "").slice(0, MAX_EXTRACTED_CHARS);
-    }
-    if (mime === "application/msword" || name.endsWith(".doc")) {
-        return null;
-    }
-    return null;
-}
-
-async function persistBytesToStorage(uid, docId, buffer, mimeType) {
-    if (!hasAdminCredentials() || !buffer?.length) return null;
-    const projectId = getFirebaseProjectId();
-    const bucketName =
-        String(process.env.FIREBASE_STORAGE_BUCKET || "").trim() || `${projectId}.firebasestorage.app`;
-    const bucket = admin.storage().bucket(bucketName);
-    const token = randomUUID();
-    const objectPath = `personalKnowledge/${uid}/documents/${docId}`;
-    const file = bucket.file(objectPath);
-    await file.save(buffer, {
-        metadata: {
-            contentType: mimeType,
-            metadata: { firebaseStorageDownloadTokens: token },
-        },
-    });
-    const encoded = encodeURIComponent(objectPath);
-    const downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encoded}?alt=media&token=${token}`;
-    return { storagePath: objectPath, downloadUrl };
-}
-
-async function saveDocumentRecord(uid, doc) {
-    const row = { ...doc, uid };
-    if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
-        memoryDocs.set(memoryDocKey(uid, doc.docId), row);
-        return normalizeDocRow(row);
-    }
-    await setDoc(
-        personalKnowledgeDocumentRef(uid, doc.docId),
-        {
-            ...row,
-            updatedAt: serverTimestamp(),
-            createdAt: doc.createdAt ? doc.createdAt : serverTimestamp(),
-        },
-        { merge: true }
-    );
-    const snap = await getDoc(personalKnowledgeDocumentRef(uid, doc.docId));
-    return normalizeDocRow(snap.exists() ? { docId: doc.docId, ...snap.data() } : row);
+    return normalizePersonalKnowledgeDocRow(row);
 }
 
 async function loadDocumentRecord(uid, docId) {
-    if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
-        return normalizeDocRow(memoryDocs.get(memoryDocKey(uid, docId)));
-    }
-    const snap = await getDoc(personalKnowledgeDocumentRef(uid, docId));
-    return snap.exists() ? normalizeDocRow({ docId, ...snap.data() }) : null;
+    return loadPersonalKnowledgeDocumentRow(uid, docId);
+}
+
+async function saveDocumentRecord(uid, doc) {
+    return savePersonalKnowledgeDocumentRow(uid, doc);
 }
 
 /**
@@ -181,12 +101,6 @@ export function createPersonalKnowledgeDocumentUpload(uid, input = {}) {
     return { uploadId, uploadUrl, expiresAt, mimeType, maxBytes: MAX_BYTES, token };
 }
 
-/**
- * @param {string} uid
- * @param {string} uploadId
- * @param {string} token
- * @param {Buffer} body
- */
 export async function completePersonalKnowledgeDocumentUpload(uid, uploadId, token, body) {
     const record = pendingUploads.get(uploadId);
     if (!record) {
@@ -211,62 +125,65 @@ export async function completePersonalKnowledgeDocumentUpload(uid, uploadId, tok
 
     const docId = randomUUID();
     const now = new Date().toISOString();
-    let status = "processing";
-    let extractedText = "";
-    let errorMessage = null;
+    const job = await createPersonalKnowledgeProcessingJob(uid, docId, {
+        fileName: record.fileName,
+        mimeType: record.mimeType,
+    });
 
-    try {
-        if (INDEXABLE.has(record.mimeType) || record.fileName?.match(/\.(txt|md|csv|pdf|docx)$/i)) {
-            extractedText = (await extractTextFromBuffer(body, record.mimeType, record.fileName)) || "";
-            status = extractedText.trim() ? "ready" : "unsupported";
-            if (!extractedText.trim()) {
-                errorMessage = "Could not extract readable text from this file type yet.";
-            }
-        } else {
-            status = "unsupported";
-            errorMessage = "This file type is stored but not indexed yet. Use PDF, Word, or plain text for Sarah search.";
-        }
-    } catch (err) {
-        status = "failed";
-        errorMessage = err?.message || "Indexing failed";
-    }
-
-    let storagePath = null;
-    try {
-        const stored = await persistBytesToStorage(uid, docId, body, record.mimeType);
-        storagePath = stored?.storagePath || null;
-    } catch (err) {
-        console.warn("[personalKnowledge] storage upload:", err?.message || err);
-    }
-
-    const doc = {
+    const shell = {
         docId,
         fileName: record.fileName,
         mimeType: record.mimeType,
         byteLength: size,
         sectionKey: record.sectionKey,
         sarahMayUse: record.sarahMayUse !== false,
-        status,
-        extractedText: extractedText.slice(0, MAX_EXTRACTED_CHARS),
-        textPreview: extractedText.replace(/\s+/g, " ").trim().slice(0, PREVIEW_CHARS),
-        extractedChars: extractedText.length,
-        errorMessage,
-        storagePath,
+        status: "processing",
+        textPreview: "",
+        extractedChars: 0,
+        chunkCount: 0,
+        errorMessage: null,
+        storagePath: null,
+        processingJobId: job.jobId,
+        processingAttempts: 0,
         createdAt: now,
         updatedAt: now,
-        indexedAt: status === "ready" ? now : null,
+        indexedAt: null,
     };
+    await saveDocumentRecord(uid, shell);
+    rememberPersonalKnowledgeBytes(uid, docId, body);
 
-    const saved = await saveDocumentRecord(uid, doc);
+    const { document } = await runPersonalKnowledgeDocumentProcessing(uid, docId, body, {
+        fileName: record.fileName,
+        mimeType: record.mimeType,
+    });
+
     pendingUploads.delete(uploadId);
-    return saved;
+    return document;
+}
+
+export { retryPersonalKnowledgeDocumentProcessing, getPersonalKnowledgeProcessingJobForDoc };
+
+export async function patchPersonalKnowledgeDocument(uid, docId, patch = {}) {
+    const id = String(docId || "").trim();
+    if (!id) {
+        throw Object.assign(new Error("Document id required"), { status: 400, code: "DOC_ID_REQUIRED" });
+    }
+    const current = await loadDocumentRecord(uid, id);
+    if (!current) {
+        throw Object.assign(new Error("Document not found"), { status: 404, code: "DOCUMENT_NOT_FOUND" });
+    }
+    if (patch.sarahMayUse === undefined) {
+        throw Object.assign(new Error("No fields to update"), { status: 400, code: "PATCH_EMPTY" });
+    }
+    const next = { ...current, sarahMayUse: Boolean(patch.sarahMayUse), updatedAt: new Date().toISOString() };
+    return saveDocumentRecord(uid, next);
 }
 
 export async function listPersonalKnowledgeDocuments(uid, { limit = 50 } = {}) {
     const cap = Math.min(Math.max(Number(limit) || 50, 1), 100);
     if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
         const rows = [];
-        for (const [key, row] of memoryDocs) {
+        for (const [key, row] of memoryKnowledgeDocs) {
             if (!key.startsWith(`${uid}:`)) continue;
             rows.push(normalizeDocRow(row));
         }
@@ -282,6 +199,50 @@ export async function listPersonalKnowledgeDocuments(uid, { limit = 50 } = {}) {
 
 export async function getPersonalKnowledgeDocument(uid, docId) {
     return loadDocumentRecord(uid, String(docId || "").trim());
+}
+
+/**
+ * MK-09 — delete document metadata, chunks, in-memory bytes, and Storage object when present.
+ */
+export async function deletePersonalKnowledgeDocument(uid, docId) {
+    const id = String(docId || "").trim();
+    if (!id) throw Object.assign(new Error("Document id required"), { status: 400, code: "DOC_ID_REQUIRED" });
+    const doc = await loadDocumentRecord(uid, id);
+    if (!doc) throw Object.assign(new Error("Document not found"), { status: 404, code: "DOCUMENT_NOT_FOUND" });
+    if (String(doc.uid || uid) !== String(uid)) {
+        throw Object.assign(new Error("Forbidden"), { status: 403, code: "DOCUMENT_FORBIDDEN" });
+    }
+
+    await purgePersonalKnowledgeDocumentChunks(uid, id);
+    forgetPersonalKnowledgeBytes(uid, id);
+
+    if (doc.processingJobId) {
+        try {
+            const { deletePersonalKnowledgeProcessingJob } = await import("./personalKnowledgeProcessingService.js");
+            await deletePersonalKnowledgeProcessingJob(uid, doc.processingJobId);
+        } catch (err) {
+            console.warn("[personalKnowledge] delete processing job:", err?.message || err);
+        }
+    }
+
+    if (doc.storagePath && hasAdminCredentials()) {
+        try {
+            const projectId = getFirebaseProjectId();
+            const bucketName =
+                String(process.env.FIREBASE_STORAGE_BUCKET || "").trim() || `${projectId}.firebasestorage.app`;
+            await admin.storage().bucket(bucketName).file(doc.storagePath).delete({ ignoreNotFound: true });
+        } catch (err) {
+            console.warn("[personalKnowledge] storage delete:", err?.message || err);
+        }
+    }
+
+    if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
+        memoryKnowledgeDocs.delete(memoryDocKey(uid, id));
+    } else {
+        await deleteDoc(personalKnowledgeDocumentRef(uid, id));
+    }
+
+    return { deleted: true, docId: id, fileName: doc.fileName || null };
 }
 
 export async function readPersonalKnowledgeDocumentText(uid, docId) {
@@ -315,7 +276,7 @@ export async function readPersonalKnowledgeDocumentText(uid, docId) {
     }
     let full = "";
     if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
-        full = memoryDocs.get(memoryDocKey(uid, docId))?.extractedText || "";
+        full = memoryKnowledgeDocs.get(memoryDocKey(uid, docId))?.extractedText || "";
     } else {
         const snap = await getDoc(personalKnowledgeDocumentRef(uid, docId));
         full = snap.exists() ? String(snap.data()?.extractedText || "") : "";
@@ -329,16 +290,43 @@ export async function readPersonalKnowledgeDocumentText(uid, docId) {
     };
 }
 
-export async function searchKnowledgeDocuments(uid, queryStr, { limit = 6 } = {}) {
+export async function searchKnowledgeDocuments(uid, queryStr, { limit = 6, docIds = null } = {}) {
     const q = String(queryStr || "").trim().toLowerCase();
     const words = q.split(/\s+/).filter((w) => w.length >= 2);
     const docs = await listPersonalKnowledgeDocuments(uid, { limit: 100 });
+    const allow = Array.isArray(docIds) && docIds.length ? new Set(docIds.map(String)) : null;
+    const eligible = docs.filter(
+        (d) => d.sarahMayUse && d.status === "ready" && (!allow || allow.has(String(d.docId)))
+    );
+    const eligibleDocIds = eligible.map((d) => d.docId);
+    const byId = new Map(eligible.map((d) => [d.docId, d]));
+
+    const chunkHits = eligibleDocIds.length
+        ? await searchPersonalKnowledgeChunks(uid, queryStr, { docIds: eligibleDocIds, limit: Math.min(limit, 12) })
+        : { matches: [] };
+
     const matches = [];
-    for (const doc of docs) {
-        if (!doc.sarahMayUse || doc.status !== "ready") continue;
+    const seen = new Set();
+    for (const hit of chunkHits.matches) {
+        const doc = byId.get(hit.docId);
+        if (!doc || seen.has(hit.docId)) continue;
+        seen.add(hit.docId);
+        matches.push({
+            docId: doc.docId,
+            fileName: doc.fileName,
+            status: doc.status,
+            chunkIndex: hit.chunkIndex ?? null,
+            snippet: hit.snippet || doc.textPreview.slice(0, 320),
+            score: hit.score,
+            matchKind: "chunk",
+        });
+    }
+
+    for (const doc of eligible) {
+        if (seen.has(doc.docId)) continue;
         let extra = "";
         if (getConfiguredStorageBackend() === "memory" || !useAdminBackend()) {
-            extra = memoryDocs.get(memoryDocKey(uid, doc.docId))?.extractedText || "";
+            extra = memoryKnowledgeDocs.get(memoryDocKey(uid, doc.docId))?.extractedText || "";
         } else {
             const snap = await getDoc(personalKnowledgeDocumentRef(uid, doc.docId));
             extra = snap.exists() ? String(snap.data()?.extractedText || "") : "";
@@ -356,6 +344,7 @@ export async function searchKnowledgeDocuments(uid, queryStr, { limit = 6 } = {}
             status: doc.status,
             snippet: doc.textPreview.slice(0, 320),
             score,
+            matchKind: "keyword",
         });
     }
     matches.sort((a, b) => b.score - a.score);
