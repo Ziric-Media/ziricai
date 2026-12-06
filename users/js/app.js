@@ -2605,6 +2605,12 @@ function psiFormatAudioTime(sec) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+function setPsiNarrationPreparing(preparing) {
+  const on = Boolean(preparing);
+  document.getElementById('psiNarrationOverlay')?.classList.toggle('is-preparing', on);
+  document.getElementById('psiNarrationAvatarStage')?.classList.toggle('is-preparing', on);
+}
+
 function bindPsiNarrationOverlayOnce() {
   if (psiNarrationBound) return;
   psiNarrationBound = true;
@@ -2627,6 +2633,7 @@ function bindPsiNarrationOverlayOnce() {
     }
     overlay?.classList.remove('is-speaking');
     document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
+    setPsiNarrationPreparing(false);
     overlay?.classList.add('hidden');
     overlay?.setAttribute('aria-hidden', 'true');
   };
@@ -2658,6 +2665,7 @@ function bindPsiNarrationOverlayOnce() {
   audio?.addEventListener('loadedmetadata', () => {
     if (durationEl) durationEl.textContent = psiFormatAudioTime(audio.duration);
     loadingEl?.classList.add('hidden');
+    setPsiNarrationPreparing(false);
   });
   audio?.addEventListener('ended', close);
 }
@@ -2683,6 +2691,7 @@ async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
     if (playBtn) playBtn.textContent = '▶';
     if (res?.audioBase64) {
       loadingEl?.classList.add('hidden');
+      setPsiNarrationPreparing(false);
       applyPsiNarrationAudioPayload(res);
       try {
         await audio.play();
@@ -2692,10 +2701,12 @@ async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
       return res;
     }
     loadingEl?.classList.remove('hidden');
+    setPsiNarrationPreparing(true);
   }
   res = await fetchPersonalSarahSpeech(text);
   if (res.error) {
     if (!prefetchOnly) {
+      setPsiNarrationPreparing(false);
       overlay.classList.add('hidden');
       showProtoToast(res.error);
     }
@@ -2704,6 +2715,7 @@ async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
   applyPsiNarrationAudioPayload(res);
   if (!prefetchOnly) {
     loadingEl?.classList.add('hidden');
+    setPsiNarrationPreparing(false);
     try {
       await audio.play();
     } catch {
@@ -2736,6 +2748,53 @@ function flagLatestAssistantVoiceDelivery(messages) {
   return list;
 }
 
+function userMessageHasAudioAttachment(attachments) {
+  return (
+    Array.isArray(attachments) &&
+    attachments.some((a) => {
+      const mime = String(a?.mimeType || a?.type || '').toLowerCase();
+      const kind = String(a?.kind || '').toLowerCase();
+      return mime.startsWith('audio/') || kind === 'audio';
+    })
+  );
+}
+
+function sanitizeUserMessageContentForDisplay(content, attachments) {
+  if (!userMessageHasAudioAttachment(attachments)) return content;
+  return '';
+}
+
+function applyCompanySarahSendResult(companyId, res) {
+  const rt = getSarahRuntime();
+  const thread = rt.threads[companyId];
+  if (!thread) return;
+  const payload = res?.data || {};
+  if (payload.messages?.length) {
+    thread.messages = flagLatestAssistantVoiceDelivery(mapApiMessagesToThread(payload.messages));
+    return;
+  }
+  if (payload.reply) {
+    thread.messages = flagLatestAssistantVoiceDelivery([
+      ...thread.messages,
+      {
+        role: 'assistant',
+        markdown: payload.reply,
+        content: payload.reply,
+      },
+    ]);
+    return;
+  }
+  if (payload.humanActive) {
+    thread.messages.push({
+      role: 'assistant',
+      markdown:
+        '**A team member will take over** — Sarah has paused auto-replies while your school staff respond.',
+      deliveryMode: 'read',
+      deliveryChoice: false,
+    });
+  }
+}
+
 function setPersonalMessageDeliveryMode(threadId, messageIndex, mode) {
   const rt = getSarahRuntime();
   const thread = rt.threads[threadId];
@@ -2759,9 +2818,13 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
     </article>`;
   }
   if (message.role === 'user') {
+    const displayUser = {
+      ...message,
+      content: sanitizeUserMessageContentForDisplay(message.content, message.attachments),
+    };
     const userHtml = fmt?.formatUserMessage
-      ? fmt.formatUserMessage(message)
-      : escapeHtml(message.content || '');
+      ? fmt.formatUserMessage(displayUser)
+      : escapeHtml(displayUser.content || '');
     return `<article class="thread-turn thread-turn--user">
       <div class="thread-msg thread-msg--user">${userHtml}</div>
     </article>`;
@@ -4111,10 +4174,11 @@ function mapApiMessagesToThread(messages) {
         attachments: Array.isArray(m.attachments) ? m.attachments : [],
       };
     }
+    const attachments = Array.isArray(m.attachments) ? m.attachments : [];
     return {
       role: 'user',
-      content: m.content,
-      attachments: m.attachments || [],
+      content: sanitizeUserMessageContentForDisplay(m.content, attachments),
+      attachments,
     };
   });
 }
@@ -4412,7 +4476,7 @@ async function loadCompanyThreadFromApiIfNeeded() {
       return false;
     }
     const payload = res.data || {};
-    const messages = mapApiMessagesToThread(payload.messages);
+    const messages = flagLatestAssistantVoiceDelivery(mapApiMessagesToThread(payload.messages));
     const name =
       payload.conversation?.companyName || chat?.name || discoverCo?.name || companyId;
     rt.threads[companyId] = {
@@ -5060,40 +5124,89 @@ function renderComposePendingStrip(bucket, hostId) {
   });
 }
 
-async function uploadComposePending(bucket) {
-  if (!window.SarahLive?.uploadChatMedia) return bucket.items.filter((i) => i.attachment).map((i) => i.attachment);
+function optimisticUserAttachmentsFromPendingItems(items) {
+  return (items || [])
+    .filter((item) => item && !item.error)
+    .map((item) => {
+      if (item.attachment) return { ...item.attachment };
+      const mime = item.file?.type || 'application/octet-stream';
+      const name = item.file?.name || 'attachment';
+      if (item.previewUrl) {
+        return {
+          url: item.previewUrl,
+          mimeType: mime,
+          name,
+          kind: item.kind || 'file',
+          optimistic: true,
+        };
+      }
+      return { mimeType: mime, name, kind: item.kind || 'file', optimistic: true };
+    });
+}
+
+async function uploadComposePendingItems(items, { silent = false } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!window.SarahLive?.uploadChatMedia) {
+    return list.filter((i) => i.attachment).map((i) => i.attachment);
+  }
   const out = [];
-  for (const item of bucket.items) {
+  for (const item of list) {
     if (item.attachment) {
       out.push(item.attachment);
       continue;
     }
     if (!item.file || item.error) continue;
-    item.uploading = true;
-    const res = await window.SarahLive.uploadChatMedia(item.file);
-    item.uploading = false;
-    if (res.error || !res.attachment) {
-      item.error = res.error || 'Upload failed';
-      showProtoToast(item.error);
-      continue;
+    if (!item.uploadPromise) {
+      item.uploading = true;
+      item.uploadPromise = window.SarahLive.uploadChatMedia(item.file)
+        .then((res) => {
+          item.uploading = false;
+          if (res.error || !res.attachment) {
+            item.error = res.error || 'Upload failed';
+            if (!silent) showProtoToast(item.error);
+            return res;
+          }
+          item.attachment = res.attachment;
+          return res;
+        })
+        .catch((err) => {
+          item.uploading = false;
+          item.error = err?.message || 'Upload failed';
+          if (!silent) showProtoToast(item.error);
+          return { error: item.error };
+        });
     }
-    item.attachment = res.attachment;
-    out.push(res.attachment);
+    const res = await item.uploadPromise;
+    if (res?.attachment) out.push(res.attachment);
   }
   return out;
 }
 
+async function uploadComposePending(bucket, options = {}) {
+  return uploadComposePendingItems(bucket.items, options);
+}
+
 async function preuploadComposePendingItem(item) {
-  if (!item?.file || item.attachment || item.uploading || item.error) return;
+  if (!item?.file || item.attachment || item.error) return;
   if (!window.SarahLive?.uploadChatMedia) return;
+  if (item.uploadPromise) return item.uploadPromise;
   item.uploading = true;
-  const res = await window.SarahLive.uploadChatMedia(item.file);
-  item.uploading = false;
-  if (res.error || !res.attachment) {
-    item.error = res.error || 'Upload failed';
-    return;
-  }
-  item.attachment = res.attachment;
+  item.uploadPromise = window.SarahLive.uploadChatMedia(item.file)
+    .then((res) => {
+      item.uploading = false;
+      if (res.error || !res.attachment) {
+        item.error = res.error || 'Upload failed';
+        return res;
+      }
+      item.attachment = res.attachment;
+      return res;
+    })
+    .catch((err) => {
+      item.uploading = false;
+      item.error = err?.message || 'Upload failed';
+      return { error: item.error };
+    });
+  return item.uploadPromise;
 }
 
 function addFilesToComposePending(files, bucket, hostId) {
@@ -5317,6 +5430,9 @@ function renderThreadVoiceDraftUi(scope) {
     });
     addFilesToComposePending([file], bucket, composePendingHostId(scope));
     clearThreadVoiceDraft(scope);
+    const form =
+      scope === 'personal' ? document.getElementById('personalChatForm') : document.getElementById('threadComposeForm');
+    window.requestAnimationFrame(() => form?.requestSubmit());
   });
 }
 
@@ -5464,8 +5580,8 @@ async function deliverPersonalSarahMessage(text, opts) {
   const trimmed = String(text || '').trim();
   const pendingBucket = opts?.fromHomeCompose ? personalComposePending : threadComposePending;
   const pendingHost = opts?.fromHomeCompose ? 'personalComposePending' : 'threadComposePending';
-  const attachments = await uploadComposePending(pendingBucket);
-  if (!trimmed && !attachments.length) return null;
+  const pendingSnapshot = [...pendingBucket.items];
+  if (!trimmed && !pendingSnapshot.length) return null;
   if (personalSarahSending) return null;
   const work = Boolean(opts && opts.work);
   const isRetry = Boolean(opts && opts.retry);
@@ -5495,8 +5611,13 @@ async function deliverPersonalSarahMessage(text, opts) {
     if (!isRetry) {
       const rt = getSarahRuntime();
       const thread = rt.threads[threadId];
+      const optimisticAttachments = optimisticUserAttachmentsFromPendingItems(pendingSnapshot);
       if (thread) {
-        thread.messages.push({ role: 'user', content: trimmed, attachments: [...attachments] });
+        thread.messages.push({
+          role: 'user',
+          content: trimmed,
+          attachments: optimisticAttachments,
+        });
       } else {
         pushPersonalUserMessage(threadId, trimmed);
       }
@@ -5509,55 +5630,76 @@ async function deliverPersonalSarahMessage(text, opts) {
       renderThread();
     }
     setPersonalSarahComposeBusy(true);
-    const res = await window.SarahLive.sendPersonalMessage(trimmed, { work, sessionId: threadId, attachments });
-    setPersonalSarahComposeBusy(false);
-    removeThinkingBubble(threadId);
-    if (res.error) {
-      const rt = getSarahRuntime();
-      const thread = rt.threads[threadId];
-      if (thread && isRetry) {
-        const msgs = thread.messages;
-        if (msgs.length && msgs[msgs.length - 1]?.role === 'user') msgs.pop();
+    try {
+      const attachments = await uploadComposePendingItems(pendingSnapshot);
+      if (!trimmed && !attachments.length) {
+        removeThinkingBubble(threadId);
+        showProtoToast('Voice note could not be uploaded. Try again.');
+        renderThread();
+        return threadId;
       }
-      if (res.code === 'CHAT_QUOTA_EXCEEDED') {
-        const limit = res.quota?.limit ?? 'your plan';
-        const usage = res.quota?.usage ?? '';
-        thread?.messages.push({
-          role: 'assistant',
-          markdown: `**Daily chat limit reached** — ${usage ? `${usage}/` : ''}${limit} Personal Sarah chats today. Try again tomorrow.`,
-        });
-        showProtoToast('Daily Personal Sarah chat limit reached.');
-      } else if (res.code === 'CREDITS_EXHAUSTED') {
-        thread?.messages.push({
-          role: 'assistant',
-          markdown:
-            '**AI credits used up** for this billing period. Open **Profile → Billing** to buy a top-up, or wait until your plan renews. Sarah Work is paused until you have credits again.',
-        });
-        showProtoToast('AI credits exhausted — top up or wait for renewal.');
-        void refreshSarahPlanUsageUi(['profile', 'account', 'billing']);
-        setRoute('home');
-        setMySarahPanel('billing');
+      const res = await window.SarahLive.sendPersonalMessage(trimmed, { work, sessionId: threadId, attachments });
+      removeThinkingBubble(threadId);
+      if (res.error) {
+        const rt = getSarahRuntime();
+        const thread = rt.threads[threadId];
+        if (thread && isRetry) {
+          const msgs = thread.messages;
+          if (msgs.length && msgs[msgs.length - 1]?.role === 'user') msgs.pop();
+        }
+        if (res.code === 'CHAT_QUOTA_EXCEEDED') {
+          const limit = res.quota?.limit ?? 'your plan';
+          const usage = res.quota?.usage ?? '';
+          thread?.messages.push({
+            role: 'assistant',
+            markdown: `**Daily chat limit reached** — ${usage ? `${usage}/` : ''}${limit} Personal Sarah chats today. Try again tomorrow.`,
+          });
+          showProtoToast('Daily Personal Sarah chat limit reached.');
+        } else if (res.code === 'CREDITS_EXHAUSTED') {
+          thread?.messages.push({
+            role: 'assistant',
+            markdown:
+              '**AI credits used up** for this billing period. Open **Profile → Billing** to buy a top-up, or wait until your plan renews. Sarah Work is paused until you have credits again.',
+          });
+          showProtoToast('AI credits exhausted — top up or wait for renewal.');
+          void refreshSarahPlanUsageUi(['profile', 'account', 'billing']);
+          setRoute('home');
+          setMySarahPanel('billing');
+        } else {
+          thread?.messages.push({
+            role: 'assistant',
+            markdown: `**Could not reach Sarah** — ${res.error}`,
+            retryable: true,
+            retryText: trimmed,
+          });
+          showProtoToast(res.error);
+        }
       } else {
-        thread?.messages.push({
-          role: 'assistant',
-          markdown: `**Could not reach Sarah** — ${res.error}`,
-          retryable: true,
-          retryText: trimmed,
-        });
-        showProtoToast(res.error);
+        pushPersonalAssistantReply(threadId, res.reply, res.creditsLast, res.recommendationsUi);
+        const rt = getSarahRuntime();
+        const thread = rt.threads[threadId];
+        if (thread) thread.lastMessageAt = Date.now();
+        if (res.workCompleted) {
+          thread && (thread.workCompleted = true);
+          showProtoToast('Sarah Work task completed — see My Notifications.');
+          void refreshLiveNotifications();
+        }
+        void applyPersonalReminderSideEffects(res.actions, trimmed);
+        void refreshSarahPlanUsageUi();
       }
-    } else {
-      pushPersonalAssistantReply(threadId, res.reply, res.creditsLast, res.recommendationsUi);
+    } catch (err) {
+      removeThinkingBubble(threadId);
       const rt = getSarahRuntime();
       const thread = rt.threads[threadId];
-      if (thread) thread.lastMessageAt = Date.now();
-      if (res.workCompleted) {
-        thread && (thread.workCompleted = true);
-        showProtoToast('Sarah Work task completed — see My Notifications.');
-        void refreshLiveNotifications();
-      }
-      void applyPersonalReminderSideEffects(res.actions, trimmed);
-      void refreshSarahPlanUsageUi();
+      thread?.messages.push({
+        role: 'assistant',
+        markdown: `**Could not reach Sarah** — ${err?.message || 'Send failed'}`,
+        retryable: true,
+        retryText: trimmed,
+      });
+      showProtoToast(err?.message || 'Send failed');
+    } finally {
+      setPersonalSarahComposeBusy(false);
     }
     renderThread();
     renderMsDrawerRecents();
@@ -7362,8 +7504,9 @@ function openCompanySarahChat(companyId, triggerEl) {
   // Public Discover can be browsed signed out; chatting with Company Sarah needs an account.
   if (company.live && !requireLiveSignIn('chat with this business')) return;
   primeCompanyThreadForOpen(company);
+  const chatId = resolveLiveCompanySarahId(company.id);
   upsertRuntimeChat({
-    id: company.id,
+    id: chatId,
     name: company.name,
     preview: `Hi ${MOCK_USER.name}, I'm Sarah from ${company.name}…`,
     time: 'Now',
@@ -13955,6 +14098,16 @@ const SARAH_TIER_SKU = {
   ultimate: 'rs02.sarah.ultimate.zar.monthly',
 };
 
+const SARAH_TIER_RANK = { free: 0, plus: 1, premium: 2, ultimate: 3 };
+
+function sarahTierRankFromSku(skuId) {
+  const id = String(skuId || '').toLowerCase();
+  for (const [tier, rank] of Object.entries(SARAH_TIER_RANK)) {
+    if (id.includes(`.${tier}.`)) return rank;
+  }
+  return 0;
+}
+
 const SARAH_DEFAULT_TOPUP_SKU = 'rs06.credits.consumer.500.zar';
 
 async function maybeCompleteCheckoutReturn() {
@@ -14834,7 +14987,19 @@ async function renderMySarahBilling() {
         showProtoToast('Paid checkout is not configured on this server yet.');
         return;
       }
-      const res = await window.SarahLive.checkoutConsumerPlan(sku);
+      let userConfirmedDowngrade = false;
+      const targetRank = sarahTierRankFromSku(sku);
+      const currentRank = sarahTierRankFromSku(currentSku);
+      if (targetRank < currentRank) {
+        const targetTier = MOCK_SARAH_BILLING_TIERS.find((t) => SARAH_TIER_SKU[t.id] === sku);
+        const label = targetTier?.name || 'this plan';
+        const ok = window.confirm(
+          `Switch to ${label}? This lowers your Sarah plan and limits. Only continue if you chose this yourself.`
+        );
+        if (!ok) return;
+        userConfirmedDowngrade = true;
+      }
+      const res = await window.SarahLive.checkoutConsumerPlan(sku, { userConfirmedDowngrade });
       if (res.error) {
         showProtoToast(res.error);
         return;
@@ -17046,16 +17211,27 @@ function init() {
     if (ctx.kind === 'company' && ctx.api && consumerChatLiveActive()) {
       const companyId = resolveLiveCompanySarahId(ctx.companyId || ctx.id);
       if (!companyId) return;
-      const attachments = await uploadComposePending(threadComposePending);
-      if (!text && !attachments.length) return;
+      const pendingSnapshot = [...threadComposePending.items];
+      if (!text && !pendingSnapshot.length) return;
       const thread = ensureActiveCompanyThreadRecord(companyId);
-      thread.messages.push({ role: 'user', content: text, attachments: [...attachments] });
+      thread.messages.push({
+        role: 'user',
+        content: text,
+        attachments: optimisticUserAttachmentsFromPendingItems(pendingSnapshot),
+      });
       pushThinkingToThread(companyId);
       if (input) input.value = '';
       clearComposePending(threadComposePending, 'threadComposePending');
       renderThread();
       setPersonalSarahComposeBusy(true);
       try {
+        const attachments = await uploadComposePendingItems(pendingSnapshot);
+        if (!text && !attachments.length) {
+          removeThinkingBubble(companyId);
+          showProtoToast('Voice note could not be uploaded. Try again.');
+          renderThread();
+          return;
+        }
         const res = await window.SarahLive.sendCompanyMessage(companyId, { message: text, attachments });
         removeThinkingBubble(companyId);
         if (res.error) {
@@ -17063,20 +17239,26 @@ function init() {
           thread.messages.push({
             role: 'assistant',
             markdown: `**Could not reach Sarah** — ${res.error}`,
+            deliveryMode: 'read',
           });
           renderThread();
           return;
         }
         const payload = res.data || {};
         applyCompanySarahUiHints(payload.uiHints, companyId);
-        const rt = getSarahRuntime();
-        if (payload.messages && rt.threads[companyId]) {
-          rt.threads[companyId].messages = flagLatestAssistantVoiceDelivery(
-            mapApiMessagesToThread(payload.messages)
-          );
-        } else {
+        applyCompanySarahSendResult(companyId, res);
+        if (!res.data?.messages?.length && !res.data?.reply) {
           await loadCompanyThreadFromApiIfNeeded();
         }
+        renderThread();
+      } catch (err) {
+        removeThinkingBubble(companyId);
+        thread.messages.push({
+          role: 'assistant',
+          markdown: `**Could not reach Sarah** — ${err?.message || 'Send failed'}`,
+          deliveryMode: 'read',
+        });
+        showProtoToast(err?.message || 'Send failed');
         renderThread();
       } finally {
         setPersonalSarahComposeBusy(false);

@@ -2650,8 +2650,8 @@ body.is-feed-comment-open {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(12px);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
 }
 .psi-narration-overlay.hidden {
   display: none !important;
@@ -2660,9 +2660,9 @@ body.is-feed-comment-open {
   width: min(100%, 360px);
   border-radius: 28px;
   padding: 20px 18px 24px;
-  background: linear-gradient(165deg, rgba(30, 27, 75, 0.92), rgba(76, 29, 149, 0.88));
+  background: linear-gradient(135deg, #6d28d9 0%, #7c5cff 45%, #a78bfa 100%);
   color: #fff;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.45);
+  box-shadow: 0 24px 48px rgba(109, 40, 217, 0.38);
   text-align: center;
   position: relative;
 }
@@ -2748,16 +2748,47 @@ body.is-feed-comment-open {
   width: 100%;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.28);
   margin: 12px 0 6px;
   overflow: hidden;
+  position: relative;
 }
 .psi-narration-progress-fill {
   height: 100%;
   width: 0%;
-  background: #38bdf8;
+  background: rgba(255, 255, 255, 0.95);
   border-radius: inherit;
   transition: width 0.15s linear;
+}
+.psi-narration-overlay.is-preparing .psi-narration-progress-fill {
+  width: 38% !important;
+  transition: none;
+  animation: psiNarrationPrepSweep 1.35s ease-in-out infinite;
+}
+@keyframes psiNarrationPrepSweep {
+  0% { transform: translateX(-120%); opacity: 0.65; }
+  50% { opacity: 1; }
+  100% { transform: translateX(320%); opacity: 0.65; }
+}
+.psi-narration-avatar-stage.is-preparing .psi-narration-ring {
+  opacity: 1;
+  border-color: rgba(255, 255, 255, 0.42);
+  animation: psiNarrationPrepRing 2.4s ease-out infinite;
+}
+.psi-narration-avatar-stage.is-preparing .psi-narration-ring--b {
+  animation-delay: 0.55s;
+}
+.psi-narration-avatar-stage.is-preparing .psi-narration-avatar {
+  animation: psiNarrationPrepPulse 1.5s ease-in-out infinite;
+}
+@keyframes psiNarrationPrepRing {
+  0% { opacity: 0.55; transform: scale(0.9); }
+  70% { opacity: 0; transform: scale(1.12); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+@keyframes psiNarrationPrepPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 12px 36px rgba(91, 33, 182, 0.35); }
+  50% { transform: scale(1.045); box-shadow: 0 16px 44px rgba(255, 255, 255, 0.28); }
 }
 .psi-narration-times {
   display: flex;
@@ -2775,6 +2806,11 @@ body.is-feed-comment-open {
   color: #fff;
   font-size: 1.25rem;
   cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+.psi-narration-overlay.is-preparing .psi-narration-play {
+  opacity: 0.5;
+  pointer-events: none;
 }
 .psi-narration-close {
   position: absolute;
@@ -2789,10 +2825,44 @@ body.is-feed-comment-open {
   font-size: 1.1rem;
   cursor: pointer;
 }
-.psi-narration-loading {
+.psi-narration-preparing {
+  margin: 4px 0 10px;
+}
+.psi-narration-preparing.hidden {
+  display: none !important;
+}
+.psi-narration-preparing-eq {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  margin-bottom: 10px;
+}
+.psi-narration-preparing-eq span {
+  display: block;
+  width: 5px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  transform-origin: center bottom;
+  animation: psiNarrationEqBar 0.85s ease-in-out infinite;
+}
+.psi-narration-preparing-eq span:nth-child(1) { animation-delay: 0s; }
+.psi-narration-preparing-eq span:nth-child(2) { animation-delay: 0.12s; }
+.psi-narration-preparing-eq span:nth-child(3) { animation-delay: 0.24s; }
+.psi-narration-preparing-eq span:nth-child(4) { animation-delay: 0.36s; }
+.psi-narration-preparing-eq span:nth-child(5) { animation-delay: 0.18s; }
+@keyframes psiNarrationEqBar {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.72; }
+  50% { transform: scaleY(1.15); opacity: 1; }
+}
+.psi-narration-preparing-label {
+  margin: 0;
   font-size: 0.85rem;
-  opacity: 0.9;
-  margin: 8px 0;
+  font-weight: 500;
+  opacity: 0.95;
+  letter-spacing: 0.02em;
 }
 
 .thread-voice-compose-bar {

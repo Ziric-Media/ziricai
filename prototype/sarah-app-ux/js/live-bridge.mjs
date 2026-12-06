@@ -1214,7 +1214,11 @@ export async function checkoutConsumerPlan(skuId, opts = {}) {
   const res = await apiRequest('/api/revenue/subscription/checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skuId: id, returnUrl: returnUrl || undefined }),
+    body: JSON.stringify({
+      skuId: id,
+      returnUrl: returnUrl || undefined,
+      userConfirmedDowngrade: Boolean(opts.userConfirmedDowngrade),
+    }),
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   const data = res.data || {};

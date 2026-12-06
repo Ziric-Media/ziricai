@@ -1268,7 +1268,12 @@
         <span class="psi-narration-ring psi-narration-ring--b" aria-hidden="true"></span>
         <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="120" height="120" decoding="async" />
       </div>
-      <p class="psi-narration-loading hidden" id="psiNarrationLoading">Preparing audio…</p>
+      <div class="psi-narration-preparing hidden" id="psiNarrationLoading" role="status" aria-live="polite">
+        <div class="psi-narration-preparing-eq" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <p class="psi-narration-preparing-label">Preparing audio…</p>
+      </div>
       <div class="psi-narration-progress" aria-hidden="true"><div class="psi-narration-progress-fill" id="psiNarrationProgress"></div></div>
       <div class="psi-narration-times">
         <span id="psiNarrationElapsed">0:00</span>

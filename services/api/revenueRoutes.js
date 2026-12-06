@@ -84,6 +84,7 @@ export function mountRevenueRoutes(app) {
                 email: req.consumerAuth.email || req.body?.email,
                 returnUrl: req.body?.returnUrl,
                 provider: req.body?.provider,
+                userConfirmedDowngrade: Boolean(req.body?.userConfirmedDowngrade),
             });
             res.status(result.completed ? 201 : 200).json(result);
         } catch (err) {

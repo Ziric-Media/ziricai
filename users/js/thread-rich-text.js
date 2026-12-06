@@ -612,12 +612,27 @@
       .join('');
   }
 
+  function userHasAudioAttachment(attachments) {
+    return (
+      Array.isArray(attachments) &&
+      attachments.some((a) => {
+        const mime = String(a?.mimeType || a?.type || "").toLowerCase();
+        const kind = String(a?.kind || "").toLowerCase();
+        return mime.startsWith("audio/") || kind === "audio";
+      })
+    );
+  }
+
   function formatUserMessage(message) {
     const content =
       message && typeof message === "object" && message.content != null ? message.content : message;
-    const body =
-      content && typeof content === "object" ? "" : formatUserPlain(String(content || ""));
-    const media = renderAttachments(message?.attachments);
+    const attachments = message?.attachments;
+    let text = content && typeof content === "object" ? "" : String(content || "").trim();
+    if (userHasAudioAttachment(attachments)) {
+      text = "";
+    }
+    const body = text ? formatUserPlain(text) : "";
+    const media = renderAttachments(attachments);
     return `${media}${body}`;
   }
 

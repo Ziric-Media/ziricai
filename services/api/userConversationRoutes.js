@@ -99,7 +99,10 @@ export function mountUserConversationRoutes(app, deps = {}) {
                 const uid = req.consumerAuth.uid;
                 const companyId = req.params.companyId;
                 const message = req.body?.message;
-                const result = await sendCompanySarahMessage(uid, companyId, message, profileFromReq(req));
+                const attachments = Array.isArray(req.body?.attachments) ? req.body.attachments : [];
+                const result = await sendCompanySarahMessage(uid, companyId, message, profileFromReq(req), {
+                    attachments,
+                });
                 res.json(result);
             } catch (err) {
                 res.status(err.status || 500).json({
