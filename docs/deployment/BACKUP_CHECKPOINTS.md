@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-07 | `recovery/sarah-tasks-integration` | `caa8f76` | Company voice = Personal Listen/Read; hide voice transcripts; subscription change guards; whiter narration overlay; optimistic voice post |
 | 2026-12-06 | `recovery/sarah-tasks-integration` | `355b4a7` | Sarah voice UX: company Listen/mic, chat media `/content` playback, MK persist UI, news formatting, compose stack, narration player, TTS prefetch |
 
 ## Cadence
