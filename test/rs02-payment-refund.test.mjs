@@ -70,7 +70,8 @@ const sig = createHmac("sha512", process.env.PAYSTACK_SECRET_KEY).update(refundB
 const out = await handlePaystackCheckoutWebhook(refundBuf, sig);
 assert.equal(out.handled, true);
 sub = await getConsumerSubscription(uid);
-assert.equal(sub.skuId, DEFAULT_CONSUMER_SKU);
+assert.equal(sub.skuId, "rs02.sarah.plus.zar.monthly", "refund must not silently downgrade SKU");
+assert.equal(sub.status, "past_due");
 const ledger = await getConsumerPaymentByReference(started.reference);
 assert.equal(ledger.status, "revoked");
 

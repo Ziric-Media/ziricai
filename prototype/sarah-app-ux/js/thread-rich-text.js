@@ -310,8 +310,14 @@
         if (!src && att.url) src = resolveMediaUrl(att.url);
         if (!src) return "";
         const name = att.name || att.fileName || "";
+        const urlLower = String(att.url || att.src || src || "").toLowerCase();
+        const nameLower = String(name || "").toLowerCase();
         const isAudio =
-          mime.startsWith("audio/") || att.kind === "audio" || (att.kind === "file" && mime.startsWith("audio/"));
+          mime.startsWith("audio/") ||
+          att.kind === "audio" ||
+          (att.kind === "file" && mime.startsWith("audio/")) ||
+          /\.(webm|ogg|m4a|mp3|wav|opus)(\?|$)/.test(urlLower) ||
+          /\.(webm|ogg|m4a|mp3|wav)(\?|$)/.test(nameLower);
         if (mime.startsWith("video/") || att.kind === "video") {
           return renderVideoFigure(src, name);
         }
@@ -618,7 +624,10 @@
       attachments.some((a) => {
         const mime = String(a?.mimeType || a?.type || "").toLowerCase();
         const kind = String(a?.kind || "").toLowerCase();
-        return mime.startsWith("audio/") || kind === "audio";
+        const url = String(a?.url || a?.src || "").toLowerCase();
+        const name = String(a?.name || a?.fileName || "").toLowerCase();
+        if (mime.startsWith("audio/") || kind === "audio") return true;
+        return /\.(webm|ogg|m4a|mp3|wav|opus)(\?|$)/.test(url) || /\.(webm|ogg|m4a|mp3|wav)(\?|$)/.test(name);
       })
     );
   }
@@ -629,6 +638,8 @@
     const attachments = message?.attachments;
     let text = content && typeof content === "object" ? "" : String(content || "").trim();
     if (userHasAudioAttachment(attachments)) {
+      text = "";
+    } else if (/^\[Voice note\]/i.test(text)) {
       text = "";
     }
     const body = text ? formatUserPlain(text) : "";

@@ -211,6 +211,33 @@ export async function updateConsumerProfile(uid, patch = {}) {
     return getConsumerProfile(uid);
 }
 
+/**
+ * Denormalized Sarah commercial snapshot (recovery hint — authoritative source is networkConsumerSubscriptions).
+ * @param {string} uid
+ * @param {{ sarahSkuId?: string, planStatus?: string, paymentReference?: string|null, grantedBy?: string|null }} commercial
+ */
+export async function patchConsumerProfileCommercial(uid, commercial = {}) {
+    if (!uid) return null;
+    const sku = commercial.sarahSkuId ? String(commercial.sarahSkuId).trim() : "";
+    const payload = {
+        commercial: {
+            sarahSkuId: sku || null,
+            planStatus: commercial.planStatus ? String(commercial.planStatus) : null,
+            paymentReference: commercial.paymentReference || null,
+            grantedBy: commercial.grantedBy || null,
+            subscriptionUpdatedAt: new Date().toISOString(),
+        },
+    };
+    if (getConfiguredStorageBackend() === "memory") {
+        const current = memoryConsumerProfiles.get(uid) || { uid };
+        const next = { ...current, ...payload, updatedAt: Date.now() };
+        memoryConsumerProfiles.set(uid, next);
+        return next;
+    }
+    await setDoc(userProfileRef(uid), { ...payload, updatedAt: serverTimestamp() }, { merge: true });
+    return getConsumerProfile(uid);
+}
+
 export function consumerCollectionPathsForDocs() {
     return {
         userProfiles: `${ROOT.USER_PROFILES}/{uid}`,

@@ -2754,14 +2754,22 @@ function userMessageHasAudioAttachment(attachments) {
     attachments.some((a) => {
       const mime = String(a?.mimeType || a?.type || '').toLowerCase();
       const kind = String(a?.kind || '').toLowerCase();
-      return mime.startsWith('audio/') || kind === 'audio';
+      const url = String(a?.url || a?.src || '').toLowerCase();
+      const name = String(a?.name || a?.fileName || '').toLowerCase();
+      if (mime.startsWith('audio/') || kind === 'audio') return true;
+      return /\.(webm|ogg|m4a|mp3|wav|opus)(\?|$)/.test(url) || /\.(webm|ogg|m4a|mp3|wav)(\?|$)/.test(name);
     })
   );
 }
 
+function isVoiceNoteTranscriptContent(content) {
+  return /^\[Voice note\]/i.test(String(content || '').trim());
+}
+
 function sanitizeUserMessageContentForDisplay(content, attachments) {
-  if (!userMessageHasAudioAttachment(attachments)) return content;
-  return '';
+  if (userMessageHasAudioAttachment(attachments)) return '';
+  if (isVoiceNoteTranscriptContent(content)) return '';
+  return content;
 }
 
 function applyCompanySarahSendResult(companyId, res) {

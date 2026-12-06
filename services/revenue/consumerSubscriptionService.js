@@ -6,6 +6,7 @@ import { createNetworkCollection } from "../network/networkCollectionStore.js";
 import { getCatalogueSku, getEntitlementTemplate } from "./catalogueService.js";
 import { DEFAULT_CONSUMER_SKU } from "./legacyPlanAliases.js";
 import { isConsumerSkuDowngrade } from "./consumerSkuTier.js";
+import { getConsumerProfile, patchConsumerProfileCommercial } from "../users/consumerProfileService.js";
 
 const col = createNetworkCollection(NETWORK_COLLECTIONS.CONSUMER_SUBSCRIPTIONS);
 
@@ -27,7 +28,31 @@ function periodForMonthly(now = new Date()) {
 /** @param {string} uid */
 export async function getConsumerSubscription(uid) {
     if (!uid) return null;
-    const row = await col.get(docId(uid));
+    let row = await col.get(docId(uid));
+    if (!row) {
+        const profile = await getConsumerProfile(uid).catch(() => null);
+        const backupSku = String(profile?.commercial?.sarahSkuId || "").trim();
+        const backupCatalogue = backupSku ? getCatalogueSku(backupSku) : null;
+        if (backupSku && backupCatalogue && (backupCatalogue.amountCents || 0) > 0) {
+            const recovered = {
+                uid,
+                skuId: backupSku,
+                productId: backupCatalogue.productId,
+                status: profile?.commercial?.planStatus === "past_due" ? "past_due" : "active",
+                amountCents: backupCatalogue.amountCents,
+                currency: backupCatalogue.currency || "ZAR",
+                billingPeriod: backupCatalogue.billingPeriod || "monthly",
+                ...periodForMonthly(),
+                paymentReference: profile?.commercial?.paymentReference || null,
+                grantedBy: profile?.commercial?.grantedBy || "profile_backup_recovery",
+                recoveredFromProfile: true,
+                updatedAt: new Date().toISOString(),
+                schemaVersion: 1,
+            };
+            await col.put(docId(uid), recovered, { merge: false });
+            row = recovered;
+        }
+    }
     if (!row) {
         return {
             uid,
@@ -92,6 +117,14 @@ export async function applyConsumerCheckout(uid, skuId, extra = {}) {
         schemaVersion: 1,
     };
     await col.put(docId(uid), row, { merge: false });
+    await patchConsumerProfileCommercial(uid, {
+        sarahSkuId: row.skuId,
+        planStatus: row.status,
+        paymentReference: row.paymentReference,
+        grantedBy: row.grantedBy,
+    }).catch((patchErr) => {
+        console.warn("[consumerSubscription] commercial profile patch:", patchErr?.message || patchErr);
+    });
     const template = sku.entitlementTemplateId ? getEntitlementTemplate(sku.entitlementTemplateId) : null;
     return {
         subscription: row,

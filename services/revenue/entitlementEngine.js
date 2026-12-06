@@ -27,7 +27,10 @@ import { getConsumerSubscription } from "./consumerSubscriptionService.js";
  */
 export async function getConsumerEntitlements(uid, options = {}) {
     const sub = uid ? await getConsumerSubscription(uid) : null;
-    const envSku = String(process.env.RS02_CONSUMER_SKU || "").trim();
+    const envSku =
+        process.env.NODE_ENV === "production"
+            ? ""
+            : String(process.env.RS02_CONSUMER_SKU || "").trim();
     const skuId = options.skuId || sub?.skuId || envSku || DEFAULT_CONSUMER_SKU;
     const sku = getCatalogueSku(skuId);
     const template = sku?.entitlementTemplateId
@@ -39,7 +42,7 @@ export async function getConsumerEntitlements(uid, options = {}) {
         accountType: "consumer",
         accountId: uid,
         skuId,
-        status: skuId.includes(".free.") ? "free" : "active",
+        status: sub?.status || (skuId.includes(".free.") ? "free" : "active"),
         catalogueVersionId: getCatalogueVersionId(),
         limits: {},
         sarahLimits: template?.sarahLimits || { dailyChats: 20, knowledgeBytes: 524288, premiumModels: false },
