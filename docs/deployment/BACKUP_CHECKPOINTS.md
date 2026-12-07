@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-07 | `recovery/sarah-tasks-integration` | `edce34f` | Sarah Call SC-03: gateway, Realtime WebRTC UI, SC-00–SC-02 docs; separate from Sarah Voice |
 | 2026-12-07 | `recovery/sarah-tasks-integration` | `235a915` | SDP-00–05 Document Studio: PDF engine, My Documents hub, research citations, Sarah Tasks research → PDF |
 | 2026-12-07 | `recovery/sarah-tasks-integration` | `d43e8be` | Subscription profile backup/recovery; company voice transcript hidden; narration whiter backdrop |
 | 2026-12-07 | `recovery/sarah-tasks-integration` | `caa8f76` | Company voice = Personal Listen/Read; hide voice transcripts; subscription change guards; whiter narration overlay; optimistic voice post |
