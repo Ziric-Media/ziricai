@@ -27,6 +27,8 @@ const COPY_PATHS = [
   'js/thread-rich-text.js',
   'js/sarah-behavior-options.js',
   'js/push-fcm.mjs',
+  'js/sarah-call.mjs',
+  'css/sc-call.css',
   'css/app.css',
   'css/st-tasks.css',
   'css/design-system.css',

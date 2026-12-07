@@ -35,6 +35,8 @@ export const PERSONAL_SARAH_COLLECTIONS = {
     ACTIVITY: "activityEvents",
     /** Daily RS02 chat usage counters (personalSarah/{uid}/usage/{dayKey}). */
     USAGE: "usage",
+    /** SC-03 — Sarah Call session metadata and consent-gated transcripts. */
+    CALLS: "calls",
 };
 
 /** Subcollections under companies/{companyId} */

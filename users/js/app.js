@@ -13744,6 +13744,49 @@ const MS_QUICK_ICONS = {
     '<svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V5a2 2 0 012-2h6l9 8-5 5-4-3-5 5-3-8z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 7h7M14 7v7" stroke="currentColor" stroke-width="1.5"/></svg>',
 };
 
+let sarahCallModulePromise = null;
+
+function loadSarahCallModule() {
+  if (!sarahCallModulePromise) sarahCallModulePromise = import('./sarah-call.mjs');
+  return sarahCallModulePromise;
+}
+
+async function bindSarahCallUi() {
+  if (window.__sarahCallBound) return;
+  window.__sarahCallBound = true;
+  const mod = await loadSarahCallModule();
+  await mod.initSarahCall({
+    toast: showProtoToast,
+    fetchConfig: () => window.SarahLive?.fetchSarahCallConfig?.(),
+    startCall: (body) => window.SarahLive?.startSarahCall?.(body),
+    heartbeatCall: (id) => window.SarahLive?.heartbeatSarahCall?.(id),
+    endCall: (id, body) => window.SarahLive?.endSarahCallSession?.(id, body),
+    fetchHistory: () => window.SarahLive?.fetchSarahCallHistory?.(),
+    fetchCall: (id) => window.SarahLive?.fetchSarahCallDetail?.(id),
+    openPersonalChat: (sessionId) => {
+      if (sessionId) void openPersonalSarahThread(sessionId);
+      else goToMySarahHome('');
+    },
+    openCompanyChat: (companyId) => openCompanySarahChat(companyId),
+  });
+  document.getElementById('personalChatCallBtn')?.addEventListener('click', () => {
+    mod.openSarahCallPreflight({ scope: 'personal' });
+  });
+  document.getElementById('scCallCompanyBtn')?.addEventListener('click', () => {
+    const ctx = getActiveThreadContext();
+    if (ctx.kind === 'personal') return;
+    mod.openSarahCallPreflight({
+      scope: 'company',
+      companyId: ctx.companyId,
+      companyName: ctx.name,
+    });
+  });
+  document.getElementById('msDrawerCalls')?.addEventListener('click', () => {
+    closeMsDrawer();
+    void mod.openSarahCallsHub();
+  });
+}
+
 function bindMySarahInteractions() {
   if (window.__msBound) return;
   window.__msBound = true;
@@ -13827,6 +13870,7 @@ function bindMySarahInteractions() {
       goToMySarahWork(workPrompt.getAttribute('data-ms-work-prompt') || '');
     }
   });
+  if (personalSarahLiveActive()) void bindSarahCallUi();
 }
 
 function renderMySarahHistoryFromThreads() {
@@ -15307,6 +15351,11 @@ function renderThread() {
     titleEl.innerHTML = `${escapeHtml(heading)}${!isPersonal && ctx.verified ? ` ${verifiedBadge}` : ''}`;
   }
   document.getElementById('btnThreadBack')?.setAttribute('aria-label', `Back from ${heading}`);
+  const companyCallBtn = document.getElementById('scCallCompanyBtn');
+  const companyLive = !isPersonal && ctx?.kind === 'company' && Boolean(ctx?.api);
+  if (companyCallBtn) {
+    companyCallBtn.classList.toggle('hidden', !companyLive);
+  }
   const subtitleEl = document.getElementById('threadSubtitle');
   if (subtitleEl) {
     if (isPersonal && ctx.work && thread) {

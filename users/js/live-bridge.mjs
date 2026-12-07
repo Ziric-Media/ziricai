@@ -492,6 +492,66 @@ export async function createPersonalSession(options = {}) {
   return { session };
 }
 
+export async function fetchSarahCallConfig() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/sarah-call/config', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { config: res.data?.config || res.data };
+}
+
+export async function startSarahCall(body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/sarah-call/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+    timeoutMs: 45_000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data;
+}
+
+export async function heartbeatSarahCall(callId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}/heartbeat`;
+  const res = await apiRequest(path, { method: 'POST', timeoutMs: 15_000 });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data;
+}
+
+export async function endSarahCallSession(callId, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}/end`;
+  const res = await apiRequest(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data;
+}
+
+export async function fetchSarahCallHistory() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/sarah-call/history', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { calls: res.data?.calls || [] };
+}
+
+export async function fetchSarahCallDetail(callId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}`;
+  const res = await apiRequest(path, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { call: res.data?.call };
+}
+
 export async function fetchPersonalVoiceConfig() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -1987,6 +2047,12 @@ function mountPublicApi() {
     fetchPersonalWorkDeliverable,
     fetchPersonalDocumentDeliverables,
     fetchPersonalDocumentPdf,
+    fetchSarahCallConfig,
+    startSarahCall,
+    heartbeatSarahCall,
+    endSarahCallSession,
+    fetchSarahCallHistory,
+    fetchSarahCallDetail,
     fetchPersonalWorkApprovals,
     resolvePersonalWorkApproval,
     fetchPersonalWorkEstimate,

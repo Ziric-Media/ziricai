@@ -1,0 +1,293 @@
+/* SC-03 — Sarah Call (separate from PSI voice / Listen) */
+
+.sc-call-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(16px + env(safe-area-inset-top, 0)) 20px calc(24px + env(safe-area-inset-bottom, 0));
+  background: linear-gradient(180deg, var(--color-primary-soft, #ede9fe) 0%, var(--color-bg, #f4f6fb) 45%);
+  box-sizing: border-box;
+}
+
+.sc-call-overlay.hidden {
+  display: none !important;
+}
+
+.sc-call-overlay--company {
+  background: linear-gradient(180deg, var(--color-company-soft, #dbeafe) 0%, var(--color-bg, #f4f6fb) 45%);
+}
+
+.sc-call-preflight-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 11950;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.sc-call-preflight {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 11960;
+  max-height: 85vh;
+  padding: 24px 20px calc(20px + env(safe-area-inset-bottom, 0));
+  background: var(--color-surface);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+}
+
+.sc-call-preflight__title {
+  margin: 0 0 4px;
+  font-size: var(--type-page-heading-size);
+  font-weight: var(--type-page-heading-weight);
+  text-align: center;
+}
+
+.sc-call-preflight__sub {
+  margin: 0 0 20px;
+  text-align: center;
+  color: var(--color-text-secondary, #64748b);
+  font-size: var(--type-desc-size);
+}
+
+.sc-call-consent fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  margin: 0 0 12px;
+  padding: 12px 14px;
+}
+
+.sc-call-consent legend {
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+}
+
+.sc-call-consent label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 0;
+  font-size: var(--font-size-base);
+}
+
+.sc-call-note {
+  font-size: var(--type-desc-size);
+  color: var(--color-text-secondary, #64748b);
+  margin: 0 0 16px;
+  line-height: 1.45;
+}
+
+.sc-call-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sc-call-actions .btn {
+  flex: 1;
+}
+
+.sc-call-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 400px;
+}
+
+.sc-call-avatar {
+  width: 120px;
+  height: 120px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  margin-bottom: 24px;
+}
+
+.sc-call-avatar__ring {
+  position: absolute;
+  inset: -8px;
+  border-radius: var(--radius-full);
+  border: 3px solid var(--color-primary);
+  opacity: 0.35;
+}
+
+.sc-call-overlay--company .sc-call-avatar__ring {
+  border-color: var(--color-company);
+}
+
+.sc-call-overlay.is-listening .sc-call-avatar__ring {
+  animation: sc-call-breathe 2.5s ease-in-out infinite;
+  opacity: 0.65;
+}
+
+.sc-call-overlay.is-speaking .sc-call-avatar__ring {
+  animation: sc-call-ripple 1.2s ease-out infinite;
+}
+
+@keyframes sc-call-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes sc-call-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.12);
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-call-avatar__ring {
+    animation: none !important;
+  }
+}
+
+.sc-call-status {
+  font-size: var(--type-section-heading-size);
+  font-weight: 500;
+  margin: 0 0 6px;
+  text-align: center;
+}
+
+.sc-call-subline {
+  margin: 0 0 4px;
+  font-size: var(--type-desc-size);
+  color: var(--color-text-secondary, #64748b);
+  text-align: center;
+}
+
+.sc-call-timer {
+  font-size: var(--type-page-heading-size);
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+
+.sc-call-warn {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: #fef3c7;
+  color: #92400e;
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.sc-call-controls {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 360px;
+}
+
+.sc-call-ctl {
+  min-width: 72px;
+  min-height: 72px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sc-call-ctl.is-active {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.sc-call-ctl--end {
+  background: #dc2626;
+  color: #fff;
+  border-color: #dc2626;
+  min-width: 96px;
+  border-radius: var(--radius-full);
+}
+
+.sc-call-hub {
+  padding: 16px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.sc-call-hub-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sc-call-hub-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-border);
+  width: 100%;
+  text-align: left;
+  background: none;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.sc-call-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.sc-call-chip--company {
+  background: var(--color-company-soft);
+  color: var(--color-company);
+}
+
+.sc-call-transcript {
+  padding: 16px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.sc-call-transcript-turn {
+  margin-bottom: 16px;
+}
+
+.sc-call-transcript-turn time {
+  display: block;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary, #64748b);
+}
+
+.sc-call-transcript-turn .who {
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+}

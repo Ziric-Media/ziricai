@@ -1,0 +1,58 @@
+/**
+ * SC-03 — Realtime session instructions (Personal + Company).
+ */
+import { buildPersonalSarahSystemPrompt } from "../personal/personalSarahContext.js";
+import { buildCompanyReceptionContext } from "../network/companyReceptionContext.js";
+
+const CALL_DISCIPLINE = `You are in a live voice call in the Sarah App.
+- Speak naturally in short, conversational sentences.
+- Allow the user to interrupt you; stop when they start talking.
+- Do not read URLs aloud or cite website names unless essential.
+- For documents, PDFs, payments, or long research, suggest continuing in Sarah chat after the call.
+- Never claim you saved a recording; only a text transcript may be saved if the user consented.`;
+
+/**
+ * @param {{ uid: string, profile?: object }} ctx
+ */
+export async function buildPersonalCallInstructions(ctx) {
+    const profile = ctx.profile || {};
+    let base = "";
+    try {
+        base = buildPersonalSarahSystemPrompt({
+            uid: ctx.uid,
+            profile,
+            entitlements: ctx.entitlements,
+        });
+    } catch {
+        base = "You are Personal Sarah, a helpful adviser for this user.";
+    }
+    return `${base}\n\n${CALL_DISCIPLINE}\n\nThis is Personal Sarah (not a company reception line).`;
+}
+
+/**
+ * @param {{ uid: string, companyId: string, profile?: object, companyName?: string }} ctx
+ */
+export async function buildCompanyCallInstructions(ctx) {
+    const companyId = String(ctx.companyId || "").trim();
+    const name = ctx.companyName || "the organisation";
+    let receptionBlock = "";
+    try {
+        const reception = await buildCompanyReceptionContext(companyId, ctx.uid, {
+            consumerDisplayName:
+                ctx.profile?.preferredName ||
+                ctx.profile?.firstName ||
+                ctx.profile?.displayName ||
+                "Guest",
+        });
+        receptionBlock = `Company: ${reception.companyName || name}. Channel: Sarah App voice call.`;
+    } catch {
+        receptionBlock = `Company: ${name}.`;
+    }
+    return [
+        `You are Company Sarah representing ${name} on a live voice call.`,
+        receptionBlock,
+        "Answer as reception: helpful, professional, tenant-scoped only.",
+        "Do not reference other companies or the user's unrelated personal data.",
+        CALL_DISCIPLINE,
+    ].join("\n\n");
+}
