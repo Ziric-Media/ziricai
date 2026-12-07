@@ -509,10 +509,45 @@ export async function speakPersonalSarahText(text, opts = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: clean.slice(0, 4096), voice: opts.voice }),
-    timeoutMs: 60_000,
+    timeoutMs: opts.timeoutMs ?? 20_000,
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   return { audioBase64: res.data?.audioBase64, mimeType: res.data?.mimeType || 'audio/mpeg' };
+}
+
+export async function transcribePersonalSarahAudioFile(file) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  if (!file) return { error: 'No file', code: 'AUDIO_REQUIRED' };
+  const session = await waitForLiveSession(8000);
+  if (!session.ok) return session;
+  const tok = await ensureFreshAuthToken();
+  if (tok.error) return tok;
+  const fd = new FormData();
+  fd.append('audio', file, file.name || 'voice.webm');
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 18_000) : null;
+  try {
+    const path = '/api/personal-sarah/voice/transcribe';
+    const fetchOpts = await withAuthHeaders({
+      method: 'POST',
+      body: fd,
+      signal: controller?.signal,
+    });
+    const res = await fetch(`${resolveApiBase(path)}${path}`, fetchOpts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const { message, code } = normalizeApiErrorBody(data, res.status);
+      return { error: message, code, status: res.status };
+    }
+    return { text: data.text || data.data?.text || '' };
+  } catch (err) {
+    const message =
+      err?.name === 'AbortError' ? 'Transcription timed out. Try again.' : err.message || 'Transcription failed';
+    return { error: message, code: err?.name === 'AbortError' ? 'TIMEOUT' : undefined };
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
 }
 
 export async function fetchPersonalQuota() {
@@ -577,6 +612,47 @@ export async function fetchPersonalWorkDeliverable(sessionId, deliverableId) {
   );
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   return { deliverable: res.data?.deliverable };
+}
+
+/** SDP-03 — list Sarah Document Studio PDFs for signed-in user. */
+export async function fetchPersonalDocumentDeliverables({ limit = 40 } = {}) {
+  if (!signedInUser) return { error: 'Sign in to view documents', code: 'AUTH_REQUIRED' };
+  const cap = Math.min(Math.max(Number(limit) || 40, 1), 50);
+  const res = await apiRequest(`/api/personal-sarah/deliverables?limit=${encodeURIComponent(String(cap))}`, {
+    silent: true,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { deliverables: Array.isArray(res.data?.deliverables) ? res.data.deliverables : [] };
+}
+
+/** SDP-01 — authenticated PDF download (Sarah Document Studio). */
+export async function fetchPersonalDocumentPdf(deliverableId) {
+  const id = String(deliverableId || '').trim();
+  if (!id) return { error: 'Deliverable id required' };
+  if (!signedInUser) return { error: 'Sign in to download', code: 'AUTH_REQUIRED' };
+  const path = `/api/personal-sarah/deliverables/${encodeURIComponent(id)}/content`;
+  try {
+    const finalOptions = await withAuthHeaders({
+      method: 'GET',
+      headers: { Accept: 'application/pdf' },
+    });
+    const res = await fetch(`${resolveApiBase(path)}${path}`, finalOptions);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return {
+        error: data.error || 'Download failed',
+        code: data.code,
+        status: res.status,
+      };
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('content-disposition') || '';
+    const fnMatch = cd.match(/filename="([^"]+)"/i);
+    const fileName = fnMatch ? fnMatch[1] : 'document.pdf';
+    return { blob, fileName, mimeType: 'application/pdf' };
+  } catch (err) {
+    return { error: err?.message || 'Download failed' };
+  }
 }
 
 export async function fetchPersonalWorkReport(sessionId) {
@@ -1320,6 +1396,9 @@ export async function sendPersonalMessage(message, options = {}) {
     creditsShadow: payload.creditsShadow,
     recommendationsUi: payload.recommendationsUi || null,
     actions: Array.isArray(payload.actions) ? payload.actions : [],
+    documentDeliverables: Array.isArray(payload.documentDeliverables)
+      ? payload.documentDeliverables
+      : [],
     workCompleted: Boolean(payload.workCompleted),
   };
 }
@@ -1906,6 +1985,8 @@ function mountPublicApi() {
     fetchPersonalWorkReport,
     fetchPersonalWorkDeliverables,
     fetchPersonalWorkDeliverable,
+    fetchPersonalDocumentDeliverables,
+    fetchPersonalDocumentPdf,
     fetchPersonalWorkApprovals,
     resolvePersonalWorkApproval,
     fetchPersonalWorkEstimate,
@@ -1959,6 +2040,7 @@ function mountPublicApi() {
     fetchPersonalSession,
     fetchPersonalVoiceConfig,
     speakPersonalSarahText,
+    transcribePersonalSarahAudioFile,
     sendPersonalMessage,
     checkApiHealth,
     getConnectionState,

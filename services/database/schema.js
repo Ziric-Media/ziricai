@@ -29,6 +29,8 @@ export const PERSONAL_SARAH_COLLECTIONS = {
     SESSIONS: "sessions",
     TASKS: "tasks",
     MEMORIES: "memories",
+    /** SDP-01 — generated PDF deliverables (metadata; bytes in Storage or memory). */
+    DELIVERABLES: "deliverables",
     /** STE-06 — consumer activity index for Personal Sarah context. */
     ACTIVITY: "activityEvents",
     /** Daily RS02 chat usage counters (personalSarah/{uid}/usage/{dayKey}). */

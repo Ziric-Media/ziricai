@@ -44,6 +44,7 @@ import {
     buildSpecialistGuidanceBlock,
     PSI_RESEARCH_RULES_BLOCK,
 } from "./psi/specialistGuidance.js";
+import { SDP_RESEARCH_DOCUMENT_RULES_BLOCK } from "../document/sdpResearchDocumentPlanner.js";
 
 bootstrapEnv();
 
@@ -163,6 +164,7 @@ export async function handlePersonalSarahChat(auth, input) {
         userId: ctx.uid,
         createIfMissing: true,
     });
+    ctx.sessionId = session?.id || input.sessionId || null;
 
     if (!openai) {
         return runPersonalDemoMode(ctx, displayMessage || message, session);
@@ -170,7 +172,7 @@ export async function handlePersonalSarahChat(auth, input) {
 
     const { turns: history, contextAddon } = buildWindowedChatHistory(session);
     let systemPrompt = buildPersonalSarahSystemPrompt(ctx);
-    systemPrompt += `\n\n${PSI_CONVERSATION_RULES_BLOCK}\n\n${PSI_RESEARCH_RULES_BLOCK}`;
+    systemPrompt += `\n\n${PSI_CONVERSATION_RULES_BLOCK}\n\n${PSI_RESEARCH_RULES_BLOCK}\n\n${SDP_RESEARCH_DOCUMENT_RULES_BLOCK}`;
     if (contextAddon) {
         systemPrompt += `\n\n${contextAddon}`;
     }
@@ -319,10 +321,16 @@ export async function handlePersonalSarahChat(auth, input) {
         reply = polishPersonalSarahReply(reply);
     }
 
+    const documentDeliverables = actions
+        .filter((a) => a.tool === "produceDocumentPdf" && a.success && a.data?.deliverable)
+        .map((a) => a.data.deliverable);
+
     await appendPersonalSarahMessage(session, "user", displayMessage || message, {
         attachments: input.attachments || [],
     });
-    await appendPersonalSarahMessage(session, "assistant", reply);
+    await appendPersonalSarahMessage(session, "assistant", reply, {
+        deliverables: documentDeliverables.length ? documentDeliverables : undefined,
+    });
     refreshSessionConversationSummary(session, displayMessage || message, reply);
     await persistPersonalSarahSession(session);
 
@@ -339,6 +347,7 @@ export async function handlePersonalSarahChat(auth, input) {
         reply,
         sessionId: session.id,
         actions,
+        documentDeliverables: documentDeliverables.length ? documentDeliverables : undefined,
         recommendationsUi: buildRecommendationsUiFromActions(actions),
         mode: "openai",
         workCompleted,

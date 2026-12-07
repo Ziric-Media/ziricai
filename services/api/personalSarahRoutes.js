@@ -2,6 +2,11 @@
  * U2 — Personal Sarah API (Sarah App only).
  */
 import { requireConsumerScope } from "../auth/consumerAuth.js";
+import {
+    listPersonalSarahDeliverables,
+    getPersonalSarahDeliverable,
+    readPersonalSarahDeliverablePdf,
+} from "../users/personalSarahDeliverableService.js";
 import { authRateLimit } from "../auth/authRateLimiter.js";
 import { handlePersonalSarahChat } from "../sarah/personal/personalSarahOrchestrator.js";
 import {
@@ -81,6 +86,57 @@ const personalSarahVoiceUpload = multer({
  * @param {import('express').Request} req
  * @param {import('express').Response} res
  */
+export async function handleListPersonalSarahDocumentDeliverables(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const limit = req.query?.limit;
+        const deliverables = await listPersonalSarahDeliverables(uid, { limit });
+        res.json({ deliverables });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message || "Could not list deliverables",
+            code: "SDP_LIST_ERROR",
+        });
+    }
+}
+
+export async function handleGetPersonalSarahDocumentDeliverable(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const deliverableId = String(req.params?.id || "").trim();
+        const row = await getPersonalSarahDeliverable(uid, deliverableId);
+        if (!row) {
+            return res.status(404).json({ error: "Deliverable not found", code: "SDP_DELIVERABLE_NOT_FOUND" });
+        }
+        res.json({ deliverable: row });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message || "Deliverable unavailable",
+            code: "SDP_GET_ERROR",
+        });
+    }
+}
+
+export async function handleGetPersonalSarahDocumentDeliverableContent(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const deliverableId = String(req.params?.id || "").trim();
+        const { row, buffer } = await readPersonalSarahDeliverablePdf(uid, deliverableId);
+        const fileName = String(row.fileName || "document.pdf").replace(/[^\w.\- ()]/g, "_");
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+        res.setHeader("Content-Length", String(buffer.length));
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.send(buffer);
+    } catch (err) {
+        const status = err.status || 500;
+        return res.status(status).json({
+            error: err.message || "Download failed",
+            code: err.code || "SDP_DOWNLOAD_ERROR",
+        });
+    }
+}
+
 export async function handlePersonalSarahChatRequest(req, res) {
     try {
         const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
@@ -1192,6 +1248,16 @@ export async function handlePersonalSarahVoiceSpeak(req, res) {
 
 export function mountPersonalSarahRoutes(app) {
     app.post("/api/personal-sarah/chat", personalSarahRateLimit, requireConsumerScope(), handlePersonalSarahChatRequest);
+
+    app.get("/api/personal-sarah/deliverables", requireConsumerScope(), handleListPersonalSarahDocumentDeliverables);
+
+    app.get("/api/personal-sarah/deliverables/:id", requireConsumerScope(), handleGetPersonalSarahDocumentDeliverable);
+
+    app.get(
+        "/api/personal-sarah/deliverables/:id/content",
+        requireConsumerScope(),
+        handleGetPersonalSarahDocumentDeliverableContent
+    );
 
     app.get("/api/personal-sarah/quota", requireConsumerScope(), handlePersonalSarahQuota);
 

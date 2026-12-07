@@ -40,6 +40,10 @@ import {
     PERSONAL_SARAH_PSI_TOOL_DEFINITIONS,
     executePersonalSarahPsiTool,
 } from "./psi/personalSarahPsiTools.js";
+import {
+    PERSONAL_SARAH_SDP_TOOL_DEFINITIONS,
+    executePersonalSarahSdpTool,
+} from "../document/personalSarahSdpTools.js";
 
 function defaultDueAtIso(minutesFromNow = 30) {
     return new Date(Date.now() + minutesFromNow * 60_000).toISOString();
@@ -259,6 +263,7 @@ const PERSONAL_SARAH_CORE_TOOL_DEFINITIONS = [
 
 export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
     ...PERSONAL_SARAH_CORE_TOOL_DEFINITIONS,
+    ...PERSONAL_SARAH_SDP_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_PSI_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_STE_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_KNOWLEDGE_TOOL_DEFINITIONS,
@@ -270,6 +275,9 @@ export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
 ];
 
 export async function executePersonalSarahTool(toolName, ctx, args = {}, opts = {}) {
+    if (PERSONAL_SARAH_SDP_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
+        return executePersonalSarahSdpTool(toolName, ctx, args);
+    }
     if (PERSONAL_SARAH_PSI_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
         return executePersonalSarahPsiTool(toolName, ctx, args);
     }

@@ -22,7 +22,6 @@
         "bootstrap:babes-bcs04": "node scripts/bootstrap-babes-bcs04.mjs",
         "verify:babes-bcs04": "node scripts/verify-babes-bcs04.mjs",
         "verify:babes-inventory": "node scripts/verify-babes-inventory-smoke.mjs",
-        "verify:babes-inventory": "node scripts/verify-babes-inventory-smoke.mjs",
         "predev": "node scripts/prepare-sites.js",
         "dev": "node api/server.js",
         "dev:api": "node api/server.js",
@@ -160,6 +159,7 @@
         "multer": "^2.2.0",
         "openai": "^6.46.0",
         "pdf-parse": "^2.4.5",
+        "pdfkit": "^0.17.2",
         "pg": "^8.23.0",
         "vite": "^8.1.3"
     }

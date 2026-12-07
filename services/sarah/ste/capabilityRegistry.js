@@ -24,8 +24,16 @@ export const CAPABILITY_REGISTRY = {
         id: "research.v1",
         label: "Research pass",
         category: "research",
-        description: "Research summary using task fields and My Knowledge.",
+        description: "Open-web research and SDP-04 markdown draft for PDF export.",
         requiresUserApproval: false,
+    },
+    "document.research.pdf.v1": {
+        id: "document.research.pdf.v1",
+        label: "Research PDF",
+        category: "document",
+        description: "Validated research_report PDF linked to this task (Sarah Document Studio).",
+        requiresUserApproval: false,
+        producesFile: true,
     },
     "study.assist.v1": {
         id: "study.assist.v1",
@@ -82,7 +90,10 @@ export function resolveCapabilityIdsForTask(task) {
     if (task?.domain === "study" || task?.meta?.sarahStudy) {
         ids.unshift("study.assist.v1");
     }
-    if (primary === "research.v1") return ids;
+    if (primary === "research.v1") {
+        if (task?.meta?.sdpResearchPdf === false) return ids;
+        return [...ids, "document.research.pdf.v1"];
+    }
     if (primary === "document.report.v1") return ids;
     return [...new Set(ids)];
 }

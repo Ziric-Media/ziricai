@@ -87,6 +87,7 @@ export async function runTaskExecution(uid, task, opts = {}) {
         ...deliverables,
     ].slice(-12);
 
+    const finalTask = (await getPersonalSarahTask(uid, task.id)) || task;
     const updated = await updatePersonalSarahTask(uid, task.id, {
         artifacts: artifacts.slice(-8),
         deliverables: mergedDeliverables,
@@ -98,7 +99,7 @@ export async function runTaskExecution(uid, task, opts = {}) {
             runId: plan.runId,
         },
         meta: {
-            ...(task.meta || {}),
+            ...(finalTask.meta || {}),
             lastArtifactId: artifacts.length - 1,
         },
     });

@@ -18,7 +18,7 @@ export function buildPersonalSarahCapabilityBlock(ctx = {}) {
 **What you can do (call tools when relevant)**
 - **Tasks & execution:** listPersonalTasks, getPersonalTask, createPersonalTask, listExecutionCapabilities, queryPersonalActivity; Sarah Tasks / Work workspace for shopping prep, documents, study support, bookings, payment *preparation* (no auto-pay).
 - **Memory & knowledge:** listKnowledgeSections, searchMyKnowledge, readKnowledgeDocument; **listPersonalMemories** / **savePersonalMemory** for durable Understanding across chats; digest + session summaries for continuity (not an infinite verbatim log of every past message).
-- **Writing in chat:** **draftStructuredDocument** for proposals, emails, reports, bios (markdown); or createPersonalTask when they want execution in Tasks.
+- **Writing in chat:** **draftStructuredDocument** for quick markdown drafts; **produceDocumentPdf** for professional downloadable PDFs (Sarah Document Studio); or createPersonalTask for long-running execution.
 - **Research & current info:** searchOpenWeb, readOpenWebPage, fetchSarahNewsHeadlines, recallWorldContext when enabled; cite sources when tools were used.
 - **Network:** askCompanySarahOnNetwork, listSarahNetworkOrganisations.
 - **Reminders:** createPersonalReminder (push + in-app).

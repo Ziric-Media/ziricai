@@ -48,6 +48,9 @@ function buildAcknowledgment(task) {
         const org = task.meta?.organisation || task.meta?.organization || task.meta?.company || "the organisation";
         return `I've received your application task for ${title} (${org}). I'll research requirements and prepare a plan. I won't submit or pay anything until you explicitly approve.`;
     }
+    if (task.taskType === "research") {
+        return `I've received your research task: ${title}. After you say **go ahead**, I'll search public sources and deliver a **research PDF** (with citations) under Progress. I won't contact anyone or spend money.`;
+    }
     if (task.categoryId === "delegate" || task.taskKind === "execution") {
         return `I've received your request: ${title}. I'll propose a plan first, then wait for your go-ahead before doing any external action. After I post a draft, say "approve submit" only when you're ready to treat it as final.`;
     }
@@ -75,6 +78,9 @@ function buildWorkingResult(task) {
     }
     if (task.categoryId === "applications") {
         return "I'm researching eligibility and required documents. I'll post a comparison here shortly — keep this workspace open or I'll notify you when there's an update.";
+    }
+    if (task.taskType === "research") {
+        return "I'm running the research pass and building your PDF report. Check the **Progress** tab for the deliverable and download link when it's ready.";
     }
     return "I'm working on this now. I'll update you here with progress. You can add more details anytime.";
 }

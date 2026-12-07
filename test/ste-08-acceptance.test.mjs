@@ -81,7 +81,7 @@ async function testActivityIsolation() {
 
 async function testRegistryListsCapabilities() {
     const caps = listCapabilities();
-    assert.ok(caps.length >= 7);
+    assert.ok(caps.length >= 8);
     assert.ok(caps.some((c) => c.id === "commerce.order.v1"));
 }
 

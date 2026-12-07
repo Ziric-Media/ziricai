@@ -158,19 +158,26 @@ export function getPersonalSarahSessionHistory(session) {
     }));
 }
 
-export async function appendPersonalSarahMessage(session, role, content) {
+export async function appendPersonalSarahMessage(session, role, content, meta = {}) {
     if (!session) return null;
+    const body = typeof content === "string" ? content : String(content || "");
     const entry = {
         role,
-        content: String(content || ""),
+        content: body,
         timestamp: new Date().toISOString(),
     };
+    if (meta.attachments && Array.isArray(meta.attachments)) {
+        entry.attachments = meta.attachments;
+    }
+    if (meta.deliverables && Array.isArray(meta.deliverables)) {
+        entry.deliverables = meta.deliverables;
+    }
     session.messages.push(entry);
     if (session.messages.length > MAX_MESSAGES) {
         session.messages = session.messages.slice(-MAX_MESSAGES);
     }
     if (role === "user" && session.title === "My Sarah") {
-        session.title = deriveTitle(content);
+        session.title = deriveTitle(body);
     }
     session.updatedAt = Date.now();
     session.lastMessageAt = Date.now();

@@ -245,6 +245,10 @@
             <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M4 4.5A2.5 2.5 0 016.5 2H14l6 6v9.5A2.5 2.5 0 0117.5 20H6.5A2.5 2.5 0 014 17.5v-13z"/></svg>
             My Knowledge
           </button>
+          <button type="button" class="ms-drawer-link" data-ms-drawer-panel="documents">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 01-1 1H7a2 2 0 01-2-2V5a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 3v6h6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            My Documents
+          </button>
           <button type="button" class="ms-drawer-link" data-ms-drawer-panel="billing">
             <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
             Billing &amp; plan
@@ -341,6 +345,20 @@
               <label class="ms-home-static-toggle"><input type="checkbox" id="msHomeStaticPref" /> Steadier home cards (less behaviour-based)</label>
             </p>
           </section>
+        </div>
+
+        <div class="ms-panel" data-ms-panel="documents" role="tabpanel" hidden>
+          <div class="sdp-docs-shell" id="sdpDocsRoot">
+            <header class="ms-knowledge-hero">
+              <h5 class="ms-knowledge-title">My Documents</h5>
+              <p class="ms-knowledge-lead">
+                PDFs from Sarah Document Studio — reports, proposals, policies, and profiles you asked Personal Sarah to prepare.
+              </p>
+            </header>
+            <p class="ms-knowledge-footnote" id="sdpDocsHint" hidden>Sign in to load your document history.</p>
+            <p class="sdp-docs-empty hidden" id="sdpDocsEmpty">No PDFs yet. In chat, ask Sarah to prepare a report or proposal and she will attach a download here.</p>
+            <ul class="sdp-docs-list" id="sdpDocsList" role="list"></ul>
+          </div>
         </div>
 
         <div class="ms-panel" data-ms-panel="tasks" role="tabpanel" hidden>
@@ -975,6 +993,15 @@
               <p class="profile-sections-hint">From Personal identity in My Knowledge</p>
             </header>
             <ul class="profile-prefs-list" id="profileSarahBehaviorList"></ul>
+          </section>
+          <section class="profile-prefs-block" aria-labelledby="profileDocumentsHeading">
+            <header class="profile-prefs-block-head profile-prefs-block-head--row">
+              <div>
+                <h2 id="profileDocumentsHeading">My Documents</h2>
+                <p class="profile-sections-hint">Downloadable PDFs Sarah created for you</p>
+              </div>
+              <button type="button" class="ms-link-btn" id="profileOpenDocuments">Open</button>
+            </header>
           </section>
           <section class="profile-prefs-block" aria-labelledby="profileKnowledgeHeading">
             <header class="profile-prefs-block-head profile-prefs-block-head--row">

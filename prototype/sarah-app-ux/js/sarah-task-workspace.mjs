@@ -49,18 +49,23 @@ function artifactsHtml(task, esc) {
     if (dels.length) {
         const files = dels
             .filter((d) => d.fileName || d.title)
-            .map(
-                (d) =>
-                    `<li><strong>${esc(d.title || d.kind || 'Deliverable')}</strong>${d.fileName ? ` · <code>${esc(d.fileName)}</code>` : ''} <span class="st-ws-pill">${esc(d.status || 'draft')}</span></li>`
-            )
+            .map((d) => {
+                const delId = d.meta?.deliverableId || (d.format === 'pdf' ? d.id : null);
+                const dlBtn =
+                    delId && (d.format === 'pdf' || d.meta?.downloadPath)
+                        ? ` <button type="button" class="ms-link-btn" data-st-del-pdf="${esc(delId)}" data-st-del-filename="${esc(d.fileName || 'research.pdf')}">Download PDF</button>`
+                        : '';
+                return `<li><strong>${esc(d.title || d.kind || 'Deliverable')}</strong>${d.fileName ? ` · <code>${esc(d.fileName)}</code>` : ''} <span class="st-ws-pill">${esc(d.status || 'draft')}</span>${dlBtn}</li>`;
+            })
             .join('');
         if (files) {
             parts.push(`<h3 class="st-detail-h">Deliverables</h3><ul class="st-ws-suggestions">${files}</ul>`);
         }
         const latestDel = dels[dels.length - 1];
-        if (latestDel?.body && !rows.length) {
+        const previewDel = [...dels].reverse().find((d) => d.body && d.format !== 'pdf');
+        if (previewDel?.body && !rows.length) {
             parts.push(
-                `<article class="st-ws-artifact"><pre class="st-ws-artifact-body">${esc(latestDel.body || '')}</pre></article>`
+                `<article class="st-ws-artifact"><pre class="st-ws-artifact-body">${esc(previewDel.body || '')}</pre></article>`
             );
         }
     }
@@ -313,6 +318,20 @@ export function bindTaskWorkspace(root, { esc, hooks, onBack, onRefresh, network
       hooks.toast?.('Timeline and suggestions updated.');
       await onRefresh?.();
     })();
+  });
+  root.querySelectorAll('[data-st-del-pdf]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void (async () => {
+        const id = btn.getAttribute('data-st-del-pdf');
+        const fileName = btn.getAttribute('data-st-del-filename') || undefined;
+        if (!id) return;
+        if (hooks.downloadTaskDeliverablePdf) {
+          await hooks.downloadTaskDeliverablePdf(id, fileName);
+          return;
+        }
+        hooks.toast?.('Sign in to download this PDF.');
+      })();
+    });
   });
   root.querySelector('[data-st-ws-cancel]')?.addEventListener('click', () => {
     void (async () => {

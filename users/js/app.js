@@ -2025,7 +2025,7 @@ const VIEWS = [
   'profile',
 ];
 const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
-const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
+const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'documents', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
 const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
 const SARAH_HAD_SESSION_KEY = 'sarah.consumer.hadSession';
 const MK_LOCAL_REV_PREFIX = 'mk.localRev.';
@@ -2546,8 +2546,14 @@ function escapeHtml(s) {
     .replace(/>/g, '&gt;');
 }
 
+const PSI_TTS_SPEAK_MAX_CHARS = 2200;
+
+function psiTtsSpeakText(text) {
+  return String(text || '').trim().slice(0, PSI_TTS_SPEAK_MAX_CHARS);
+}
+
 function psiTtsCacheKey(text) {
-  return String(text || '').trim().slice(0, 512);
+  return psiTtsSpeakText(text).slice(0, 512);
 }
 
 function rememberPsiTtsCache(key, payload) {
@@ -2560,7 +2566,7 @@ function rememberPsiTtsCache(key, payload) {
 }
 
 async function fetchPersonalSarahSpeech(text, { useCache = true } = {}) {
-  const clean = String(text || '').trim().slice(0, 3800);
+  const clean = psiTtsSpeakText(text);
   if (!clean || !window.SarahLive?.speakPersonalSarahText) {
     return { error: 'Sign in to use Listen.' };
   }
@@ -2779,6 +2785,11 @@ function applyCompanySarahSendResult(companyId, res) {
   const payload = res?.data || {};
   if (payload.messages?.length) {
     thread.messages = flagLatestAssistantVoiceDelivery(mapApiMessagesToThread(payload.messages));
+    const last = thread.messages[thread.messages.length - 1];
+    if (last?.role === 'assistant') {
+      const md = String(last.markdown ?? last.content ?? '').trim();
+      if (md.length > 12) prefetchPersonalSarahSpeech(md);
+    }
     return;
   }
   if (payload.reply) {
@@ -2856,6 +2867,10 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
     retry = `<button type="button" class="thread-retry-btn" data-retry-send="${escapeHtml(message.retryText)}">Retry</button>`;
   }
   const recPanel = isPersonal && message.recommendationsUi ? renderRecommendationsUiMarkup(message.recommendationsUi) : '';
+  const sdpPanel =
+    isPersonal && message.documentDeliverables
+      ? renderDocumentDeliverablesMarkup(message.documentDeliverables)
+      : '';
   let deliveryUi = '';
   const msgIndex = ctx?.messageIndex;
   if (needsDeliveryChoice) {
@@ -2878,6 +2893,7 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
       ${body ? `<div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>` : ''}
       ${deliveryUi}
       ${recPanel}
+      ${sdpPanel}
       ${retry}
     </div>
   </article>`;
@@ -3146,9 +3162,10 @@ function closeMyKnowledgeCategory() {
   closeMkAreaPickerModal();
 }
 
-const MS_SUBMODULE_PANELS = new Set(['knowledge', 'wallet', 'pay', 'organisations', 'tasks', 'billing', 'notifications']);
+const MS_SUBMODULE_PANELS = new Set(['knowledge', 'documents', 'wallet', 'pay', 'organisations', 'tasks', 'billing', 'notifications']);
 const MS_PANEL_DISPLAY_TITLES = {
   knowledge: 'Knowledge',
+  documents: 'My Documents',
   wallet: 'Wallet',
   pay: 'Pay',
   organisations: 'Organisations',
@@ -3193,6 +3210,9 @@ function applyMySarahPanel(panel, prompt) {
   if (panel === 'knowledge') {
     const { knowledgeCategory } = parseLocationHash();
     renderKnowledge(knowledgeCategory || null);
+  }
+  if (panel === 'documents') {
+    void renderMyDocumentsPanel();
   }
   if (panel === 'organisations') renderMyOrganisationsPanel();
   if (panel === 'wallet') renderMyWalletPanel();
@@ -4180,6 +4200,7 @@ function mapApiMessagesToThread(messages) {
         authorKind: m.source === 'human' ? 'human' : 'sarah',
         source: m.source || null,
         attachments: Array.isArray(m.attachments) ? m.attachments : [],
+        documentDeliverables: Array.isArray(m.deliverables) ? m.deliverables : undefined,
       };
     }
     const attachments = Array.isArray(m.attachments) ? m.attachments : [];
@@ -4992,7 +5013,7 @@ function pushPersonalUserMessage(threadId, text) {
   return true;
 }
 
-function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendationsUi) {
+function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendationsUi, documentDeliverables) {
   const rt = getSarahRuntime();
   const thread = rt.threads[threadId];
   if (!thread) return;
@@ -5011,6 +5032,9 @@ function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendat
   if (recommendationsUi && typeof recommendationsUi === 'object') {
     msg.recommendationsUi = recommendationsUi;
   }
+  if (Array.isArray(documentDeliverables) && documentDeliverables.length) {
+    msg.documentDeliverables = documentDeliverables;
+  }
   thread.messages.push(msg);
 }
 
@@ -5019,6 +5043,153 @@ function discoverHashFromProfileUrl(url) {
   if (!raw) return null;
   const m = raw.match(/\/discover\/([^/?#]+)/i) || raw.match(/^discover\/([^/?#]+)/i);
   return m ? m[1] : null;
+}
+
+function sdpDeliverableMetaLine(d) {
+  const parts = [
+    d.templateLabel,
+    d.sourcesLabel,
+    d.pagesLabel,
+    d.fileSizeLabel,
+    d.version > 1 ? `v${Number(d.version)}` : null,
+    d.createdAtDisplay,
+  ].filter(Boolean);
+  return parts.join(' · ');
+}
+
+function openReviseDocumentDeliverable(deliverableId, title, docType) {
+  const id = String(deliverableId || '').trim();
+  const safeTitle = String(title || 'document').slice(0, 120);
+  const type = String(docType || 'report').trim() || 'report';
+  const prompt =
+    `Revise my PDF "${safeTitle}" and regenerate an updated PDF. ` +
+    `Use produceDocumentPdf with parentDeliverableId ${id} and docType ${type}. ` +
+    `Incorporate the changes I describe below:\n\n`;
+  goToMySarahHome(prompt);
+}
+
+function renderDocumentDeliverablesMarkup(deliverables) {
+  if (!Array.isArray(deliverables) || !deliverables.length) return '';
+  const items = deliverables
+    .map((d) => {
+      const title = escapeHtml(d.title || 'Document');
+      const summary = d.summary ? `<p class="thread-sdp-deliverable-summary">${escapeHtml(d.summary)}</p>` : '';
+      const fileName = escapeHtml(d.fileName || 'document.pdf');
+      const id = escapeHtml(d.deliverableId || '');
+      const docType = escapeHtml(d.docType || 'report');
+      const meta = escapeHtml(sdpDeliverableMetaLine(d) || fileName);
+      const titleAttr = escapeHtml(d.title || 'document');
+      return `<article class="thread-sdp-deliverable">
+        <div class="thread-sdp-deliverable-icon" aria-hidden="true">PDF</div>
+        <div class="thread-sdp-deliverable-body">
+          <h4 class="thread-sdp-deliverable-title">${title}</h4>
+          ${summary}
+          <p class="thread-sdp-deliverable-meta">${meta}</p>
+          <div class="thread-sdp-deliverable-actions">
+            <button type="button" class="thread-sdp-download-btn" data-sdp-download="${id}" data-sdp-filename="${fileName}">Download PDF</button>
+            <button type="button" class="thread-sdp-revise-btn" data-sdp-revise="${id}" data-sdp-doctype="${docType}" data-sdp-title="${titleAttr}">Revise in chat</button>
+            <button type="button" class="thread-sdp-hub-btn" data-ms-drawer-panel="documents">All documents</button>
+          </div>
+        </div>
+      </article>`;
+    })
+    .join('');
+  return `<div class="thread-sdp-deliverables" role="group" aria-label="Downloadable documents">${items}</div>`;
+}
+
+async function renderMyDocumentsPanel() {
+  const list = document.getElementById('sdpDocsList');
+  const empty = document.getElementById('sdpDocsEmpty');
+  const hint = document.getElementById('sdpDocsHint');
+  if (!list) return;
+  list.innerHTML = '';
+  empty?.classList.add('hidden');
+  hint?.classList.add('hidden');
+
+  if (!personalSarahLiveActive()) {
+    hint?.classList.remove('hidden');
+    return;
+  }
+  list.innerHTML = '<li class="sdp-docs-loading">Loading your documents…</li>';
+  const res = await window.SarahLive?.fetchPersonalDocumentDeliverables?.({ limit: 48 });
+  if (res?.error) {
+    list.innerHTML = `<li class="sdp-docs-error">${escapeHtml(res.error)}</li>`;
+    return;
+  }
+  const rows = Array.isArray(res?.deliverables) ? res.deliverables : [];
+  list.innerHTML = '';
+  if (!rows.length) {
+    empty?.classList.remove('hidden');
+    return;
+  }
+  empty?.classList.add('hidden');
+  list.innerHTML = rows
+    .map((d) => {
+      const id = escapeHtml(d.deliverableId || '');
+      const title = escapeHtml(d.title || 'Document');
+      const titleAttr = escapeHtml(d.title || 'document');
+      const fileName = escapeHtml(d.fileName || 'document.pdf');
+      const docType = escapeHtml(d.docType || 'report');
+      const meta = escapeHtml(sdpDeliverableMetaLine(d));
+      const summary = d.summary
+        ? `<p class="sdp-docs-item-summary">${escapeHtml(d.summary)}</p>`
+        : '';
+      return `<li class="sdp-docs-item">
+        <div class="sdp-docs-item-icon" aria-hidden="true">PDF</div>
+        <div class="sdp-docs-item-body">
+          <h3 class="sdp-docs-item-title">${title}</h3>
+          <p class="sdp-docs-item-meta">${meta}</p>
+          ${summary}
+          <div class="sdp-docs-item-actions">
+            <button type="button" class="thread-sdp-download-btn" data-sdp-download="${id}" data-sdp-filename="${fileName}">Download</button>
+            <button type="button" class="thread-sdp-revise-btn" data-sdp-revise="${id}" data-sdp-doctype="${docType}" data-sdp-title="${titleAttr}">Revise in chat</button>
+          </div>
+        </div>
+      </li>`;
+    })
+    .join('');
+
+  list.querySelectorAll('[data-sdp-download]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const delId = btn.getAttribute('data-sdp-download') || '';
+      const fn = btn.getAttribute('data-sdp-filename') || 'document.pdf';
+      btn.disabled = true;
+      void downloadPersonalSarahDocumentPdf(delId, fn).finally(() => {
+        btn.disabled = false;
+      });
+    });
+  });
+  list.querySelectorAll('[data-sdp-revise]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openReviseDocumentDeliverable(
+        btn.getAttribute('data-sdp-revise'),
+        btn.getAttribute('data-sdp-title'),
+        btn.getAttribute('data-sdp-doctype')
+      );
+    });
+  });
+}
+
+async function downloadPersonalSarahDocumentPdf(deliverableId, fileName) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalDocumentPdf) {
+    showProtoToast('Sign in to download this document.');
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalDocumentPdf(deliverableId);
+  if (res.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  const name = fileName || res.fileName || 'document.pdf';
+  const url = URL.createObjectURL(res.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 function renderRecommendationsUiMarkup(ui) {
@@ -5132,6 +5303,28 @@ function renderComposePendingStrip(bucket, hostId) {
   });
 }
 
+function startVoiceNoteTranscribe(item) {
+  if (!item || item.kind !== 'audio' || !item.file || item.clientTranscript || item.transcribePromise) {
+    return item?.transcribePromise || Promise.resolve(null);
+  }
+  if (!window.SarahLive?.transcribePersonalSarahAudioFile) return Promise.resolve(null);
+  item.transcribePromise = window.SarahLive.transcribePersonalSarahAudioFile(item.file)
+    .then((res) => {
+      if (res?.text) item.clientTranscript = String(res.text).trim();
+      return res;
+    })
+    .catch(() => null);
+  return item.transcribePromise;
+}
+
+function composeOutboundAttachment(item) {
+  if (!item?.attachment) return null;
+  const out = { ...item.attachment };
+  const transcript = String(item.clientTranscript || '').trim();
+  if (transcript) out.transcript = transcript;
+  return out;
+}
+
 function optimisticUserAttachmentsFromPendingItems(items) {
   return (items || [])
     .filter((item) => item && !item.error)
@@ -5155,19 +5348,25 @@ function optimisticUserAttachmentsFromPendingItems(items) {
 async function uploadComposePendingItems(items, { silent = false } = {}) {
   const list = Array.isArray(items) ? items : [];
   if (!window.SarahLive?.uploadChatMedia) {
-    return list.filter((i) => i.attachment).map((i) => i.attachment);
+    return list.filter((i) => i.attachment).map((i) => composeOutboundAttachment(i)).filter(Boolean);
   }
   const out = [];
   for (const item of list) {
     if (item.attachment) {
-      out.push(item.attachment);
+      await item.transcribePromise?.catch(() => null);
+      const payload = composeOutboundAttachment(item);
+      if (payload) out.push(payload);
       continue;
     }
     if (!item.file || item.error) continue;
     if (!item.uploadPromise) {
       item.uploading = true;
-      item.uploadPromise = window.SarahLive.uploadChatMedia(item.file)
-        .then((res) => {
+      const transcribeP = item.kind === 'audio' ? startVoiceNoteTranscribe(item) : Promise.resolve();
+      item.uploadPromise = Promise.all([
+        window.SarahLive.uploadChatMedia(item.file),
+        transcribeP,
+      ])
+        .then(([res]) => {
           item.uploading = false;
           if (res.error || !res.attachment) {
             item.error = res.error || 'Upload failed';
@@ -5185,7 +5384,10 @@ async function uploadComposePendingItems(items, { silent = false } = {}) {
         });
     }
     const res = await item.uploadPromise;
-    if (res?.attachment) out.push(res.attachment);
+    if (res?.attachment) {
+      const payload = composeOutboundAttachment(item);
+      if (payload) out.push(payload);
+    }
   }
   return out;
 }
@@ -5199,8 +5401,9 @@ async function preuploadComposePendingItem(item) {
   if (!window.SarahLive?.uploadChatMedia) return;
   if (item.uploadPromise) return item.uploadPromise;
   item.uploading = true;
-  item.uploadPromise = window.SarahLive.uploadChatMedia(item.file)
-    .then((res) => {
+  const transcribeP = item.kind === 'audio' ? startVoiceNoteTranscribe(item) : Promise.resolve();
+  item.uploadPromise = Promise.all([window.SarahLive.uploadChatMedia(item.file), transcribeP])
+    .then(([res]) => {
       item.uploading = false;
       if (res.error || !res.attachment) {
         item.error = res.error || 'Upload failed';
@@ -5437,6 +5640,10 @@ function renderThreadVoiceDraftUi(scope) {
       type: rec.previewBlob.type || 'audio/webm',
     });
     addFilesToComposePending([file], bucket, composePendingHostId(scope));
+    const pendingItem = bucket.items[bucket.items.length - 1];
+    if (pendingItem && rec.clientTranscript) {
+      pendingItem.clientTranscript = rec.clientTranscript;
+    }
     clearThreadVoiceDraft(scope);
     const form =
       scope === 'personal' ? document.getElementById('personalChatForm') : document.getElementById('threadComposeForm');
@@ -5529,7 +5736,16 @@ async function toggleThreadVoiceRecording(scope) {
         previewBlob: blob,
         previewUrl: URL.createObjectURL(blob),
         previewAudio: null,
+        clientTranscript: '',
       };
+      const previewFile = new File([blob], `voice-preview-${Date.now()}.webm`, {
+        type: blob.type || 'audio/webm',
+      });
+      void window.SarahLive?.transcribePersonalSarahAudioFile?.(previewFile)?.then((tr) => {
+        if (threadVoiceRecorder?.scope === scope && tr?.text) {
+          threadVoiceRecorder.clientTranscript = String(tr.text).trim();
+        }
+      });
       renderThreadVoiceDraftUi(scope);
     };
     Object.assign(threadVoiceRecorder, {
@@ -5683,7 +5899,17 @@ async function deliverPersonalSarahMessage(text, opts) {
           showProtoToast(res.error);
         }
       } else {
-        pushPersonalAssistantReply(threadId, res.reply, res.creditsLast, res.recommendationsUi);
+        pushPersonalAssistantReply(
+          threadId,
+          res.reply,
+          res.creditsLast,
+          res.recommendationsUi,
+          res.documentDeliverables
+        );
+        if (res.documentDeliverables?.length) {
+          const activePanel = document.querySelector('.my-sarah-view')?.dataset?.msPanel;
+          if (activePanel === 'documents') void renderMyDocumentsPanel();
+        }
         const rt = getSarahRuntime();
         const thread = rt.threads[threadId];
         if (thread) thread.lastMessageAt = Date.now();
@@ -6106,6 +6332,8 @@ function sarahTasksHubOptions() {
     regenerateTaskIntelligence: (id) => window.SarahLive?.regeneratePersonalSarahTaskIntelligence?.(id),
     fetchTaskPersonalisation: () => window.SarahLive?.fetchTaskPersonalisation?.(),
     saveTaskTemplate: (id, name) => window.SarahLive?.savePersonalTaskTemplate?.(id, name),
+    downloadTaskDeliverablePdf: (deliverableId, fileName) =>
+      downloadPersonalSarahDocumentPdf(deliverableId, fileName),
     createTaskFromTemplate: (templateId, body) => window.SarahLive?.createPersonalTaskFromTemplate?.(templateId, body),
     createTaskFromRoutine: (taskType, body) => window.SarahLive?.createPersonalTaskFromRoutine?.(taskType, body),
     onReminderCreated: async (rem) => {
@@ -15175,6 +15403,32 @@ function renderThread() {
       renderThread();
     });
   });
+  log.querySelectorAll('[data-sdp-download]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-sdp-download') || '';
+      const fileName = btn.getAttribute('data-sdp-filename') || 'document.pdf';
+      if (!id) return;
+      btn.disabled = true;
+      void downloadPersonalSarahDocumentPdf(id, fileName).finally(() => {
+        btn.disabled = false;
+      });
+    });
+  });
+  log.querySelectorAll('[data-sdp-revise]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openReviseDocumentDeliverable(
+        btn.getAttribute('data-sdp-revise'),
+        btn.getAttribute('data-sdp-title'),
+        btn.getAttribute('data-sdp-doctype')
+      );
+    });
+  });
+  log.querySelectorAll('.thread-sdp-hub-btn[data-ms-drawer-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const panel = btn.getAttribute('data-ms-drawer-panel') || 'documents';
+      setMySarahPanel(panel);
+    });
+  });
   log.querySelectorAll('[data-rec-discover]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sn = btn.getAttribute('data-rec-discover') || '';
@@ -15886,6 +16140,7 @@ function bindProfileInteractions() {
   document.getElementById('profileOpenAccount')?.addEventListener('click', openPersonaAccount);
   document.getElementById('profileOpenAccountBottom')?.addEventListener('click', openPersonaAccount);
   document.getElementById('profileOpenKnowledge')?.addEventListener('click', () => setMySarahPanel('knowledge'));
+  document.getElementById('profileOpenDocuments')?.addEventListener('click', () => setMySarahPanel('documents'));
   document.getElementById('profileOpenBilling')?.addEventListener('click', () => {
     setRoute('home');
     setMySarahPanel('billing');
