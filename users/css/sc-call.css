@@ -197,35 +197,76 @@
 
 .sc-call-controls {
   display: flex;
-  gap: 16px;
-  align-items: center;
+  gap: 20px;
+  align-items: flex-end;
   justify-content: center;
   width: 100%;
-  max-width: 360px;
+  max-width: 400px;
+  padding: 16px 12px 8px;
+  border-radius: var(--radius-xl);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(15, 23, 42, 0.08);
 }
 
 .sc-call-ctl {
-  min-width: 72px;
-  min-height: 72px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 68px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text, #0f172a);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.sc-call-ctl.is-active {
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
-}
-
-.sc-call-ctl--end {
-  background: #dc2626;
-  color: #fff;
-  border-color: #dc2626;
-  min-width: 96px;
+.sc-call-ctl__icon {
+  width: 26px;
+  height: 26px;
+  padding: 17px;
   border-radius: var(--radius-full);
+  background: var(--color-surface, #fff);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  box-sizing: content-box;
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.sc-call-ctl:active .sc-call-ctl__icon {
+  transform: scale(0.94);
+}
+
+.sc-call-ctl__label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary, #64748b);
+  letter-spacing: 0.02em;
+}
+
+.sc-call-ctl.is-active .sc-call-ctl__icon {
+  background: var(--color-primary-soft, #ede9fe);
+  border-color: var(--color-primary, #7c3aed);
+  color: var(--color-primary, #7c3aed);
+}
+
+.sc-call-ctl--end .sc-call-ctl__icon {
+  background: linear-gradient(145deg, #ef4444, #dc2626);
+  border: none;
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(220, 38, 38, 0.35);
+}
+
+.sc-call-ctl--end .sc-call-ctl__label {
+  color: #b91c1c;
+}
+
+.sc-call-ctl--end .sc-call-ctl__icon--end {
+  width: 22px;
+  height: 22px;
+  padding: 19px;
 }
 
 .sc-call-hub {

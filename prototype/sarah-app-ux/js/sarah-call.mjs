@@ -4,8 +4,23 @@
 
 let hooks = {};
 let config = { enabled: false, realtimeAvailable: false };
+let configLoadedAt = 0;
+const CONFIG_TTL_MS = 120_000;
 let pending = null;
 let active = null;
+let lastCallOpts = null;
+
+const SC_CALL_ICON = {
+  mute:
+    '<svg class="sc-call-ctl__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 00-3 3v7a3 3 0 106 0V4a3 3 0 00-3-3z" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M19 11v2a7 7 0 01-14 0v-2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M12 18v4M8 21h8" stroke="currentColor" stroke-width="1.75"/></svg>',
+  muteOn:
+    '<svg class="sc-call-ctl__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9v6m6-6v6M5 5l14 14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+  speaker:
+    '<svg class="sc-call-ctl__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+  speakerOn:
+    '<svg class="sc-call-ctl__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" opacity="0.2"/><path d="M11 5L6 9H3v6h3l5 4V5z" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+  end: '<svg class="sc-call-ctl__icon sc-call-ctl__icon--end" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+};
 
 function esc(s) {
   return String(s || '')
@@ -68,11 +83,189 @@ function renderPreflight() {
   document.getElementById('sc-call-start-btn')?.addEventListener('click', () => void startCallFromPreflight());
 }
 
+function waitForIceGatheringComplete(pc, timeoutMs = 3500) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      pc.removeEventListener('icegatheringstatechange', onChange);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onChange = () => {
+      if (pc.iceGatheringState === 'complete') finish();
+    };
+    pc.addEventListener('icegatheringstatechange', onChange);
+    const timer = setTimeout(finish, timeoutMs);
+  });
+}
+
+function getRemoteAudioEl() {
+  let audio = document.getElementById('sc-call-remote-audio');
+  if (!audio) {
+    audio = document.createElement('audio');
+    audio.id = 'sc-call-remote-audio';
+    audio.autoplay = true;
+    audio.playsInline = true;
+    audio.setAttribute('playsinline', '');
+    document.body.appendChild(audio);
+  }
+  return audio;
+}
+
+function normalizeSdpForWebRtc(sdp) {
+  let text = String(sdp || '')
+    .replace(/\uFEFF/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+  if (text.includes('v=0') && !text.includes('\n') && text.includes('\\n')) {
+    text = text.replace(/\\n/g, '\n');
+  }
+  const raw = text.split('\n');
+  const unfolded = [];
+  for (const line of raw) {
+    if (line.startsWith(' ') && unfolded.length) unfolded[unfolded.length - 1] += line.slice(1);
+    else unfolded.push(line);
+  }
+  const lines = unfolded
+    .map((line) => {
+      const trimmed = line.trimEnd();
+      const m = trimmed.match(/^a=ice-(pwd|ufrag):(.+)$/);
+      if (!m) return trimmed;
+      const val = m[2];
+      if (!val.includes(' ') || val.includes('+')) return trimmed;
+      if (/[^A-Za-z0-9+/ ]/.test(val)) return trimmed;
+      return `a=ice-${m[1]}:${val.replace(/ /g, '+')}`;
+    })
+    .filter((l) => l.length > 0);
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+function decodeAnswerSdp(startRes) {
+  if (startRes?.answerSdpB64) {
+    try {
+      const bin = atob(String(startRes.answerSdpB64));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    } catch {
+      /* fall through */
+    }
+  }
+  return String(startRes?.answerSdp || '');
+}
+
+function friendlyCallError(message) {
+  const msg = String(message || '').trim();
+  if (!msg) return 'Try again in a moment.';
+  if (/already have an active call/i.test(msg)) {
+    return 'Previous call was cleared. Tap Retry.';
+  }
+  if (/invalid_offer|unmarshal SDP|empty SDP|multipart form|setRemoteDescription|Invalid SDP|ice-pwd/i.test(msg)) {
+    return 'Audio connection failed. Tap Retry.';
+  }
+  if (/model|does not exist|not found/i.test(msg)) {
+    return 'Voice model not available on server. Tap Retry.';
+  }
+  if (msg.startsWith('{')) return 'Could not reach Sarah voice. Tap Retry.';
+  return msg.length > 180 ? `${msg.slice(0, 180)}…` : msg;
+}
+
+let ringback = null;
+
+function primeCallAudio() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!window.__scCallAudioCtx) window.__scCallAudioCtx = new Ctx();
+    void window.__scCallAudioCtx.resume();
+  } catch {
+    /* ignore */
+  }
+}
+
+function startRingback() {
+  stopRingback();
+  try {
+    primeCallAudio();
+    const ctx = window.__scCallAudioCtx;
+    if (!ctx) return;
+    ringback = { ctx, timers: [], oscillators: [] };
+    const master = ctx.createGain();
+    master.gain.value = 0.14;
+    master.connect(ctx.destination);
+
+    const playBurst = () => {
+      if (!ringback) return;
+      const t = ctx.currentTime;
+      [425, 475].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.45, t + 0.04);
+        g.gain.setValueAtTime(0.45, t + 0.95);
+        g.gain.linearRampToValueAtTime(0, t + 1.05);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t);
+        osc.stop(t + 1.1);
+        ringback.oscillators.push(osc);
+      });
+    };
+
+    playBurst();
+    ringback.timers.push(setInterval(playBurst, 2800));
+    void ctx.resume();
+  } catch {
+    /* ignore — ringback optional */
+  }
+}
+
+function stopRingback() {
+  if (!ringback) return;
+  for (const id of ringback.timers) clearInterval(id);
+  for (const osc of ringback.oscillators) {
+    try {
+      osc.stop();
+    } catch {
+      /* ignore */
+    }
+  }
+  ringback = null;
+}
+
+async function applySpeakerRoute() {
+  if (!active) return;
+  const audio = document.getElementById('sc-call-remote-audio');
+  if (!audio) return;
+  audio.volume = active.speakerOn ? 1 : 0.35;
+  if (typeof audio.setSinkId !== 'function') return;
+  try {
+    if (!active.speakerDevices) {
+      const devices = await navigator.mediaDevices.enumerateDevices?.();
+      active.speakerDevices = (devices || []).filter((d) => d.kind === 'audiooutput');
+    }
+    if (active.speakerOn) {
+      const preferred = active.speakerDevices.find((d) => /speaker|default/i.test(d.label)) || active.speakerDevices[0];
+      if (preferred?.deviceId) await audio.setSinkId(preferred.deviceId);
+      else await audio.setSinkId('');
+    } else if (active.earpieceDeviceId) {
+      await audio.setSinkId(active.earpieceDeviceId);
+    }
+  } catch {
+    /* route not supported on this device */
+  }
+}
+
 function renderActive() {
   const r = root();
   if (!r || !active) return;
   const company = active.scope === 'company';
   const title = company ? active.companyName || 'Company Sarah' : 'Personal Sarah';
+  const connLabel = active.connected ? 'Connected' : 'Calling';
+  const muteIcon = active.muted ? SC_CALL_ICON.muteOn : SC_CALL_ICON.mute;
+  const spkIcon = active.speakerOn ? SC_CALL_ICON.speakerOn : SC_CALL_ICON.speaker;
   r.innerHTML = `
     <div class="sc-call-overlay ${company ? 'sc-call-overlay--company' : ''} ${active.uiState || ''}" id="sc-call-active-overlay">
       <div class="sc-call-stage">
@@ -81,17 +274,27 @@ function renderActive() {
           <img src="assets/sarah-avatar.svg" alt="" width="72" height="72" />
         </div>
         <p class="sc-call-status" id="sc-call-status" aria-live="polite">${esc(active.statusLabel || 'Connecting…')}</p>
-        <p class="sc-call-subline">Connected · ${esc(title)}</p>
+        <p class="sc-call-subline">${esc(connLabel)} · ${esc(title)}</p>
         <p class="sc-call-timer" id="sc-call-timer" aria-label="Call duration">${formatDuration(active.durationSec)}</p>
         ${active.warn ? `<p class="sc-call-warn">This call will end soon (fair use limit).</p>` : ''}
       </div>
       <div class="sc-call-controls">
-        <button type="button" class="sc-call-ctl ${active.muted ? 'is-active' : ''}" id="sc-call-mute" aria-pressed="${active.muted ? 'true' : 'false'}">Mute</button>
-        <button type="button" class="sc-call-ctl" id="sc-call-speaker" aria-pressed="false">Speaker</button>
-        <button type="button" class="sc-call-ctl sc-call-ctl--end" id="sc-call-end">End call</button>
+        <button type="button" class="sc-call-ctl ${active.muted ? 'is-active' : ''}" id="sc-call-mute" aria-label="${active.muted ? 'Unmute microphone' : 'Mute microphone'}" aria-pressed="${active.muted ? 'true' : 'false'}">
+          ${muteIcon}
+          <span class="sc-call-ctl__label">${active.muted ? 'Unmute' : 'Mute'}</span>
+        </button>
+        <button type="button" class="sc-call-ctl ${active.speakerOn ? 'is-active' : ''}" id="sc-call-speaker" aria-label="${active.speakerOn ? 'Use earpiece' : 'Use speaker'}" aria-pressed="${active.speakerOn ? 'true' : 'false'}">
+          ${spkIcon}
+          <span class="sc-call-ctl__label">Speaker</span>
+        </button>
+        <button type="button" class="sc-call-ctl sc-call-ctl--end" id="sc-call-end" aria-label="End call">
+          ${SC_CALL_ICON.end}
+          <span class="sc-call-ctl__label">End</span>
+        </button>
       </div>
     </div>`;
   document.getElementById('sc-call-mute')?.addEventListener('click', toggleMute);
+  document.getElementById('sc-call-speaker')?.addEventListener('click', () => void toggleSpeaker());
   document.getElementById('sc-call-end')?.addEventListener('click', () => void endCall());
 }
 
@@ -140,7 +343,7 @@ function renderFailed(code, message) {
     </div>`;
   r.querySelectorAll('[data-sc-call-done]').forEach((b) => b.addEventListener('click', closeAll));
   r.querySelector('[data-sc-call-retry]')?.addEventListener('click', () => {
-    if (pending) renderPreflight();
+    if (lastCallOpts) void startSarahCallSession({ ...lastCallOpts, replaceActive: true });
     else closeAll();
   });
 }
@@ -170,7 +373,7 @@ function renderHub(calls) {
       ${rows ? `<ul class="sc-call-hub-list">${rows}</ul>` : '<p class="sc-call-note">No calls yet.</p>'}
     </div>`;
   r.querySelector('[data-sc-call-hub-close]')?.addEventListener('click', closeAll);
-  r.querySelector('[data-sc-call-personal]')?.addEventListener('click', () => openSarahCallPreflight({ scope: 'personal' }));
+  r.querySelector('[data-sc-call-personal]')?.addEventListener('click', () => void openSarahCallPreflight({ scope: 'personal' }));
   r.querySelectorAll('[data-sc-call-id]').forEach((btn) => {
     btn.addEventListener('click', () => void showCallSummary(btn.getAttribute('data-sc-call-id')));
   });
@@ -207,6 +410,7 @@ async function openTranscript(callId) {
 }
 
 function closeAll() {
+  stopRingback();
   void teardownRtc();
   pending = null;
   active = null;
@@ -222,11 +426,21 @@ function toggleMute() {
   active.muted = !active.muted;
   active.micTrack.enabled = !active.muted;
   active.uiState = active.muted ? '' : 'is-listening';
-  active.statusLabel = active.muted ? "You're muted" : 'Sarah is listening…';
+  if (active.connected) {
+    active.statusLabel = active.muted ? "You're muted" : 'Sarah is listening…';
+  }
+  renderActive();
+}
+
+async function toggleSpeaker() {
+  if (!active) return;
+  active.speakerOn = !active.speakerOn;
+  await applySpeakerRoute();
   renderActive();
 }
 
 async function teardownRtc() {
+  stopRingback();
   if (active?.heartbeatTimer) clearInterval(active.heartbeatTimer);
   if (active?.durationTimer) clearInterval(active.durationTimer);
   active?.pc?.close?.();
@@ -238,9 +452,8 @@ async function teardownRtc() {
   }
 }
 
-async function startCallFromPreflight() {
-  const consent = readConsentFromDom();
-  if (!consent || !pending) return;
+async function startSarahCallSession(callOpts, { skipShell = false } = {}) {
+  lastCallOpts = callOpts;
   if (!config.enabled) {
     hooks.toast?.('Sarah Call is not available.');
     return;
@@ -253,62 +466,81 @@ async function startCallFromPreflight() {
     renderFailed('MIC_DENIED', 'Microphone needs HTTPS.');
     return;
   }
+  if (!skipShell) {
+    showCallConnectingShell(callOpts, 'Connecting…');
+  } else if (active) {
+    active.statusLabel = 'Connecting…';
+    renderActive();
+  }
+  pending = null;
+
+  let serverCallId = null;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
-    const pc = new RTCPeerConnection();
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pc.ontrack = (ev) => {
-      const audio = document.getElementById('sc-call-remote-audio') || (() => {
-        const el = document.createElement('audio');
-        el.id = 'sc-call-remote-audio';
-        el.autoplay = true;
-        document.body.appendChild(el);
-        return el;
-      })();
+      const audio = getRemoteAudioEl();
       audio.srcObject = ev.streams[0];
+      void applySpeakerRoute();
     };
 
+    attachOaiDataChannel(pc);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
+    await waitForIceGatheringComplete(pc);
+    const localSdp = pc.localDescription?.sdp;
+    if (!localSdp || !localSdp.includes('v=0')) {
+      throw new Error('Could not prepare audio connection');
+    }
 
-    active = {
-      scope: pending.scope,
-      companyId: pending.companyId,
-      companyName: pending.companyName,
-      conversationId: pending.conversationId,
+    Object.assign(active, {
       pc,
       localStream: stream,
       micTrack: stream.getAudioTracks()[0],
-      muted: false,
-      durationSec: 0,
-      uiState: 'is-listening',
-      statusLabel: 'Connecting…',
-      transcriptSegments: [],
-      warn: false,
-    };
-    pending = null;
+    });
     renderActive();
 
     const startRes = await hooks.startCall?.({
       scope: active.scope,
       companyId: active.companyId,
       conversationId: active.conversationId,
-      sdp: offer.sdp,
-      transcriptConsent: consent.transcriptConsent,
-      rememberConsent: consent.rememberConsent,
+      sdp: localSdp,
+      transcriptConsent: callOpts.transcriptConsent,
+      rememberConsent: callOpts.rememberConsent,
+      replaceActive: Boolean(callOpts.replaceActive),
     });
-    if (startRes?.error || !startRes?.answerSdp) {
+    if (startRes?.error || (!startRes?.answerSdp && !startRes?.answerSdpB64)) {
       throw new Error(startRes?.error || 'Call start failed');
     }
-    await pc.setRemoteDescription({ type: 'answer', sdp: startRes.answerSdp });
+    serverCallId = startRes.callId || null;
+    const answerSdp = normalizeSdpForWebRtc(decodeAnswerSdp(startRes)).trim();
+    if (answerSdp.startsWith('{')) {
+      let detail = answerSdp;
+      try {
+        detail = JSON.parse(answerSdp)?.error?.message || detail;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(detail);
+    }
+    if (!answerSdp.includes('v=0')) {
+      throw new Error('Invalid voice answer from server');
+    }
+    await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
     active.callId = startRes.callId;
     active.relatedSessionId = startRes.relatedSessionId;
     active.conversationId = startRes.conversationId;
+    active.connected = true;
     active.statusLabel = 'Sarah is listening…';
     active.uiState = 'is-listening';
     active.maxDurationSec = startRes.maxDurationSec;
+    stopRingback();
+    await applySpeakerRoute();
     renderActive();
 
     active.durationTimer = setInterval(() => {
@@ -329,36 +561,37 @@ async function startCallFromPreflight() {
       }
     }, 15_000);
 
-    bindDataChannel(pc);
   } catch (err) {
-    hooks.toast?.(err?.message || 'Could not start call');
-    renderFailed(err?.name === 'NotAllowedError' ? 'MIC_DENIED' : 'NETWORK', err?.message);
+    stopRingback();
+    console.warn('[sarah-call] connect failed', err?.message || err);
+    if (serverCallId) {
+      await hooks.endCall?.(serverCallId, { failureCode: 'CLIENT_CONNECT_FAILED' }).catch(() => null);
+    }
+    const msg = friendlyCallError(err?.message || 'Could not start call');
+    hooks.toast?.(msg);
+    renderFailed(err?.name === 'NotAllowedError' ? 'MIC_DENIED' : 'NETWORK', msg);
     await teardownRtc();
+    active = null;
   }
 }
 
-function bindDataChannel(pc) {
+function onOaiChannelMessage(raw) {
+  try {
+    ingestRealtimeEvent(JSON.parse(raw));
+  } catch {
+    /* ignore */
+  }
+}
+
+function attachOaiDataChannel(pc) {
   pc.ondatachannel = (ev) => {
     const ch = ev.channel;
     if (ch.label !== 'oai-events' && ch.label !== 'events') return;
-    ch.onmessage = (msg) => {
-      try {
-        const data = JSON.parse(msg.data);
-        ingestRealtimeEvent(data);
-      } catch {
-        /* ignore */
-      }
-    };
+    ch.onmessage = (msg) => onOaiChannelMessage(msg.data);
   };
   try {
     const ch = pc.createDataChannel('oai-events');
-    ch.onmessage = (msg) => {
-      try {
-        ingestRealtimeEvent(JSON.parse(msg.data));
-      } catch {
-        /* ignore */
-      }
-    };
+    ch.onmessage = (msg) => onOaiChannelMessage(msg.data);
   } catch {
     /* optional */
   }
@@ -422,28 +655,81 @@ async function endCall() {
   renderEnded({ ...(res?.call || { callId, durationSec }), ...meta });
 }
 
-export async function initSarahCall(clientHooks = {}) {
-  hooks = clientHooks;
+async function loadSarahCallConfig({ force = false } = {}) {
+  if (!force && config.enabled && Date.now() - configLoadedAt < CONFIG_TTL_MS) {
+    return { config };
+  }
   const cfgRes = await hooks.fetchConfig?.();
-  if (cfgRes?.config) config = cfgRes.config;
+  if (cfgRes?.config) {
+    config = cfgRes.config;
+    configLoadedAt = Date.now();
+  }
+  return cfgRes;
 }
 
-export function openSarahCallPreflight(opts = {}) {
-  if (!config.enabled) {
-    hooks.toast?.('Sarah Call is not enabled.');
-    return;
-  }
-  pending = {
+function showCallConnectingShell(callOpts, statusLabel = 'Ringing Sarah…') {
+  active = {
+    scope: callOpts.scope,
+    companyId: callOpts.companyId,
+    companyName: callOpts.companyName,
+    conversationId: callOpts.conversationId,
+    muted: false,
+    speakerOn: true,
+    connected: false,
+    durationSec: 0,
+    uiState: '',
+    statusLabel,
+    transcriptSegments: [],
+    warn: false,
+  };
+  const r = root();
+  if (r) r.classList.remove('hidden');
+  renderActive();
+  startRingback();
+}
+
+export async function initSarahCall(clientHooks = {}) {
+  hooks = clientHooks;
+  await loadSarahCallConfig();
+}
+
+export async function refreshSarahCallConfig() {
+  return loadSarahCallConfig();
+}
+
+export async function openSarahCallPreflight(opts = {}) {
+  primeCallAudio();
+  const callOpts = {
     scope: opts.scope === 'company' ? 'company' : 'personal',
     companyId: opts.companyId || null,
     companyName: opts.companyName || null,
     conversationId: opts.conversationId || null,
+    transcriptConsent: undefined,
+    rememberConsent: false,
   };
-  const r = root();
-  if (r) {
-    r.classList.remove('hidden');
-    renderPreflight();
+  showCallConnectingShell(callOpts, 'Starting call…');
+
+  const cfgRes = await loadSarahCallConfig();
+  if (cfgRes?.code === 'AUTH_REQUIRED') {
+    closeAll();
+    hooks.toast?.('Sign in to call Sarah.');
+    return;
   }
+  if (cfgRes?.error) {
+    closeAll();
+    const hint =
+      cfgRes.status === 404
+        ? 'Sarah Call API is not on the server yet. Deploy the latest Railway API build.'
+        : cfgRes.error;
+    hooks.toast?.(hint);
+    return;
+  }
+  if (!config.enabled) {
+    closeAll();
+    hooks.toast?.('Sarah Call is turned off on the server (SARAH_CALL_ENABLED).');
+    return;
+  }
+  await startSarahCallSession(callOpts, { skipShell: true });
 }
 
 export async function openSarahCallsHub() {

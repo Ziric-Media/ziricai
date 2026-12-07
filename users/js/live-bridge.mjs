@@ -325,8 +325,14 @@ export async function patchConsumerProfile(patch = {}) {
 export async function refreshConsumerProfile() {
   const prof = await fetchConsumerProfile();
   if (!prof.error) {
-    consumerProfile = prof.data?.profile || prof.profile || consumerProfile;
-    notifyAuth();
+    const prev = consumerProfile;
+    const next = prof.data?.profile || prof.profile || consumerProfile;
+    const prevId = String(prev?.uid || prev?.id || '');
+    const nextId = String(next?.uid || next?.id || '');
+    consumerProfile = next;
+    if (prevId !== nextId || JSON.stringify(prev) !== JSON.stringify(next)) {
+      notifyAuth();
+    }
   }
   return consumerProfile;
 }
@@ -496,7 +502,7 @@ export async function fetchSarahCallConfig() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
   const res = await apiRequest('/api/sarah-call/config', { silent: true });
-  if (res.error) return { error: res.error, code: res.code };
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
   return { config: res.data?.config || res.data };
 }
 
@@ -1801,7 +1807,8 @@ export async function fetchMyNotificationPreferences() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
   const out = normaliseNetworkResult(await apiRequest('/api/network/v1/my-notification-preferences', { silent: true }));
-  return out.error ? out : { prefs: out.data?.prefs || {} };
+  if (out.error) return out;
+  return { prefs: out.data?.prefs || {}, status: out.status };
 }
 
 export async function updateMyNotificationPreferences(prefs) {

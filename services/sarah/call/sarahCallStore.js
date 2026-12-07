@@ -172,11 +172,28 @@ export function publicCallDetail(row) {
     };
 }
 
-export async function findActiveCallForUser(uid) {
+const STALE_CONNECTING_MS = 90_000;
+const STALE_ACTIVE_MS = 45_000;
+
+/** @param {object} row */
+export function isCallSessionStale(row) {
+    if (!row) return false;
+    const now = Date.now();
+    const anchor = Date.parse(row.updatedAt || row.connectedAt || row.startedAt || 0);
+    if (!Number.isFinite(anchor)) return false;
+    const age = now - anchor;
+    if (row.status === "connecting") return age > STALE_CONNECTING_MS;
+    if (["active", "reconnecting"].includes(row.status)) return age > STALE_ACTIVE_MS;
+    return false;
+}
+
+export async function findActiveCallForUser(uid, { includeStale = false } = {}) {
     const rows = await listCallsForUser(uid, { limit: 20 });
     const active = rows.find((r) => ["connecting", "active", "reconnecting"].includes(r.status));
     if (!active) return null;
-    return loadCall(uid, active.callId);
+    const row = await loadCall(uid, active.callId);
+    if (!includeStale && row && isCallSessionStale(row)) return null;
+    return row;
 }
 
 export function safetyIdentifierForUid(uid) {

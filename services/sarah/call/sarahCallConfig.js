@@ -22,8 +22,8 @@ export function getSarahCallConfig() {
         maxDurationSec,
         warnAtPercent,
         maxConcurrentPerUid: 1,
-        model: String(process.env.SARAH_CALL_REALTIME_MODEL || "gpt-4o-realtime-preview").trim(),
-        voice: String(process.env.SARAH_CALL_VOICE || "shimmer").trim(),
+        model: String(process.env.SARAH_CALL_REALTIME_MODEL || "gpt-realtime-2.1").trim(),
+        voice: String(process.env.SARAH_CALL_VOICE || "marin").trim(),
         transcriptRetentionDays: Math.min(Math.max(Number(process.env.SARAH_CALL_TRANSCRIPT_RETENTION_DAYS) || 365, 7), 3650),
     };
 }

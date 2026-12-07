@@ -12,10 +12,12 @@ import {
     listCallsForUser,
     publicCallDetail,
     findActiveCallForUser,
+    isCallSessionStale,
     getRememberedTranscriptConsent,
 } from "./sarahCallStore.js";
 import { buildPersonalCallInstructions, buildCompanyCallInstructions } from "./sarahCallInstructions.js";
 import { negotiateRealtimeCall } from "./sarahCallRealtimeService.js";
+import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
 import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
 import { auditLog } from "../../audit/auditLog.js";
 
@@ -34,11 +36,18 @@ function assertCallEnabled() {
  */
 export async function startSarahCall(uid, profile, body = {}) {
     const cfg = assertCallEnabled();
-    const active = await findActiveCallForUser(uid);
+    let active = await findActiveCallForUser(uid, { includeStale: true });
+    if (active && (body.replaceActive || isCallSessionStale(active))) {
+        await endSarahCall(uid, active.callId, {
+            failureCode: body.replaceActive ? "REPLACED" : "STALE_SESSION",
+        });
+        active = null;
+    }
     if (active) {
         throw Object.assign(new Error("You already have an active call"), {
             status: 409,
             code: "SARAH_CALL_ACTIVE",
+            callId: active.callId,
         });
     }
 
@@ -126,9 +135,13 @@ export async function startSarahCall(uid, profile, body = {}) {
     await saveCall(call);
     auditLog("sarah_call.started", { uid, callId: call.callId, scope, companyId });
 
+    const normalizedAnswer = normalizeSdpForWebRtc(answerSdp);
+    const answerSdpB64 = Buffer.from(normalizedAnswer, "utf8").toString("base64");
+
     return {
         callId: call.callId,
-        answerSdp,
+        answerSdp: normalizedAnswer,
+        answerSdpB64,
         sessionRef: providerSessionRef,
         scope,
         companyId,

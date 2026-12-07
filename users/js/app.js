@@ -1575,10 +1575,17 @@ async function syncSnaPrefsToServer(prefs) {
   }
 }
 
+let snaPrefsEndpointMissing = false;
+
 async function pullSnaPrefsFromServer() {
+  if (snaPrefsEndpointMissing) return;
   if (!personalSarahLiveActive() || !window.SarahLive?.fetchMyNotificationPreferences) return;
   try {
     const res = await window.SarahLive.fetchMyNotificationPreferences();
+    if (res.status === 404 || res.code === 'NOT_FOUND') {
+      snaPrefsEndpointMissing = true;
+      return;
+    }
     if (res.error || !res.prefs) return;
     const merged = { ...defaultSnaGlobalPrefs(), ...res.prefs };
     try {
@@ -13746,45 +13753,63 @@ const MS_QUICK_ICONS = {
 
 let sarahCallModulePromise = null;
 
+/** Resume SC-03 UAT: set true and redeploy Sarah — see docs/architecture/SARAH_CALL_RESUME.md */
+const SARAH_CALL_HOME_UI_ENABLED = false;
+
+function applySarahCallHomeUiVisibility() {
+  const show = SARAH_CALL_HOME_UI_ENABLED;
+  document.getElementById('personalChatCallBtn')?.classList.toggle('hidden', !show);
+  document.getElementById('msDrawerCalls')?.classList.toggle('hidden', !show);
+}
+
 function loadSarahCallModule() {
   if (!sarahCallModulePromise) sarahCallModulePromise = import('./sarah-call.mjs');
   return sarahCallModulePromise;
 }
 
+const sarahCallHooks = () => ({
+  toast: showProtoToast,
+  fetchConfig: () => window.SarahLive?.fetchSarahCallConfig?.(),
+  startCall: (body) => window.SarahLive?.startSarahCall?.(body),
+  heartbeatCall: (id) => window.SarahLive?.heartbeatSarahCall?.(id),
+  endCall: (id, body) => window.SarahLive?.endSarahCallSession?.(id, body),
+  fetchHistory: () => window.SarahLive?.fetchSarahCallHistory?.(),
+  fetchCall: (id) => window.SarahLive?.fetchSarahCallDetail?.(id),
+  openPersonalChat: (sessionId) => {
+    if (sessionId) void openPersonalSarahThread(sessionId);
+    else goToMySarahHome('');
+  },
+  openCompanyChat: (companyId) => openCompanySarahChat(companyId),
+});
+
 async function bindSarahCallUi() {
-  if (window.__sarahCallBound) return;
-  window.__sarahCallBound = true;
+  applySarahCallHomeUiVisibility();
+  if (!SARAH_CALL_HOME_UI_ENABLED) return;
   const mod = await loadSarahCallModule();
-  await mod.initSarahCall({
-    toast: showProtoToast,
-    fetchConfig: () => window.SarahLive?.fetchSarahCallConfig?.(),
-    startCall: (body) => window.SarahLive?.startSarahCall?.(body),
-    heartbeatCall: (id) => window.SarahLive?.heartbeatSarahCall?.(id),
-    endCall: (id, body) => window.SarahLive?.endSarahCallSession?.(id, body),
-    fetchHistory: () => window.SarahLive?.fetchSarahCallHistory?.(),
-    fetchCall: (id) => window.SarahLive?.fetchSarahCallDetail?.(id),
-    openPersonalChat: (sessionId) => {
-      if (sessionId) void openPersonalSarahThread(sessionId);
-      else goToMySarahHome('');
-    },
-    openCompanyChat: (companyId) => openCompanySarahChat(companyId),
-  });
-  document.getElementById('personalChatCallBtn')?.addEventListener('click', () => {
-    mod.openSarahCallPreflight({ scope: 'personal' });
-  });
-  document.getElementById('scCallCompanyBtn')?.addEventListener('click', () => {
-    const ctx = getActiveThreadContext();
-    if (ctx.kind === 'personal') return;
-    mod.openSarahCallPreflight({
-      scope: 'company',
-      companyId: ctx.companyId,
-      companyName: ctx.name,
+  if (!window.__sarahCallBound) {
+    window.__sarahCallBound = true;
+    document.getElementById('personalChatCallBtn')?.addEventListener('click', () => {
+      void mod.openSarahCallPreflight({ scope: 'personal' });
     });
-  });
-  document.getElementById('msDrawerCalls')?.addEventListener('click', () => {
-    closeMsDrawer();
-    void mod.openSarahCallsHub();
-  });
+    document.getElementById('scCallCompanyBtn')?.addEventListener('click', () => {
+      const ctx = getActiveThreadContext();
+      if (ctx.kind === 'personal') return;
+      void mod.openSarahCallPreflight({
+        scope: 'company',
+        companyId: ctx.companyId,
+        companyName: ctx.name,
+      });
+    });
+    document.getElementById('msDrawerCalls')?.addEventListener('click', () => {
+      closeMsDrawer();
+      void mod.openSarahCallsHub();
+    });
+    await mod.initSarahCall(sarahCallHooks());
+    return;
+  }
+  if (personalSarahLiveActive()) {
+    await mod.refreshSarahCallConfig?.();
+  }
 }
 
 function bindMySarahInteractions() {
@@ -13870,7 +13895,7 @@ function bindMySarahInteractions() {
       goToMySarahWork(workPrompt.getAttribute('data-ms-work-prompt') || '');
     }
   });
-  if (personalSarahLiveActive()) void bindSarahCallUi();
+  void bindSarahCallUi();
 }
 
 function renderMySarahHistoryFromThreads() {
@@ -15351,11 +15376,6 @@ function renderThread() {
     titleEl.innerHTML = `${escapeHtml(heading)}${!isPersonal && ctx.verified ? ` ${verifiedBadge}` : ''}`;
   }
   document.getElementById('btnThreadBack')?.setAttribute('aria-label', `Back from ${heading}`);
-  const companyCallBtn = document.getElementById('scCallCompanyBtn');
-  const companyLive = !isPersonal && ctx?.kind === 'company' && Boolean(ctx?.api);
-  if (companyCallBtn) {
-    companyCallBtn.classList.toggle('hidden', !companyLive);
-  }
   const subtitleEl = document.getElementById('threadSubtitle');
   if (subtitleEl) {
     if (isPersonal && ctx.work && thread) {
@@ -15391,6 +15411,10 @@ function renderThread() {
   const composeForm = document.getElementById('threadComposeForm');
   const composeInput = document.getElementById('threadComposeInput');
   const companyLive = !isPersonal && Boolean(ctx.api);
+  const companyCallBtn = document.getElementById('scCallCompanyBtn');
+  if (companyCallBtn) {
+    companyCallBtn.classList.toggle('hidden', !companyLive);
+  }
   composeForm?.classList.toggle('is-disabled', !isPersonal && !companyLive);
   const threadVoiceBtn = document.getElementById('threadComposeVoiceBtn');
   threadVoiceBtn?.toggleAttribute('disabled', !isPersonal && !companyLive);
@@ -15529,6 +15553,7 @@ function activateView() {
       renderMySarahPage();
       applyMySarahPanel(msPanel);
       updatePersonalSarahLiveUi();
+      void bindSarahCallUi();
       if (personalSarahLiveActive()) syncPersonalSarahSessionsFromServer({ silent: true });
     }
     if (route === 'chat-thread') {
@@ -17437,8 +17462,11 @@ function bindSarahLiveAuth() {
     if (user) ensureLiveConnectionsFresh();
     else sub01RefreshSurfaces();
     updatePersonalSarahLiveUi();
+    if (user) void bindSarahCallUi();
     if (user) {
-      await window.SarahLive.refreshConsumerProfile?.();
+      if (!profile) {
+        await window.SarahLive.refreshConsumerProfile?.();
+      }
       const remotePhoto = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
       if (remotePhoto) {
         saveCachedProfilePhotoUrl(remotePhoto);

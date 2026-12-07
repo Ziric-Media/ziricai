@@ -1,13 +1,106 @@
 /**
  * SC-03 — OpenAI Realtime WebRTC negotiation (unified interface).
  */
+import { randomUUID } from "node:crypto";
 import { bootstrapEnv } from "../../env/startupEnv.js";
 import { getSarahCallConfig } from "./sarahCallConfig.js";
 import { safetyIdentifierForUid } from "./sarahCallStore.js";
+import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
 
 bootstrapEnv();
 
 const REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
+
+const REALTIME_VOICES = new Set([
+    "alloy",
+    "ash",
+    "ballad",
+    "coral",
+    "echo",
+    "sage",
+    "shimmer",
+    "verse",
+    "marin",
+    "cedar",
+]);
+
+/** Map legacy TTS names to Realtime voices when needed. */
+function normalizeRealtimeVoice(voice) {
+    const v = String(voice || "marin")
+        .trim()
+        .toLowerCase();
+    if (REALTIME_VOICES.has(v)) return v;
+    if (v === "shimmer" || v === "nova") return "marin";
+    return "marin";
+}
+
+/**
+ * Match OpenAI / requests multipart: name="sdp" and name="session" without filenames.
+ * @param {string} sdp
+ * @param {string} sessionJson
+ */
+function buildRealtimeMultipartBody(sdp, sessionJson) {
+    const boundary = `----formdata-ziric-${randomUUID()}`;
+    const chunks = [
+        Buffer.from(`--${boundary}\r\n`, "utf8"),
+        Buffer.from('Content-Disposition: form-data; name="sdp"\r\n', "utf8"),
+        Buffer.from("Content-Type: application/sdp\r\n\r\n", "utf8"),
+        Buffer.from(sdp.endsWith("\n") ? sdp : `${sdp}\n`, "utf8"),
+        Buffer.from("\r\n", "utf8"),
+        Buffer.from(`--${boundary}\r\n`, "utf8"),
+        Buffer.from('Content-Disposition: form-data; name="session"\r\n', "utf8"),
+        Buffer.from("Content-Type: application/json\r\n\r\n", "utf8"),
+        Buffer.from(sessionJson, "utf8"),
+        Buffer.from("\r\n", "utf8"),
+        Buffer.from(`--${boundary}--\r\n`, "utf8"),
+    ];
+    return {
+        body: Buffer.concat(chunks),
+        contentType: `multipart/form-data; boundary=${boundary}`,
+    };
+}
+
+/**
+ * @param {string} offerSdp
+ * @param {string} sessionConfig
+ * @param {string} apiKey
+ * @param {string} safetyId
+ */
+async function postRealtimeCall(offerSdp, sessionConfig, apiKey, safetyId) {
+    const headers = {
+        Authorization: `Bearer ${apiKey}`,
+        "OpenAI-Safety-Identifier": safetyId,
+        Accept: "application/sdp",
+    };
+
+  // Prefer undici FormData (no manual Content-Type — boundary must be set by fetch).
+    try {
+        const fd = new FormData();
+        fd.append("sdp", new Blob([offerSdp], { type: "application/sdp" }));
+        fd.append("session", sessionConfig);
+        const res = await fetch(REALTIME_CALLS_URL, { method: "POST", headers, body: fd });
+        const text = await res.text();
+        if (res.ok && text.includes("v=0")) {
+            return { ok: true, text, status: res.status, headers: res.headers };
+        }
+        if (/field 'sdp' is required|multipart form/i.test(text)) {
+            /* fall through to manual multipart */
+        } else {
+            return { ok: res.ok, text, status: res.status, headers: res.headers };
+        }
+    } catch {
+        /* manual multipart */
+    }
+
+    const multipart = buildRealtimeMultipartBody(offerSdp, sessionConfig);
+    const res = await fetch(REALTIME_CALLS_URL, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": multipart.contentType },
+        body: multipart.body,
+    });
+    const text = await res.text();
+    return { ok: res.ok, text, status: res.status, headers: res.headers };
+}
 
 /**
  * @param {{ uid: string, offerSdp: string, instructions: string }} input
@@ -22,39 +115,65 @@ export async function negotiateRealtimeCall(input) {
         });
     }
     const cfg = getSarahCallConfig();
-    const sessionConfig = JSON.stringify({
-        type: "realtime",
-        model: cfg.model,
-        instructions: String(input.instructions || "").slice(0, 12000),
-        audio: {
-            input: { transcription: { model: "whisper-1" } },
-            output: { voice: cfg.voice },
-        },
-    });
+    const primaryModel = String(cfg.model || "gpt-realtime-2.1").trim() || "gpt-realtime-2.1";
+    const modelCandidates = [...new Set([primaryModel, "gpt-realtime-2.1", "gpt-realtime", "gpt-4o-realtime-preview"])];
 
-    const fd = new FormData();
-    fd.set("sdp", input.offerSdp);
-    fd.set("session", sessionConfig);
-
-    const res = await fetch(REALTIME_CALLS_URL, {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "OpenAI-Safety-Identifier": safetyIdentifierForUid(input.uid),
-        },
-        body: fd,
-    });
-
-    const answerSdp = await res.text();
-    if (!res.ok) {
-        throw Object.assign(new Error(answerSdp.slice(0, 400) || `Realtime HTTP ${res.status}`), {
-            status: 502,
-            code: "SARAH_CALL_REALTIME_FAILED",
+    const offerSdp = String(input.offerSdp || "").trim();
+    if (!offerSdp.includes("v=0")) {
+        throw Object.assign(new Error("Invalid WebRTC offer (empty SDP)"), {
+            status: 400,
+            code: "SDP_INVALID",
         });
     }
 
-    return {
-        answerSdp,
-        sessionRef: res.headers.get("Location") || res.headers.get("OpenAI-Session-Id") || null,
-    };
+    let lastError = null;
+    for (const model of modelCandidates) {
+        const sessionConfig = JSON.stringify({
+            type: "realtime",
+            model,
+            instructions: String(input.instructions || "").slice(0, 12000),
+            audio: {
+                output: { voice: normalizeRealtimeVoice(cfg.voice) },
+            },
+        });
+        const posted = await postRealtimeCall(
+            offerSdp,
+            sessionConfig,
+            apiKey,
+            safetyIdentifierForUid(input.uid)
+        );
+        const answerSdp = posted.text;
+        if (posted.ok && answerSdp.trim().includes("v=0")) {
+            return {
+                answerSdp: normalizeSdpForWebRtc(answerSdp),
+                sessionRef:
+                    posted.headers?.get("Location") || posted.headers?.get("OpenAI-Session-Id") || null,
+            };
+        }
+
+        let message = answerSdp.slice(0, 400) || `Realtime HTTP ${posted.status}`;
+        if (message.trim().startsWith("{")) {
+            try {
+                const parsed = JSON.parse(answerSdp);
+                message = parsed?.error?.message || message;
+            } catch {
+                /* keep raw */
+            }
+        }
+        lastError = message;
+        const retryModel =
+            /model|does not exist|not found|invalid.*model/i.test(message) && model !== modelCandidates.at(-1);
+        console.error("[sarah-call] realtime negotiate failed", {
+            model,
+            status: posted.status,
+            sdpBytes: offerSdp.length,
+            message: message.slice(0, 160),
+        });
+        if (!retryModel) break;
+    }
+
+    throw Object.assign(new Error(lastError || "Realtime negotiation failed"), {
+        status: 502,
+        code: "SARAH_CALL_REALTIME_FAILED",
+    });
 }
