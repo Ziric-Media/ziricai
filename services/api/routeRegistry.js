@@ -29,6 +29,7 @@ export const ROUTE_CATALOG = [
     { method: "GET", path: "/api/personal-sarah/deliverables", domain: "consumer", tenantScoped: false, description: "Sarah Document Studio PDF deliverables index" },
     { method: "GET", path: "/api/personal-sarah/deliverables/:id", domain: "consumer", tenantScoped: false, description: "Sarah Document Studio deliverable metadata" },
     { method: "GET", path: "/api/personal-sarah/deliverables/:id/content", domain: "consumer", tenantScoped: false, description: "Download Sarah Document Studio PDF (owner auth)" },
+    { method: "GET", path: "/api/personal-sarah/deliverables/:id/word", domain: "consumer", tenantScoped: false, description: "Download Sarah Document Studio Word (.doc) export" },
     { method: "GET", path: "/api/personal-sarah/sessions", domain: "consumer", tenantScoped: false, description: "List Personal Sarah sessions" },
     { method: "POST", path: "/api/personal-sarah/sessions", domain: "consumer", tenantScoped: false, description: "Create Personal Sarah session" },
     { method: "POST", path: "/api/personal-sarah/sessions/:id/work/submit", domain: "consumer", tenantScoped: false, description: "Submit Sarah Work task (consumes daily allowance)" },

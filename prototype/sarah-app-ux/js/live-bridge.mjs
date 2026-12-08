@@ -715,9 +715,39 @@ export async function fetchPersonalDocumentPdf(deliverableId) {
     const cd = res.headers.get('content-disposition') || '';
     const fnMatch = cd.match(/filename="([^"]+)"/i);
     const fileName = fnMatch ? fnMatch[1] : 'document.pdf';
-    return { blob, fileName, mimeType: 'application/pdf' };
+    return { blob, fileName };
   } catch (err) {
-    return { error: err?.message || 'Download failed' };
+    return { error: err.message || 'Download failed' };
+  }
+}
+
+/** SDP — Word (.doc) export from stored document markdown. */
+export async function fetchPersonalDocumentWord(deliverableId) {
+  const id = String(deliverableId || '').trim();
+  if (!id) return { error: 'Deliverable id required' };
+  if (!signedInUser) return { error: 'Sign in to download', code: 'AUTH_REQUIRED' };
+  const path = `/api/personal-sarah/deliverables/${encodeURIComponent(id)}/word`;
+  try {
+    const finalOptions = await withAuthHeaders({
+      method: 'GET',
+      headers: { Accept: 'application/msword' },
+    });
+    const res = await fetch(`${resolveApiBase(path)}${path}`, finalOptions);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return {
+        error: data.error || 'Word download failed',
+        code: data.code,
+        status: res.status,
+      };
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('content-disposition') || '';
+    const fnMatch = cd.match(/filename="([^"]+)"/i);
+    const fileName = fnMatch ? fnMatch[1] : 'document.doc';
+    return { blob, fileName };
+  } catch (err) {
+    return { error: err?.message || 'Word download failed' };
   }
 }
 
@@ -2054,6 +2084,7 @@ function mountPublicApi() {
     fetchPersonalWorkDeliverable,
     fetchPersonalDocumentDeliverables,
     fetchPersonalDocumentPdf,
+    fetchPersonalDocumentWord,
     fetchSarahCallConfig,
     startSarahCall,
     heartbeatSarahCall,

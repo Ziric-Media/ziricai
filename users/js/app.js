@@ -5064,44 +5064,56 @@ function sdpDeliverableMetaLine(d) {
   return parts.join(' · ');
 }
 
+let sdpWritingModulePromise = null;
+
+function loadSdpWritingModule() {
+  if (!sdpWritingModulePromise) sdpWritingModulePromise = import('./sdp-writing-card.mjs');
+  return sdpWritingModulePromise;
+}
+
 function openReviseDocumentDeliverable(deliverableId, title, docType) {
   const id = String(deliverableId || '').trim();
   const safeTitle = String(title || 'document').slice(0, 120);
   const type = String(docType || 'report').trim() || 'report';
   const prompt =
-    `Revise my PDF "${safeTitle}" and regenerate an updated PDF. ` +
-    `Use produceDocumentPdf with parentDeliverableId ${id} and docType ${type}. ` +
-    `Incorporate the changes I describe below:\n\n`;
+    `Please update my document "${safeTitle}" (same file, not a new topic). ` +
+    `Use produceDocumentPdf with parentDeliverableId "${id}" and docType "${type}". ` +
+    `Apply these edits and show the updated document in chat:\n\n`;
   goToMySarahHome(prompt);
 }
 
 function renderDocumentDeliverablesMarkup(deliverables) {
   if (!Array.isArray(deliverables) || !deliverables.length) return '';
-  const items = deliverables
-    .map((d) => {
-      const title = escapeHtml(d.title || 'Document');
-      const summary = d.summary ? `<p class="thread-sdp-deliverable-summary">${escapeHtml(d.summary)}</p>` : '';
-      const fileName = escapeHtml(d.fileName || 'document.pdf');
-      const id = escapeHtml(d.deliverableId || '');
-      const docType = escapeHtml(d.docType || 'report');
-      const meta = escapeHtml(sdpDeliverableMetaLine(d) || fileName);
-      const titleAttr = escapeHtml(d.title || 'document');
-      return `<article class="thread-sdp-deliverable">
-        <div class="thread-sdp-deliverable-icon" aria-hidden="true">PDF</div>
-        <div class="thread-sdp-deliverable-body">
-          <h4 class="thread-sdp-deliverable-title">${title}</h4>
-          ${summary}
-          <p class="thread-sdp-deliverable-meta">${meta}</p>
-          <div class="thread-sdp-deliverable-actions">
-            <button type="button" class="thread-sdp-download-btn" data-sdp-download="${id}" data-sdp-filename="${fileName}">Download PDF</button>
-            <button type="button" class="thread-sdp-revise-btn" data-sdp-revise="${id}" data-sdp-doctype="${docType}" data-sdp-title="${titleAttr}">Revise in chat</button>
-            <button type="button" class="thread-sdp-hub-btn" data-ms-drawer-panel="documents">All documents</button>
-          </div>
-        </div>
-      </article>`;
-    })
-    .join('');
-  return `<div class="thread-sdp-deliverables" role="group" aria-label="Downloadable documents">${items}</div>`;
+  const mod = window.__sdpWritingRender;
+  if (mod?.renderDocumentWritingCardsMarkup) {
+    return mod.renderDocumentWritingCardsMarkup(deliverables);
+  }
+  void loadSdpWritingModule().then((m) => {
+    window.__sdpWritingRender = m;
+  });
+  const title = escapeHtml(deliverables[0]?.title || 'Document');
+  return `<div class="thread-sdp-deliverables"><p class="thread-sdp-deliverable-meta">Preparing document: ${title}…</p></div>`;
+}
+
+async function ensureSdpWritingUiLoaded() {
+  const mod = await loadSdpWritingModule();
+  window.__sdpWritingRender = mod;
+  return mod;
+}
+
+function bindDocumentDeliverableHandlers(log) {
+  void ensureSdpWritingUiLoaded().then((mod) => {
+    mod.bindDocumentWritingCards(log, {
+      onEdit: openReviseDocumentDeliverable,
+      onDownloadPdf: (id, fileName) => downloadPersonalSarahDocumentPdf(id, fileName),
+      onDownloadWord: (id, title) => downloadPersonalSarahDocumentWord(id, title),
+    });
+  });
+  log.querySelectorAll('.thread-sdp-hub-btn[data-ms-drawer-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setMySarahPanel(btn.getAttribute('data-ms-drawer-panel') || 'documents');
+    });
+  });
 }
 
 async function renderMyDocumentsPanel() {
@@ -5175,6 +5187,26 @@ async function renderMyDocumentsPanel() {
       );
     });
   });
+}
+
+async function downloadPersonalSarahDocumentWord(deliverableId, title) {
+  if (!window.SarahLive?.fetchPersonalDocumentWord) {
+    showProtoToast('Word download needs a sign-in and latest app version.');
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalDocumentWord(deliverableId);
+  if (res?.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  const blob = res.blob;
+  const name = res.fileName || `${String(title || 'document').replace(/\s+/g, '-').toLowerCase()}.doc`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 async function downloadPersonalSarahDocumentPdf(deliverableId, fileName) {
@@ -13896,6 +13928,7 @@ function bindMySarahInteractions() {
     }
   });
   void bindSarahCallUi();
+  void ensureSdpWritingUiLoaded();
 }
 
 function renderMySarahHistoryFromThreads() {
@@ -15476,32 +15509,7 @@ function renderThread() {
       renderThread();
     });
   });
-  log.querySelectorAll('[data-sdp-download]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-sdp-download') || '';
-      const fileName = btn.getAttribute('data-sdp-filename') || 'document.pdf';
-      if (!id) return;
-      btn.disabled = true;
-      void downloadPersonalSarahDocumentPdf(id, fileName).finally(() => {
-        btn.disabled = false;
-      });
-    });
-  });
-  log.querySelectorAll('[data-sdp-revise]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      openReviseDocumentDeliverable(
-        btn.getAttribute('data-sdp-revise'),
-        btn.getAttribute('data-sdp-title'),
-        btn.getAttribute('data-sdp-doctype')
-      );
-    });
-  });
-  log.querySelectorAll('.thread-sdp-hub-btn[data-ms-drawer-panel]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const panel = btn.getAttribute('data-ms-drawer-panel') || 'documents';
-      setMySarahPanel(panel);
-    });
-  });
+  bindDocumentDeliverableHandlers(log);
   log.querySelectorAll('[data-rec-discover]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sn = btn.getAttribute('data-rec-discover') || '';

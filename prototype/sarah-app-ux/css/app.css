@@ -7230,6 +7230,208 @@ body.is-feed-comment-open {
   gap: 10px;
 }
 
+/* SDP — in-chat Writing card (desktop + mobile) */
+.sdp-writing-cards {
+  width: 100%;
+  max-width: min(100%, 640px);
+}
+
+.sdp-writing-card {
+  border: 1px solid #e6e6ec;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(20, 16, 50, 0.06);
+  overflow: hidden;
+}
+
+.sdp-writing-card__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid #f0f0f4;
+}
+
+.sdp-writing-card__kind {
+  margin: 0;
+  font-size: 13px;
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+.sdp-writing-card__tools {
+  display: flex;
+  gap: 6px;
+}
+
+.sdp-writing-card__icon-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sdp-writing-card__icon-btn:active {
+  background: #f3f4f6;
+}
+
+.sdp-writing-card__scroll {
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  padding: 18px 18px 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sdp-writing-card__title {
+  margin: 0 0 16px;
+  font-size: clamp(15px, 3.8vw, 18px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #111827;
+}
+
+.sdp-writing-card__body {
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.sdp-writing-card__meta {
+  margin: 0;
+  padding: 8px 18px 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.sdp-writing-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 16px 16px;
+}
+
+.sdp-writing-card__btn {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  color: #fff;
+  background: linear-gradient(145deg, #5b4bb8, #6d5ce0);
+}
+
+.sdp-writing-card__btn--ghost {
+  color: #4a3f8c;
+  background: #fff;
+  border: 1px solid rgba(74, 63, 140, 0.35);
+}
+
+.sdp-writing-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 12040;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.sdp-writing-sheet.hidden {
+  display: none;
+}
+
+.sdp-writing-sheet__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 10, 28, 0.45);
+}
+
+.sdp-writing-sheet__panel {
+  position: relative;
+  width: min(100%, 720px);
+  max-height: min(92vh, 900px);
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 env(safe-area-inset-bottom, 12px);
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.18);
+}
+
+@media (min-width: 720px) {
+  .sdp-writing-sheet {
+    align-items: center;
+    padding: 24px;
+  }
+  .sdp-writing-sheet__panel {
+    border-radius: 20px;
+    max-height: 88vh;
+  }
+}
+
+.sdp-writing-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px 8px;
+  border-bottom: 1px solid #f0f0f4;
+}
+
+.sdp-writing-sheet__kind {
+  margin: 0;
+  font-size: 13px;
+  color: #9ca3af;
+}
+
+.sdp-writing-sheet__close {
+  appearance: none;
+  border: none;
+  background: #f3f4f6;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sdp-writing-sheet__title {
+  margin: 0;
+  padding: 12px 18px 8px;
+  font-size: clamp(16px, 4vw, 20px);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.sdp-writing-sheet__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 18px 16px;
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sdp-writing-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid #f0f0f4;
+}
+
+body.is-sdp-writing-open {
+  overflow: hidden;
+}
+
 .thread-sdp-deliverable {
   display: flex;
   gap: 12px;

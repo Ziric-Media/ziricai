@@ -111,6 +111,11 @@ export async function executePersonalSarahSdpTool(toolName, ctx, args = {}) {
                 data: { deliverable: created },
             };
         } catch (err) {
+            console.error("[sdp] produceDocumentPdf failed", {
+                code: err.code,
+                message: err.message,
+                uid: ctx?.uid,
+            });
             return {
                 success: false,
                 tool: toolName,

@@ -45,6 +45,10 @@ import {
     PSI_RESEARCH_RULES_BLOCK,
 } from "./psi/specialistGuidance.js";
 import { SDP_RESEARCH_DOCUMENT_RULES_BLOCK } from "../document/sdpResearchDocumentPlanner.js";
+import {
+    shouldRecoverDocumentPdfAfterApproval,
+    recoverDocumentPdfAfterApproval,
+} from "../document/sdpChatDocumentRecovery.js";
 
 bootstrapEnv();
 
@@ -277,6 +281,35 @@ export async function handlePersonalSarahChat(auth, input) {
 
         reply = (choice.content || "").trim();
         break;
+    }
+
+    if (
+        shouldRecoverDocumentPdfAfterApproval(message, history, actions) &&
+        openai
+    ) {
+        try {
+            const recovered = await recoverDocumentPdfAfterApproval({
+                openai,
+                ctx,
+                message,
+                history,
+                modelId,
+                maxCompletionTokens,
+            });
+            if (recovered?.action) {
+                actions.push(recovered.action);
+                await recordPersonalSarahAction(session, {
+                    tool: "produceDocumentPdf",
+                    success: recovered.action.success,
+                    recovered: true,
+                });
+                if (recovered.reply) {
+                    reply = recovered.reply;
+                }
+            }
+        } catch (err) {
+            console.warn("[personalSarah] document PDF recovery:", err?.message || err);
+        }
     }
 
     const reminderSaved = actions.some((a) => a.tool === "createPersonalReminder" && a.success);

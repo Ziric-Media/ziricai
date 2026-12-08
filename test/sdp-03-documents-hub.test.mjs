@@ -34,6 +34,8 @@ async function run() {
     assert.ok(created.pagesLabel);
     assert.ok(created.fileSizeLabel);
     assert.ok(created.createdAtDisplay);
+    assert.ok(created.markdownPreview?.includes("Section"));
+    assert.ok(created.wordDownloadPath?.includes("/word"));
 
     const enriched = enrichDeliverableForClient({
         deliverableId: created.deliverableId,

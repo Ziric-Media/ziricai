@@ -6,7 +6,9 @@ import {
     listPersonalSarahDeliverables,
     getPersonalSarahDeliverable,
     readPersonalSarahDeliverablePdf,
+    readPersonalSarahDeliverableWord,
 } from "../users/personalSarahDeliverableService.js";
+import { markdownToWordBuffer, wordFileNameFromTitle } from "../sarah/document/sdpWordExport.js";
 import { authRateLimit } from "../auth/authRateLimiter.js";
 import { handlePersonalSarahChat } from "../sarah/personal/personalSarahOrchestrator.js";
 import {
@@ -133,6 +135,27 @@ export async function handleGetPersonalSarahDocumentDeliverableContent(req, res)
         return res.status(status).json({
             error: err.message || "Download failed",
             code: err.code || "SDP_DOWNLOAD_ERROR",
+        });
+    }
+}
+
+export async function handleGetPersonalSarahDocumentDeliverableWord(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const deliverableId = String(req.params?.id || "").trim();
+        const { row, markdown } = await readPersonalSarahDeliverableWord(uid, deliverableId);
+        const buffer = markdownToWordBuffer(row.title, markdown);
+        const fileName = wordFileNameFromTitle(row.title).replace(/[^\w.\- ()]/g, "_");
+        res.setHeader("Content-Type", "application/msword");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+        res.setHeader("Content-Length", String(buffer.length));
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.send(buffer);
+    } catch (err) {
+        const status = err.status || 500;
+        return res.status(status).json({
+            error: err.message || "Word export failed",
+            code: err.code || "SDP_WORD_ERROR",
         });
     }
 }
@@ -1257,6 +1280,11 @@ export function mountPersonalSarahRoutes(app) {
         "/api/personal-sarah/deliverables/:id/content",
         requireConsumerScope(),
         handleGetPersonalSarahDocumentDeliverableContent
+    );
+    app.get(
+        "/api/personal-sarah/deliverables/:id/word",
+        requireConsumerScope(),
+        handleGetPersonalSarahDocumentDeliverableWord
     );
 
     app.get("/api/personal-sarah/quota", requireConsumerScope(), handlePersonalSarahQuota);

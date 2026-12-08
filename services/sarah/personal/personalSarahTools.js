@@ -276,7 +276,7 @@ export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
 
 export async function executePersonalSarahTool(toolName, ctx, args = {}, opts = {}) {
     if (PERSONAL_SARAH_SDP_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
-        return executePersonalSarahSdpTool(toolName, ctx, args);
+        return executePersonalSarahSdpTool(toolName, { ...ctx, sessionId: opts.sessionId || ctx.sessionId }, args);
     }
     if (PERSONAL_SARAH_PSI_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
         return executePersonalSarahPsiTool(toolName, ctx, args);

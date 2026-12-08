@@ -74,6 +74,7 @@ function normalizeRow(docId, data) {
         updatedAt: data.updatedAt || null,
         researchMeta: data.researchMeta && typeof data.researchMeta === "object" ? data.researchMeta : null,
         validationWarnings: Array.isArray(data.validationWarnings) ? data.validationWarnings : [],
+        markdown: typeof data.markdown === "string" ? data.markdown : "",
     };
 }
 
@@ -112,16 +113,44 @@ export function enrichDeliverableForClient(row) {
     };
 }
 
-function deliverableClientView(row) {
-    return enrichDeliverableForClient(withDownloadUrls(row));
+const MARKDOWN_PREVIEW_CHARS = 14_000;
+
+function deliverableClientView(row, { includeFullMarkdown = false } = {}) {
+    const base = enrichDeliverableForClient(withDownloadUrls(row));
+    const md = String(row.markdown || "");
+    if (md) {
+        base.markdownPreview = md.slice(0, MARKDOWN_PREVIEW_CHARS);
+        if (includeFullMarkdown) base.markdown = md;
+    }
+    base.wordDownloadPath = `/api/personal-sarah/deliverables/${encodeURIComponent(row.deliverableId)}/word`;
+    return base;
+}
+
+function rowForFirestore(row) {
+    const out = { ...row };
+    for (const key of Object.keys(out)) {
+        if (out[key] === undefined) delete out[key];
+    }
+    if (typeof out.markdown === "string" && out.markdown.length > 450_000) {
+        out.markdown = out.markdown.slice(0, 450_000);
+    }
+    return out;
 }
 
 async function saveRow(uid, row) {
     const id = row.deliverableId;
-    if (useAdminBackend()) {
-        await setDoc(personalSarahDocRef(uid, PERSONAL_SARAH_COLLECTIONS.DELIVERABLES, id), row, { merge: true });
-    }
     memoryDeliverableMeta.set(memoryKey(uid, id), row);
+    if (useAdminBackend()) {
+        try {
+            await setDoc(
+                personalSarahDocRef(uid, PERSONAL_SARAH_COLLECTIONS.DELIVERABLES, id),
+                rowForFirestore(row),
+                { merge: true }
+            );
+        } catch (err) {
+            console.error("[sdp] deliverable Firestore save failed (bytes kept in memory)", err?.message || err);
+        }
+    }
 }
 
 /** @type {Map<string, object>} */
@@ -234,7 +263,13 @@ export async function createPersonalSarahPdfDeliverable(uid, input = {}) {
     }
 
     const sha256 = createHash("sha256").update(pdfBuffer).digest("hex");
-    const storagePath = await persistPdfBytes(uid, deliverableId, pdfBuffer);
+    let storagePath = null;
+    try {
+        storagePath = await persistPdfBytes(uid, deliverableId, pdfBuffer);
+    } catch (err) {
+        console.warn("[sdp] PDF storage upload failed; serving from memory for this instance", err?.message || err);
+        memoryDeliverableBytes.set(memoryKey(uid, deliverableId), Buffer.from(pdfBuffer));
+    }
     const pageCount = countPdfPages(pdfBuffer);
     const template = resolveSdpDocumentTemplate(docType);
 
@@ -259,18 +294,19 @@ export async function createPersonalSarahPdfDeliverable(uid, input = {}) {
         sources,
         researchMeta: planned.meta || null,
         validationWarnings: planned.warnings || [],
+        markdown,
         createdAt: now,
         updatedAt: now,
     };
     await saveRow(uid, row);
 
-    return deliverableClientView(normalizeRow(deliverableId, row));
+    return deliverableClientView(normalizeRow(deliverableId, row), { includeFullMarkdown: true });
 }
 
 export async function getPersonalSarahDeliverable(uid, deliverableId) {
     const row = await loadRow(uid, String(deliverableId || "").trim());
     if (!row || row.uid !== uid) return null;
-    return deliverableClientView(row);
+    return deliverableClientView(row, { includeFullMarkdown: true });
 }
 
 export async function listPersonalSarahDeliverables(uid, { limit = 24 } = {}) {
@@ -314,6 +350,21 @@ export async function readPersonalSarahDeliverablePdf(uid, deliverableId) {
         throw Object.assign(new Error("Invalid PDF content"), { status: 500, code: "SDP_PDF_INVALID" });
     }
     return { row, buffer };
+}
+
+export async function readPersonalSarahDeliverableWord(uid, deliverableId) {
+    const row = await loadRow(uid, deliverableId);
+    if (!row || row.uid !== uid) {
+        throw Object.assign(new Error("Deliverable not found"), { status: 404, code: "SDP_DELIVERABLE_NOT_FOUND" });
+    }
+    const markdown = String(row.markdown || "").trim();
+    if (!markdown) {
+        throw Object.assign(new Error("Document text is not available for Word export"), {
+            status: 404,
+            code: "SDP_MARKDOWN_MISSING",
+        });
+    }
+    return { row, markdown };
 }
 
 export function clearPersonalSarahDeliverablesForTests() {

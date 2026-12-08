@@ -28,6 +28,7 @@ const COPY_PATHS = [
   'js/sarah-behavior-options.js',
   'js/push-fcm.mjs',
   'js/sarah-call.mjs',
+  'js/sdp-writing-card.mjs',
   'css/sc-call.css',
   'css/app.css',
   'css/st-tasks.css',
