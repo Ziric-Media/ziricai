@@ -37,8 +37,15 @@ export async function runCapabilityHandler(capabilityId, ctx) {
     }
     const task = ctx.task;
     if (capabilityId === "study.assist.v1") {
+        const autonomy = task.meta?.autonomy || "prepare";
         const artifact = buildExecutionArtifact({ ...task, taskType: "prepare_doc" });
-        const body = artifact.body + STUDY_INTEGRITY_FOOTER;
+        const guideNote =
+            autonomy === "guide"
+                ? "\n\n**Guide mode:** This plan supports your learning step by step — work through each stage yourself; Sarah will not complete assessed work for you.\n"
+                : autonomy === "manage"
+                  ? "\n\n**Manage mode:** Sarah tracks milestones and progress; you remain responsible for learning and submissions.\n"
+                  : "";
+        const body = artifact.body + guideNote + STUDY_INTEGRITY_FOOTER;
         return {
             capabilityId,
             artifact: { ...artifact, body },

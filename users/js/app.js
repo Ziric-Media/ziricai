@@ -2032,7 +2032,7 @@ const VIEWS = [
   'profile',
 ];
 const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
-const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'documents', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
+const MY_SARAH_PANELS = ['home', 'learning', 'tasks', 'knowledge', 'documents', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
 const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
 const SARAH_HAD_SESSION_KEY = 'sarah.consumer.hadSession';
 const MK_LOCAL_REV_PREFIX = 'mk.localRev.';
@@ -3075,6 +3075,7 @@ function clearLivePersonalSarahState() {
 
 function mySarahHashForPanel(panel, opts = {}) {
   if (panel === 'home') return 'home';
+  if (panel === 'learning') return 'home/learning';
   if (panel === 'tasks') return 'home/work';
   if (panel === 'knowledge') {
     const cat = String(opts.knowledgeCategory || '').trim();
@@ -3169,8 +3170,9 @@ function closeMyKnowledgeCategory() {
   closeMkAreaPickerModal();
 }
 
-const MS_SUBMODULE_PANELS = new Set(['knowledge', 'documents', 'wallet', 'pay', 'organisations', 'tasks', 'billing', 'notifications']);
+const MS_SUBMODULE_PANELS = new Set(['learning', 'knowledge', 'documents', 'wallet', 'pay', 'organisations', 'tasks', 'billing', 'notifications']);
 const MS_PANEL_DISPLAY_TITLES = {
+  learning: 'Sarah Learning',
   knowledge: 'Knowledge',
   documents: 'My Documents',
   wallet: 'Wallet',
@@ -3232,6 +3234,9 @@ function applyMySarahPanel(panel, prompt) {
   } else {
     hideNotificationDetail();
   }
+  if (panel === 'learning') {
+    void initSarahLearningPanel();
+  }
   if (panel === 'tasks') {
     syncSarahTasksViewUi();
   }
@@ -3269,11 +3274,11 @@ function getSarahTasksView() {
   } catch {
     /* ignore */
   }
-  return 'chooser';
+  return 'work';
 }
 
 function setSarahTasksView(view) {
-  const next = view === 'work' || view === 'study' ? view : 'chooser';
+  const next = view === 'work' ? 'work' : 'work';
   try {
     sessionStorage.setItem(SARAH_TASKS_VIEW_KEY, next);
   } catch {
@@ -3283,32 +3288,22 @@ function setSarahTasksView(view) {
 }
 
 function syncSarahTasksViewUi() {
-  const view = getSarahTasksView();
-  const chooser = document.getElementById('stTasksChooser');
-  const study = document.getElementById('stStudySurface');
   const work = document.getElementById('stWorkSurface');
   const quota = document.getElementById('msWorkQuota');
-  const isChooser = view === 'chooser';
-  const isStudy = view === 'study';
-  const isWork = view === 'work';
-  chooser?.classList.toggle('hidden', !isChooser);
-  if (chooser) chooser.hidden = !isChooser;
-  study?.classList.toggle('hidden', !isStudy);
-  if (study) study.hidden = !isStudy;
-  work?.classList.toggle('hidden', !isWork);
-  if (work) work.hidden = !isWork;
+  work?.classList.remove('hidden');
+  if (work) work.hidden = false;
   quota?.classList.add('hidden');
   if (quota) quota.hidden = true;
-  if (isStudy) void initSarahStudyPanel();
-  else if (isWork) {
-    void initSarahWorkTasksPanel();
-    void refreshWorkQuotaState().then(() => renderWorkQuotaBanner());
-  }
+  void initSarahWorkTasksPanel();
+  void refreshWorkQuotaState().then(() => renderWorkQuotaBanner());
 }
 
 function openSarahTasksFromHome(surface) {
-  const next = surface === 'work' ? 'work' : 'study';
-  setSarahTasksView(next);
+  if (surface === 'study' || surface === 'learning') {
+    setMySarahPanel('learning');
+    return;
+  }
+  setSarahTasksView('work');
   showWorkTasksHub();
 }
 
@@ -3319,6 +3314,7 @@ function openSarahTasksChooser() {
 
 function showWorkTasksHub(prompt = '') {
   void loadSarahTasksModule();
+  setSarahTasksView('work');
   try {
     sessionStorage.setItem(MS_LAST_PANEL_KEY, 'tasks');
   } catch {
@@ -3348,10 +3344,11 @@ async function openSarahTaskFromDeepLink(taskId) {
     }
   }
   if (getRoute() !== 'home') setRoute('home');
-  setSarahTasksView('study');
-  showWorkTasksHub();
-  const mod = await loadSarahStudyModule();
-  mod.openSarahStudyWorkspace?.(id);
+  setMySarahPanel('learning');
+  const mod = await loadSarahLearningModule();
+  mod.openSarahLearningView?.('study');
+  const study = await loadSarahStudyModule();
+  study.openSarahStudyWorkspace?.(id);
 }
 
 function goToMySarahWork(prompt) {
@@ -6342,6 +6339,7 @@ async function ensureClientReminderFromMessage(userText, actions = []) {
 
 let sarahTasksModulePromise = null;
 let sarahStudyModulePromise = null;
+let sarahLearningModulePromise = null;
 
 function loadSarahTasksModule() {
   if (!sarahTasksModulePromise) {
@@ -6355,6 +6353,43 @@ function loadSarahStudyModule() {
     sarahStudyModulePromise = import('./sarah-study.mjs');
   }
   return sarahStudyModulePromise;
+}
+
+function loadSarahLearningModule() {
+  if (!sarahLearningModulePromise) {
+    sarahLearningModulePromise = import('./sarah-learning.mjs');
+  }
+  return sarahLearningModulePromise;
+}
+
+function sarahLearningHubOptions() {
+  return {
+    escapeHtml,
+    toast: showProtoToast,
+    fetchProgress: () => window.SarahLive?.fetchLearningProgress?.(),
+    searchEducationNodes: (q) => window.SarahLive?.searchEducationNodes?.(q),
+    saveProfile: (body) => window.SarahLive?.saveLearnerProfile?.(body),
+    createLearningSession: (body) => window.SarahLive?.createLearningSession?.(body),
+    sendLearningMessage: (id, msg) => window.SarahLive?.sendLearningSessionMessage?.(id, msg),
+    submitLearningAttempt: (id, answer) => window.SarahLive?.submitLearningAttempt?.(id, answer),
+    studyOptions: () => sarahStudyHubOptions(),
+  };
+}
+
+let sarahLearningHubReady = false;
+
+async function initSarahLearningPanel() {
+  const mod = await loadSarahLearningModule();
+  const opts = sarahLearningHubOptions();
+  if (sarahLearningHubReady) {
+    mod.mountSarahLearningHub(opts);
+    return;
+  }
+  mod.mountSarahLearningHub(opts);
+  sarahLearningHubReady = true;
+  document.getElementById('slStudyBackToLearning')?.addEventListener('click', () => {
+    mod.openSarahLearningView('hub');
+  });
 }
 
 function sarahTasksHubOptions() {
@@ -13851,20 +13886,14 @@ function bindMySarahInteractions() {
   document.getElementById('msStartWorkTask')?.addEventListener('click', () => startNewWorkThread());
 
   document.getElementById('msDrawerOpen')?.addEventListener('click', () => openMsDrawer());
+  document.getElementById('msHomeSarahLearningCard')?.addEventListener('click', () => {
+    setMySarahPanel('learning');
+  });
   document.querySelectorAll('[data-home-tasks-surface]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       openSarahTasksFromHome(btn.getAttribute('data-home-tasks-surface'));
     });
-  });
-  document.querySelectorAll('[data-st-pick]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const pick = btn.getAttribute('data-st-pick');
-      if (pick === 'work' || pick === 'study') setSarahTasksView(pick);
-    });
-  });
-  document.querySelectorAll('[data-st-tasks-back-chooser]').forEach((btn) => {
-    btn.addEventListener('click', () => setSarahTasksView('chooser'));
   });
   document.getElementById('msSubmoduleBack')?.addEventListener('click', () => goToMySarahHome());
   document.getElementById('msDrawerClose')?.addEventListener('click', () => closeMsDrawer());

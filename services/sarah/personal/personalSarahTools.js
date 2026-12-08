@@ -44,6 +44,10 @@ import {
     PERSONAL_SARAH_SDP_TOOL_DEFINITIONS,
     executePersonalSarahSdpTool,
 } from "../document/personalSarahSdpTools.js";
+import {
+    PERSONAL_SARAH_LEARNING_TOOL_DEFINITIONS,
+    executePersonalSarahLearningTool,
+} from "../learning/personalSarahLearningTools.js";
 
 function defaultDueAtIso(minutesFromNow = 30) {
     return new Date(Date.now() + minutesFromNow * 60_000).toISOString();
@@ -263,6 +267,7 @@ const PERSONAL_SARAH_CORE_TOOL_DEFINITIONS = [
 
 export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
     ...PERSONAL_SARAH_CORE_TOOL_DEFINITIONS,
+    ...PERSONAL_SARAH_LEARNING_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_SDP_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_PSI_TOOL_DEFINITIONS,
     ...PERSONAL_SARAH_STE_TOOL_DEFINITIONS,
@@ -275,6 +280,9 @@ export const PERSONAL_SARAH_TOOL_DEFINITIONS = [
 ];
 
 export async function executePersonalSarahTool(toolName, ctx, args = {}, opts = {}) {
+    if (PERSONAL_SARAH_LEARNING_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
+        return executePersonalSarahLearningTool(toolName, { ...ctx, learningSessionId: opts.learningSessionId || ctx.learningSessionId }, args);
+    }
     if (PERSONAL_SARAH_SDP_TOOL_DEFINITIONS.some((t) => t.function.name === toolName)) {
         return executePersonalSarahSdpTool(toolName, { ...ctx, sessionId: opts.sessionId || ctx.sessionId }, args);
     }

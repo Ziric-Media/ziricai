@@ -77,6 +77,15 @@ import {
     transcribePersonalSarahAudio,
     synthesizePersonalSarahSpeech,
 } from "../sarah/personal/psi/personalSarahVoiceService.js";
+import {
+    handleGetLearnerProfile,
+    handlePutLearnerProfile,
+    handleCreateLearningSession,
+    handleGetLearningSession,
+    handleLearningProgress,
+    handleSubmitLearningAttempt,
+    handleLearningSessionChat,
+} from "./personalSarahLearningHandlers.js";
 
 const personalSarahRateLimit = authRateLimit("auth");
 const personalSarahVoiceUpload = multer({
@@ -1271,6 +1280,15 @@ export async function handlePersonalSarahVoiceSpeak(req, res) {
 
 export function mountPersonalSarahRoutes(app) {
     app.post("/api/personal-sarah/chat", personalSarahRateLimit, requireConsumerScope(), handlePersonalSarahChatRequest);
+
+    app.get("/api/personal-sarah/learning/profile", requireConsumerScope(), handleGetLearnerProfile);
+    app.put("/api/personal-sarah/learning/profile", requireConsumerScope(), handlePutLearnerProfile);
+    app.post("/api/personal-sarah/learning/sessions", requireConsumerScope(), handleCreateLearningSession);
+    app.get("/api/personal-sarah/learning/sessions/:id", requireConsumerScope(), handleGetLearningSession);
+    app.post("/api/personal-sarah/learning/sessions/:id/chat", personalSarahRateLimit, requireConsumerScope(), handleLearningSessionChat);
+    app.post("/api/personal-sarah/learning/sessions/:id/attempts", requireConsumerScope(), handleSubmitLearningAttempt);
+    app.post("/api/personal-sarah/learning/attempts", requireConsumerScope(), handleSubmitLearningAttempt);
+    app.get("/api/personal-sarah/learning/progress", requireConsumerScope(), handleLearningProgress);
 
     app.get("/api/personal-sarah/deliverables", requireConsumerScope(), handleListPersonalSarahDocumentDeliverables);
 

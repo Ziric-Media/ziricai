@@ -869,6 +869,89 @@ export async function createPersonalSarahTask(body = {}) {
   return { task: res.data?.task };
 }
 
+export async function fetchLearnerProfile() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/profile', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { profile: res.data?.profile || null };
+}
+
+export async function saveLearnerProfile(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { profile: res.data?.profile };
+}
+
+export async function createLearningSession(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return {
+    learningSession: res.data?.learningSession,
+    learningSessionId: res.data?.learningSession?.learningSessionId,
+    chatSessionId: res.data?.chatSessionId,
+  };
+}
+
+export async function sendLearningSessionMessage(learningSessionId, message) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = encodeURIComponent(String(learningSessionId || '').trim());
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+    timeoutMs: 120000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return {
+    reply: res.data?.reply,
+    learningUi: res.data?.learningUi,
+    sessionId: res.data?.sessionId,
+  };
+}
+
+export async function submitLearningAttempt(learningSessionId, answer) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = encodeURIComponent(String(learningSessionId || '').trim());
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}/attempts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answer }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || {};
+}
+
+export async function fetchLearningProgress() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/progress', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || {};
+}
+
+export async function searchEducationNodes(q = '') {
+  const qs = new URLSearchParams();
+  if (q) qs.set('q', q);
+  const res = await apiRequest(`/api/platform/education/nodes/search?${qs}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { nodes: res.data?.nodes || [] };
+}
+
 export async function fetchPersonalSarahTaskWorkspace(taskId) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -2098,6 +2181,13 @@ function mountPublicApi() {
     fetchPersonalReminders,
     fetchPersonalSarahTasks,
     createPersonalSarahTask,
+    fetchLearnerProfile,
+    saveLearnerProfile,
+    createLearningSession,
+    sendLearningSessionMessage,
+    submitLearningAttempt,
+    fetchLearningProgress,
+    searchEducationNodes,
     updatePersonalSarahTask,
     fetchPersonalSarahTaskWorkspace,
     searchPersonalTaskOrganisations,

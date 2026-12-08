@@ -29,6 +29,8 @@ const COPY_PATHS = [
   'js/push-fcm.mjs',
   'js/sarah-call.mjs',
   'js/sdp-writing-card.mjs',
+  'js/sarah-learning.mjs',
+  'js/sarah-study.mjs',
   'css/sc-call.css',
   'css/app.css',
   'css/st-tasks.css',

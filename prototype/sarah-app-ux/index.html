@@ -266,6 +266,10 @@
             <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M16 12h2"/><path d="M2 10h20"/><path d="M6 6V4a2 2 0 012-2h8a2 2 0 012 2v2"/></svg>
             My Wallet
           </button>
+          <button type="button" class="ms-drawer-link" data-ms-drawer-panel="learning">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 9.5-8 10-4.5-.5-8-5-8-10V7l8-4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 12h6M12 9v6" stroke="currentColor" stroke-width="1.5"/></svg>
+            Sarah Learning
+          </button>
           <button type="button" class="ms-drawer-link" data-ms-drawer-panel="tasks">
             <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l2 2 4-4"/><path d="M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
             Sarah Tasks
@@ -335,13 +339,17 @@
               <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg" alt="Personal Sarah" width="120" height="120" />
             </div>
             <p class="ms-greeting-bubble"></p>
-            <div class="st-home-entry st-home-entry--dual" id="msHomeSarahTasksCard" aria-label="Sarah Tasks — work or study">
+            <button type="button" class="st-home-entry st-home-entry--learning" id="msHomeSarahLearningCard" aria-label="Sarah Learning">
+              <span class="st-home-entry-kicker">Sarah Learning</span>
+              <span class="st-home-entry-title">Learn with Sarah</span>
+              <span class="st-home-entry-sub">Tutoring, practice, and progress — your personal AI teacher.</span>
+            </button>
+            <div class="st-home-entry st-home-entry--dual" id="msHomeSarahTasksCard" aria-label="Sarah Work Tasks">
               <span class="st-home-entry-kicker">Sarah Tasks</span>
-              <span class="st-home-entry-title">Work &amp; study with Sarah</span>
-              <span class="st-home-entry-sub">Plan life tasks or learning assignments — Sarah manages both in one module.</span>
+              <span class="st-home-entry-title">Work Tasks</span>
+              <span class="st-home-entry-sub">Plan, prepare, and get everyday responsibilities done.</span>
               <div class="st-home-entry-actions">
-                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="work">Work Tasks</button>
-                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="study">Study</button>
+                <button type="button" class="st-home-entry-pill" data-home-tasks-surface="work">Open Work Tasks</button>
               </div>
             </div>
             <div class="ms-quick-grid" id="msQuickGrid"></div>
@@ -366,53 +374,19 @@
           </div>
         </div>
 
-        <div class="ms-panel" data-ms-panel="tasks" role="tabpanel" hidden>
-          <section id="stTasksChooser" class="st-tasks-chooser" aria-label="Choose Work or Study tasks">
-            <article class="st-tasks-tip">
-              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
-              <p><strong>Learn with Sarah.</strong> Assign study work here — plans, research, revision and milestones stay in one place.</p>
-            </article>
-            <header class="st-tasks-hero">
-              <p class="st-kicker">Sarah Tasks</p>
-              <h2 class="st-tasks-hero-title">Work and study — one home</h2>
-              <p class="st-tasks-hero-lead">Sarah manages everyday tasks and learning assignments. Pick what you want to open.</p>
-            </header>
-            <div class="st-tasks-pick-grid">
-              <article class="st-tasks-pick-card">
-                <span class="st-tasks-pick-kicker">Work</span>
-                <span class="st-tasks-pick-title">Work Tasks</span>
-                <span class="st-tasks-pick-desc">Plan it. Prepare for it. Remember it. Get it done.</span>
-                <button type="button" class="st-tasks-pick-select" data-st-pick="work">Select</button>
-              </article>
-              <article class="st-tasks-pick-card">
-                <span class="st-tasks-pick-kicker">Study</span>
-                <span class="st-tasks-pick-title">Sarah Study</span>
-                <span class="st-tasks-pick-desc">Learn it. Research it. Prepare for it. Master it.</span>
-                <button type="button" class="st-tasks-pick-select" data-st-pick="study">Select</button>
-              </article>
-            </div>
-            <p class="st-tasks-chooser-foot">Both use the same assign-to-Sarah workflow — separate lists so work and learning stay clear.</p>
-            <section class="st-tasks-chooser-info" aria-label="How Sarah Tasks works">
-              <h3 class="st-tasks-chooser-info-title">How it works</h3>
-              <ul class="st-tasks-chooser-info-list">
-                <li><strong>Work Tasks</strong> — outcomes Sarah runs for you (bookings, follow-ups, multi-step assignments).</li>
-                <li><strong>Sarah Study</strong> — learning plans, revision, exams, and research you assign to Sarah.</li>
-                <li>Tap <strong>Tasks</strong> at the top anytime to switch between Work and Study.</li>
-              </ul>
-            </section>
-          </section>
-          <div id="stStudySurface" class="st-surface-panel hidden" data-st-surface-panel="study" hidden>
-            <button type="button" class="st-nav-back" data-st-tasks-back-chooser>
-              <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>Work &amp; study home</span>
+        <div class="ms-panel" data-ms-panel="learning" role="tabpanel" hidden>
+          <div id="slLearningRoot" class="sl-root" aria-label="Sarah Learning"></div>
+          <div id="slStudySubpanel" class="sl-study-subpanel hidden" hidden>
+            <button type="button" class="st-nav-back st-nav-back--compact" id="slStudyBackToLearning">
+              <span>Learning home</span>
             </button>
             <div id="stStudyRoot" class="st-root" aria-label="Sarah Study"></div>
           </div>
-          <div id="stWorkSurface" class="st-surface-panel hidden" data-st-surface-panel="work" hidden>
-            <button type="button" class="st-nav-back" data-st-tasks-back-chooser>
-              <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>Work &amp; study home</span>
-            </button>
+        </div>
+
+        <div class="ms-panel" data-ms-panel="tasks" role="tabpanel" hidden>
+          <p class="st-tasks-learning-link"><button type="button" class="ms-link-btn" data-ms-drawer-panel="learning">Tutoring and study programmes live under Sarah Learning →</button></p>
+          <div id="stWorkSurface" class="st-surface-panel" data-st-surface-panel="work">
             <article class="st-tasks-tip st-tasks-tip--module">
               <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
               <p><strong>Sarah Tasks.</strong> General responsibilities Sarah manages for you — reminders, preparation and follow-ups.</p>

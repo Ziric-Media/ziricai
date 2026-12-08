@@ -49,6 +49,7 @@ import {
     shouldRecoverDocumentPdfAfterApproval,
     recoverDocumentPdfAfterApproval,
 } from "../document/sdpChatDocumentRecovery.js";
+import { LEARNING_INTEGRITY_RULES_BLOCK } from "../learning/learningIntegrityPolicy.js";
 
 bootstrapEnv();
 
@@ -176,7 +177,13 @@ export async function handlePersonalSarahChat(auth, input) {
 
     const { turns: history, contextAddon } = buildWindowedChatHistory(session);
     let systemPrompt = buildPersonalSarahSystemPrompt(ctx);
-    systemPrompt += `\n\n${PSI_CONVERSATION_RULES_BLOCK}\n\n${PSI_RESEARCH_RULES_BLOCK}\n\n${SDP_RESEARCH_DOCUMENT_RULES_BLOCK}`;
+    systemPrompt += `\n\n${PSI_CONVERSATION_RULES_BLOCK}\n\n${PSI_RESEARCH_RULES_BLOCK}\n\n${SDP_RESEARCH_DOCUMENT_RULES_BLOCK}\n\n${LEARNING_INTEGRITY_RULES_BLOCK}`;
+    if (input.learningPromptBlock) {
+        systemPrompt += `\n\n${String(input.learningPromptBlock).slice(0, 14_000)}`;
+    } else if (session.mode === "learning") {
+        systemPrompt +=
+            "\n\nSarah Learn is active. Teach step by step; use the seven-step pedagogy; do not hand in assignment answers for the learner.";
+    }
     if (contextAddon) {
         systemPrompt += `\n\n${contextAddon}`;
     }
@@ -376,6 +383,9 @@ export async function handlePersonalSarahChat(auth, input) {
         }
     }
 
+    const sessionSurface =
+        session.mode === "work" ? "work" : session.mode === "learning" ? "learning" : "chat";
+
     return {
         reply,
         sessionId: session.id,
@@ -384,7 +394,9 @@ export async function handlePersonalSarahChat(auth, input) {
         recommendationsUi: buildRecommendationsUiFromActions(actions),
         mode: "openai",
         workCompleted,
-        sessionSurface: session.mode === "work" ? "work" : "chat",
+        sessionSurface,
+        learningSessionId: input.learningSessionId || session.context?.learningSessionId || undefined,
+        learningUi: input._learningUi || undefined,
         metering: {
             inputTokens: meteringInputTokens,
             outputTokens: meteringOutputTokens,

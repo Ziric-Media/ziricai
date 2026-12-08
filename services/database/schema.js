@@ -37,6 +37,14 @@ export const PERSONAL_SARAH_COLLECTIONS = {
     USAGE: "usage",
     /** SC-03 — Sarah Call session metadata and consent-gated transcripts. */
     CALLS: "calls",
+    /** SL-04 — learner profile (doc id: current). */
+    LEARNER_PROFILE: "learnerProfile",
+    /** SL-04 — tutoring sessions (doc id: ls_…). */
+    LEARNING_SESSIONS: "learningSessions",
+    /** SL-04 — practice attempts. */
+    LEARNING_ATTEMPTS: "learningAttempts",
+    /** SL-04 — per-topic mastery (doc id: topicKey hash). */
+    MASTERY_TOPICS: "masteryTopics",
 };
 
 /** Subcollections under companies/{companyId} */

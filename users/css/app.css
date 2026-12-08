@@ -10978,3 +10978,76 @@ body.is-feed-comment-open .proto-toast {
 .snews-ad-slot { margin: 4px 0 8px; }
 .snews-feed-sentinel { height: 1px; width: 100%; pointer-events: none; }
 .snews-intel-bg { margin-top: 1rem; font-size: 0.84rem; color: #64748b; }
+
+/* SL-05 — Sarah Learning */
+:root {
+  --color-learning: #0d9488;
+  --color-learning-soft: #ccfbf1;
+  --color-learning-muted: #5eead4;
+}
+.sl-root { padding: 0 0 1.5rem; }
+.sl-hero { padding: 0.5rem 0 1rem; }
+.sl-tile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 1rem 0;
+}
+.sl-tile {
+  text-align: left;
+  padding: 14px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid #e2e8f0;
+  background: var(--color-surface, #fff);
+  cursor: pointer;
+}
+.sl-tile-title { display: block; font-weight: 600; color: var(--color-learning, #0d9488); }
+.sl-tile-desc { display: block; font-size: 0.82rem; color: #64748b; margin-top: 4px; }
+.sl-continue-chip {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--color-learning-muted);
+  background: var(--color-learning-soft);
+  color: #0f766e;
+  font-size: 0.86rem;
+}
+.sl-study-strip { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
+.st-home-entry--learning {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #99f6e4;
+  background: linear-gradient(135deg, #f0fdfa, #fff);
+  cursor: pointer;
+}
+.sl-phase-chip {
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--color-learning-soft);
+  color: #0f766e;
+  margin-left: 8px;
+}
+.sl-learn-thread { max-height: 40vh; overflow-y: auto; margin: 12px 0; }
+.sl-learn-bubble { padding: 10px 12px; border-radius: 12px; margin: 6px 0; background: #f1f5f9; }
+.sl-learn-msg--user .sl-learn-bubble { background: #dbeafe; }
+.sl-exercise-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #99f6e4;
+  background: #f0fdfa;
+  margin-bottom: 12px;
+}
+.sl-exercise-input { width: 100%; margin: 8px 0; }
+.sl-learn-compose { display: flex; gap: 8px; margin-top: 8px; }
+.sl-learn-topic { width: 100%; margin: 8px 0; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1; }
+.sl-practice-list { list-style: none; padding: 0; margin: 0; }
+.sl-practice-row { padding: 12px 0; border-bottom: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 4px; }
+.sl-subject-list { list-style: none; padding: 0; }
+.st-tasks-learning-link { padding: 0.5rem 1rem 0; font-size: 0.88rem; }
+.st-tasks-learning-link { font-size: 0.86rem; padding: 8px 0 12px; }
