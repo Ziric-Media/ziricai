@@ -1842,6 +1842,7 @@ function bindProtoSearchAndNotif() {
   });
 
   bindChatsPanelTabsOnce();
+  initDiscoverHeroCarousel();
 
   const chatsTabSearchEl = document.getElementById('chatsTabSearchInput');
   chatsTabSearchEl?.addEventListener('input', () => {
@@ -3065,6 +3066,7 @@ function clearLivePersonalSarahState() {
   rt.threads = keep;
   rt.personalThreadOrder = (rt.personalThreadOrder || []).filter((id) => keep[id]);
   rt.personalThreadsSeeded = false;
+  resetChatsListForAuthChange();
   try {
     localStorage.removeItem('sarah.app.personalSarah.sessionId');
     localStorage.removeItem('sarah.prototype.personalSarah.sessionId');
@@ -4297,7 +4299,9 @@ function getPersonalThreadPreview(thread) {
   const msgs = thread?.messages || [];
   for (let i = msgs.length - 1; i >= 0; i -= 1) {
     const m = msgs[i];
-    if (m.role === 'assistant' || m.role === 'user') return m.content || m.markdown || '';
+    if (m.role === 'assistant' || m.role === 'user') {
+      return chatPreviewPlainText(m.content || m.markdown || '', 140);
+    }
   }
   return 'Start a conversation with Personal Sarah';
 }
@@ -4438,7 +4442,7 @@ function mapFederatedConversationToChatRow(c) {
     convId,
     conversationKind: isPersonalSarah ? 'personal_sarah' : kind,
     name: label || id || 'Chat',
-    preview: c.preview || c.lastMessagePreview || 'Tap to open',
+    preview: chatPreviewPlainText(c.preview || c.lastMessagePreview || 'Tap to open'),
     time: formatPersonalThreadTime(c.lastMessageAt) || '',
     online: false,
     avatarKey: avatar ? null : isBusiness ? guessCompanyAvatarKey(companyId, c.displayLabel) : null,
@@ -4539,6 +4543,34 @@ let chatsListLastFetchAt = 0;
 const CHATS_LIST_FETCH_MIN_MS = 45_000;
 const CHATS_LIST_SESSION_KEY = 'sarah.chats.list.cache.v1';
 const CHATS_HIDDEN_KEY = 'sarah.chats.hidden.v1';
+/** @type {string|null} */
+let chatsListHydratedUid = null;
+
+function chatsListCacheStorageKey() {
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  return uid ? `${CHATS_LIST_SESSION_KEY}:${uid}` : CHATS_LIST_SESSION_KEY;
+}
+
+function resetChatsListForAuthChange() {
+  chatsListLoadGen += 1;
+  chatsListMemoryCache = null;
+  chatsListPanelCache = null;
+  chatsListLastFetchAt = 0;
+  chatsListHydratedUid = null;
+}
+
+function sarahAppLiveMode() {
+  return Boolean(window.SarahLive?.isLiveEnabled?.());
+}
+
+function chatPreviewPlainText(text, max = 120) {
+  return String(text || '')
+    .replace(/\*\*/g, '')
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
 
 function loadHiddenChatIds() {
   try {
@@ -4576,9 +4608,11 @@ let activeChatsPanel = 'sarah';
 let chatsListPanelCache = null;
 
 function loadChatsListSessionCache() {
-  if (chatsListMemoryCache?.length) return chatsListMemoryCache;
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  if (!uid) return [];
+  if (chatsListMemoryCache?.length && chatsListHydratedUid === uid) return chatsListMemoryCache;
   try {
-    const raw = sessionStorage.getItem(CHATS_LIST_SESSION_KEY);
+    const raw = sessionStorage.getItem(chatsListCacheStorageKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -4589,9 +4623,12 @@ function loadChatsListSessionCache() {
 
 function saveChatsListSessionCache(chats) {
   if (!Array.isArray(chats)) return;
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  if (!uid) return;
   chatsListMemoryCache = chats;
+  chatsListHydratedUid = uid;
   try {
-    sessionStorage.setItem(CHATS_LIST_SESSION_KEY, JSON.stringify(chats.slice(0, 80)));
+    sessionStorage.setItem(chatsListCacheStorageKey(), JSON.stringify(chats.slice(0, 80)));
   } catch {
     /* ignore */
   }
@@ -7683,7 +7720,9 @@ function getGalleryLikeState(companyId, index) {
 function getAllChats() {
   const rt = getSarahRuntime();
   const byId = new Map();
-  MOCK_CHATS.forEach((c) => byId.set(c.id, c));
+  if (!sarahAppLiveMode()) {
+    MOCK_CHATS.forEach((c) => byId.set(c.id, c));
+  }
   rt.extraChats.forEach((c) => byId.set(c.id, c));
   return Array.from(byId.values());
 }
@@ -7957,7 +7996,7 @@ function mapPersonalThreadToChatRow(t) {
     id: t.id,
     convId: t.id,
     name: t.title || 'Personal Sarah',
-    preview: t.preview || 'Tap to open',
+    preview: chatPreviewPlainText(t.preview || 'Tap to open'),
     time: t.time || '',
     online: false,
     avatar: SARAH_AVATAR_SRC,
@@ -7969,7 +8008,22 @@ function mapPersonalThreadToChatRow(t) {
   };
 }
 
-function buildChatsPanelHtml(panel, businessChats, sarahChatRows, orgSection = '') {
+function buildChatsListSkeletonHtml() {
+  const row = `
+    <div class="chat-row chat-row--skeleton" aria-hidden="true">
+      <span class="chats-skeleton-avatar"></span>
+      <div class="meta">
+        <span class="chats-skeleton-line chats-skeleton-line--title"></span>
+        <span class="chats-skeleton-line chats-skeleton-line--preview"></span>
+      </div>
+      <span class="chats-skeleton-line chats-skeleton-line--time"></span>
+    </div>`;
+  return `<div class="chats-list-loading" role="status" aria-live="polite" aria-busy="true"><span class="visually-hidden">Loading your conversations</span>${row.repeat(5)}</div>`;
+}
+
+function buildChatsPanelHtml(panel, businessChats, sarahChatRows, orgSection = '', opts = {}) {
+  const hydrated = opts.hydrated !== false;
+  if (!hydrated) return buildChatsListSkeletonHtml();
   if (panel === 'sarah') {
     return sarahChatRows.length
       ? sarahChatRows.map((c) => renderChatRowHtml(c)).join('')
@@ -8156,11 +8210,12 @@ async function deleteChatConversationFromList(row) {
   }
 
   try {
-    sessionStorage.removeItem(CHATS_LIST_SESSION_KEY);
+    sessionStorage.removeItem(chatsListCacheStorageKey());
   } catch {
     /* ignore */
   }
   chatsListLastFetchAt = 0;
+  chatsListMemoryCache = null;
   showProtoToast('Conversation deleted');
   await renderChatsList({ force: true });
 }
@@ -8206,44 +8261,62 @@ async function renderChatsList(opts = {}) {
   const qRaw = (document.getElementById('chatsTabSearchInput')?.value || '').trim();
   const q = qRaw.toLowerCase();
   const now = Date.now();
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  const liveApp = sarahAppLiveMode();
+
+  if (liveApp && window.SarahLive?.isAuthReady?.() && !window.SarahLive?.isSignedIn?.() && !q) {
+    syncChatsPanelChrome(false);
+    host.innerHTML =
+      '<p class="chats-list-empty chats-list-empty--section">Sign in to see your Sarah and business conversations.</p>';
+    host.dataset.chatsPanel = activeChatsPanel;
+    return;
+  }
+
   if (
     !opts.force &&
     !q &&
     chatsListLastFetchAt &&
     now - chatsListLastFetchAt < CHATS_LIST_FETCH_MIN_MS &&
-    host.querySelector('.chat-row, .chats-list-empty, .chats-list-hint') &&
-    host.dataset.chatsPanel === activeChatsPanel
+    host.querySelector('.chat-row:not(.chat-row--skeleton), .chats-list-empty') &&
+    host.dataset.chatsPanel === activeChatsPanel &&
+    (!liveApp || chatsListHydratedUid === uid)
   ) {
     return;
   }
   const gen = ++chatsListLoadGen;
 
-  let chats = filterHiddenChatRows(getAllChats());
-  if (!q && consumerChatLiveActive()) {
-    const cached = loadChatsListSessionCache();
-    if (cached.length && !host.querySelector('.chat-row')) {
+  let chats = liveApp && consumerChatLiveActive() ? [] : filterHiddenChatRows(getAllChats());
+  let showSkeleton = false;
+
+  if (!q && liveApp && (!window.SarahLive?.isAuthReady?.() || consumerChatLiveActive())) {
+    const cached = consumerChatLiveActive() ? loadChatsListSessionCache() : [];
+    const hasStaleMockRows = host.querySelector('.chat-row:not([data-conv-id])');
+    if (cached.length && !hasStaleMockRows && chatsListHydratedUid === uid) {
       if (discoverLiveActive()) await ensureLiveDiscoverFresh();
       const businessCached = cached.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
       const sarahCached = mergeSarahChatRows(cached, listPersonalThreads({ chatOnly: true }));
       syncChatsPanelChrome(false);
       chatsListPanelCache = { businessChats: businessCached, sarahChatRows: sarahCached, orgSection: '' };
-      host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessCached, sarahCached);
+      host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessCached, sarahCached, '', { hydrated: true });
       host.dataset.chatsPanel = activeChatsPanel;
       bindChatsListInteractions(host);
-    } else if (!host.querySelector('.chat-row')) {
-      host.innerHTML = '<p class="chats-list-hint">Loading your conversations…</p>';
+    } else if (!host.querySelector('.chats-list-loading')) {
+      showSkeleton = true;
+      syncChatsPanelChrome(false);
+      host.innerHTML = buildChatsListSkeletonHtml();
+      host.dataset.chatsPanel = activeChatsPanel;
     }
   }
+
   if (consumerChatLiveActive()) {
     const searchApi = q.length >= 2 && window.SarahLive?.searchChatThreads;
-  const res =
-      searchApi
-        ? await window.SarahLive.searchChatThreads(qRaw)
-        : await window.SarahLive.fetchChatConversations('all');
+    const res = searchApi
+      ? await window.SarahLive.searchChatThreads(qRaw)
+      : await window.SarahLive.fetchChatConversations('all');
     if (gen !== chatsListLoadGen) return;
     const payload = res.data || {};
     const conversations = payload.conversations;
-    if (!res.error && Array.isArray(conversations) && (searchApi || conversations.length)) {
+    if (!res.error && Array.isArray(conversations)) {
       chats = filterHiddenChatRows(conversations.map(mapFederatedConversationToChatRow));
       if (!q) saveChatsListSessionCache(chats);
     }
@@ -8266,6 +8339,7 @@ async function renderChatsList(opts = {}) {
     }
     sarahChatRows = mergeSarahChatRows(chats, listPersonalThreads({ chatOnly: true }));
     businessChats = chats.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+    if (consumerChatLiveActive() && uid) chatsListHydratedUid = uid;
   }
 
   let orgSection = '';
@@ -8287,13 +8361,13 @@ async function renderChatsList(opts = {}) {
     ? chats.length
       ? chats.map((c) => renderChatRowHtml(c)).join('')
       : '<p class="chats-list-empty">No existing chats match that search.</p>'
-  : '';
+    : '';
 
   syncChatsPanelChrome(q);
 
   if (!q) {
     chatsListPanelCache = { businessChats, sarahChatRows, orgSection };
-    host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessChats, sarahChatRows, orgSection);
+    host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessChats, sarahChatRows, orgSection, { hydrated: true });
     host.dataset.chatsPanel = activeChatsPanel;
   } else if (!chats.length && !orgSection && q.length >= 2 && !chatsTabOrgSearch.loading) {
     host.innerHTML =
@@ -15631,7 +15705,12 @@ function activateView() {
     }
 
     if (route === 'news' && window.SarahNews?.renderNewsPanel) window.SarahNews.renderNewsPanel();
-    if (route === 'discover') renderDiscover();
+    if (route === 'discover') {
+      renderDiscover();
+      startDiscoverHeroAutoplay();
+    } else {
+      stopDiscoverHeroAutoplay();
+    }
     if (route === 'discover-company') {
       const { companyId } = parseLocationHash();
       renderCompanyDetail(companyId);
@@ -15654,6 +15733,30 @@ function activateView() {
 function formatProfileCount(n) {
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   return String(n);
+}
+
+function formatFollowerLabel(count) {
+  const n = Math.max(0, Number(count) || 0);
+  if (n === 1) return '1 Follower';
+  return `${formatProfileCount(n)} Followers`;
+}
+
+function setCompanyFollowerCount(companyId, count) {
+  const company = discoverFind(companyId);
+  if (!company) return;
+  const next = Math.max(0, Number(count) || 0);
+  company.followerCount = next;
+  if (discoverLiveActive()) liveDiscover.byId.set(company.id, company);
+  const label = formatFollowerLabel(next);
+  document.querySelectorAll(`[data-discover-followers-for="${CSS.escape(companyId)}"]`).forEach((el) => {
+    el.textContent = label;
+  });
+}
+
+function bumpCompanyFollowerCount(companyId, delta) {
+  const company = discoverFind(companyId);
+  if (!company) return;
+  setCompanyFollowerCount(companyId, (Number(company.followerCount) || 0) + delta);
 }
 
 function profileHashFor(kind, panel) {
@@ -16299,6 +16402,8 @@ function bindProfileInteractions() {
 
 const DISCOVER_SVG = {
   star: '<svg class="discover-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5 2 7L12 17l-6.5 3.5 2-7L2 9h7l3-7z" fill="currentColor"/></svg>',
+  followers:
+    '<svg class="discover-followers-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a4 4 0 10-8 0 4 4 0 008 0z" fill="currentColor"/><path d="M4 20a8 8 0 0116 0H4z" fill="currentColor" opacity="0.88"/></svg>',
   pin: '<svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6-5.5 6-10a6 6 0 10-12 0c0 4.5 6 10 6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
   plane:
     '<svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>',
@@ -16562,9 +16667,12 @@ function requireLiveSignIn(actionLabel) {
 async function handleFollowToggle(btn, companyId) {
   const company = discoverFind(companyId);
   if (!company?.live) {
+    const wasFollowing = isCompanyFollowed(companyId);
     const on = toggleCompanyFollow(companyId);
     btn.classList.toggle('is-active', on);
     btn.textContent = on ? 'Following' : 'Follow';
+    if (on && !wasFollowing) bumpCompanyFollowerCount(companyId, 1);
+    else if (!on && wasFollowing) bumpCompanyFollowerCount(companyId, -1);
     return;
   }
   if (!company.snId) {
@@ -16591,6 +16699,9 @@ async function handleFollowToggle(btn, companyId) {
   }
   applyLiveConnection(res.connection);
   if (!res.connection?.state || res.connection.state === 'discovered') liveConnections.bySnId.delete(company.snId);
+  const isNowFollowing = isCompanyFollowed(companyId);
+  if (isNowFollowing && !wasFollowing) bumpCompanyFollowerCount(companyId, 1);
+  else if (!isNowFollowing && wasFollowing) bumpCompanyFollowerCount(companyId, -1);
   showProtoToast(wasFollowing ? `Unfollowed ${company.name}` : `Following ${company.name}`);
   sub01RefreshSurfaces();
 }
@@ -16672,11 +16783,49 @@ function mapLiveDiscoverCard(card) {
             website: card.contact.website || '',
           }
         : null,
-    rating: null,
-    reviewCount: null,
-    distanceKm: null,
+    rating: card.avgRating ?? card.reviewStats?.avgRating ?? null,
+    reviewCount: card.reviewCount ?? card.reviewStats?.reviewCount ?? 0,
+    followerCount: card.followerCount ?? 0,
+    distanceKm: card.distanceKm ?? null,
     featured: false,
   };
+}
+
+const DISCOVER_SHUFFLE_MS = 30 * 60 * 1000;
+
+function discoverShuffleWindowId() {
+  return Math.floor(Date.now() / DISCOVER_SHUFFLE_MS);
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Re-order Discover grid every 30 minutes (temporary until ranking algorithm). */
+function shuffleDiscoverCompanies(list) {
+  if (!Array.isArray(list) || list.length < 2) return list || [];
+  const seedKey = [
+    discoverShuffleWindowId(),
+    activeDiscoverCategory || 'all',
+    discoverPlaceQuery || '',
+    discoverSearchQuery ? 'search' : 'browse',
+  ].join('|');
+  let seed = 0;
+  for (let i = 0; i < seedKey.length; i++) seed = (Math.imul(31, seed) + seedKey.charCodeAt(i)) | 0;
+  const rng = mulberry32(seed);
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 /** Companies rendered in the Discover grid. */
@@ -16732,6 +16881,7 @@ async function refreshLiveDiscover() {
   liveDiscover.loading = true;
   liveDiscover.pendingRefetch = false;
   liveDiscover.error = '';
+  if (parseLocationHash().route === 'discover') renderDiscover();
   liveDiscover.query = discoverSearchQuery;
   liveDiscover.category = activeDiscoverCategory;
   liveDiscover.place = discoverPlaceQuery;
@@ -16891,10 +17041,339 @@ function filterDiscoverListings(companies, categoryId, rawQuery) {
   });
 }
 
+const DISCOVER_HERO_SLIDES = [
+  {
+    id: 'network',
+    kicker: 'Sarah Network',
+    title: 'Trusted local businesses',
+    subtitle: 'Company Sarah answers, bookings, and updates in one chat.',
+    cta: 'Explore',
+    image: 'assets/discover/green-haven-3.jpg',
+    bg: `linear-gradient(125deg, rgba(109, 40, 217, 0.92) 0%, rgba(167, 139, 250, 0.88) 55%, rgba(244, 114, 182, 0.85) 100%), url('${prototypeAsset('assets/discover/green-haven-1.jpg')}') center/cover`,
+    overlay: 'linear-gradient(120deg, rgba(76, 29, 149, 0.35) 0%, rgba(15, 23, 42, 0.25) 100%)',
+    action: { type: 'category', category: 'all' },
+  },
+  {
+    id: 'health',
+    kicker: 'Health & care',
+    title: 'Clinics, schools & specialists',
+    subtitle: 'Verified profiles with real teams behind Sarah.',
+    cta: 'View',
+    image: 'assets/discover/green-haven-hero.jpg',
+    bg: `linear-gradient(130deg, rgba(16, 185, 129, 0.88) 0%, rgba(52, 211, 153, 0.82) 45%, rgba(56, 189, 248, 0.78) 100%), url('${prototypeAsset('assets/discover/green-haven-hero.jpg')}') center/cover`,
+    overlay: 'linear-gradient(160deg, rgba(6, 95, 70, 0.25) 0%, rgba(15, 23, 42, 0.35) 100%)',
+    action: { type: 'category', category: 'health' },
+  },
+  {
+    id: 'auto',
+    kicker: 'Motoring',
+    title: 'Dealers & automotive',
+    subtitle: 'Test drives, stock, and finance questions — ask Sarah.',
+    cta: 'Browse',
+    image: 'assets/discover/green-haven-4.jpg',
+    bg: `linear-gradient(135deg, rgba(14, 165, 233, 0.9) 0%, rgba(59, 130, 246, 0.88) 50%, rgba(99, 102, 241, 0.86) 100%), url('${prototypeAsset('assets/discover/green-haven-5.jpg')}') center/cover`,
+    overlay: 'linear-gradient(145deg, rgba(30, 58, 138, 0.3) 0%, rgba(15, 23, 42, 0.4) 100%)',
+    action: { type: 'search', query: 'motors rustenburg' },
+  },
+  {
+    id: 'personal',
+    kicker: 'Personal Sarah',
+    title: 'Research before you message',
+    subtitle: 'Compare options, then open chat with the business you choose.',
+    cta: 'My Sarah',
+    image: 'assets/discover/green-haven-2.jpg',
+    bg: `linear-gradient(125deg, rgba(245, 158, 11, 0.9) 0%, rgba(249, 115, 22, 0.88) 40%, rgba(236, 72, 153, 0.86) 100%), url('${prototypeAsset('assets/discover/green-haven-2.jpg')}') center/cover`,
+    overlay: 'linear-gradient(140deg, rgba(124, 45, 18, 0.2) 0%, rgba(15, 23, 42, 0.38) 100%)',
+    action: { type: 'route', route: 'home' },
+  },
+  {
+    id: 'fitness',
+    kicker: 'Fitness',
+    title: 'Gyms, studios & trainers',
+    subtitle: 'Memberships, class times, and trainers — ask Sarah first.',
+    cta: 'View',
+    image: 'assets/discover/green-haven-5.jpg',
+    bg: `linear-gradient(128deg, rgba(220, 38, 38, 0.88) 0%, rgba(244, 63, 94, 0.85) 45%, rgba(251, 146, 60, 0.82) 100%), url('${prototypeAsset('assets/discover/green-haven-3.jpg')}') center/cover`,
+    overlay: 'linear-gradient(150deg, rgba(127, 29, 29, 0.28) 0%, rgba(15, 23, 42, 0.32) 100%)',
+    action: { type: 'category', category: 'fitness' },
+  },
+  {
+    id: 'food',
+    kicker: 'Food & dining',
+    title: 'Restaurants & catering',
+    subtitle: 'Menus, bookings, and delivery — straight from the business Sarah.',
+    cta: 'Browse',
+    image: 'assets/discover/green-haven-1.jpg',
+    bg: `linear-gradient(132deg, rgba(234, 88, 12, 0.9) 0%, rgba(234, 179, 8, 0.86) 50%, rgba(34, 197, 94, 0.8) 100%), url('${prototypeAsset('assets/discover/green-haven-4.jpg')}') center/cover`,
+    overlay: 'linear-gradient(145deg, rgba(124, 45, 18, 0.22) 0%, rgba(15, 23, 42, 0.36) 100%)',
+    action: { type: 'category', category: 'food' },
+  },
+  {
+    id: 'market',
+    kicker: 'Market & retail',
+    title: 'Shops & everyday essentials',
+    subtitle: 'Stock, hours, and orders without waiting on hold.',
+    cta: 'Shop',
+    image: 'assets/discover/green-haven-3.jpg',
+    bg: `linear-gradient(135deg, rgba(20, 184, 166, 0.9) 0%, rgba(6, 182, 212, 0.86) 55%, rgba(14, 165, 233, 0.84) 100%), url('${prototypeAsset('assets/discover/green-haven-5.jpg')}') center/cover`,
+    overlay: 'linear-gradient(155deg, rgba(15, 118, 110, 0.26) 0%, rgba(15, 23, 42, 0.34) 100%)',
+    action: { type: 'category', category: 'market' },
+  },
+  {
+    id: 'chats',
+    kicker: 'Your inbox',
+    title: 'All business chats in one place',
+    subtitle: 'Continue threads with Sarah Network companies anytime.',
+    cta: 'Open Chats',
+    image: 'assets/discover/green-haven-2.jpg',
+    bg: `linear-gradient(125deg, rgba(99, 102, 241, 0.92) 0%, rgba(139, 92, 246, 0.88) 50%, rgba(217, 70, 239, 0.85) 100%), url('${prototypeAsset('assets/discover/green-haven-1.jpg')}') center/cover`,
+    overlay: 'linear-gradient(140deg, rgba(49, 46, 129, 0.3) 0%, rgba(15, 23, 42, 0.38) 100%)',
+    action: { type: 'route', route: 'chats' },
+  },
+  {
+    id: 'near-you',
+    kicker: 'Near you',
+    title: 'Search by city or suburb',
+    subtitle: 'Johannesburg, Harare, Cape Town, Rustenburg, and more.',
+    cta: 'Search',
+    image: 'assets/discover/green-haven-hero.jpg',
+    bg: `linear-gradient(130deg, rgba(2, 132, 199, 0.9) 0%, rgba(37, 99, 235, 0.87) 48%, rgba(79, 70, 229, 0.85) 100%), url('${prototypeAsset('assets/discover/green-haven-2.jpg')}') center/cover`,
+    overlay: 'linear-gradient(150deg, rgba(30, 58, 138, 0.28) 0%, rgba(15, 23, 42, 0.4) 100%)',
+    action: { type: 'search', query: 'harare' },
+  },
+  {
+    id: 'educare',
+    kicker: 'Schools & learning',
+    title: 'Educare on Sarah Network',
+    subtitle: 'Campus updates and guardian messages from verified schools.',
+    cta: 'Learn more',
+    image: 'assets/discover/green-haven-4.jpg',
+    bg: `linear-gradient(128deg, rgba(124, 58, 237, 0.9) 0%, rgba(79, 70, 229, 0.88) 45%, rgba(59, 130, 246, 0.86) 100%), url('${prototypeAsset('assets/discover/green-haven-hero.jpg')}') center/cover`,
+    overlay: 'linear-gradient(145deg, rgba(67, 56, 202, 0.26) 0%, rgba(15, 23, 42, 0.35) 100%)',
+    action: { type: 'search', query: 'school educare' },
+  },
+];
+
+let discoverHeroCarouselBound = false;
+let discoverHeroAutoplayTimer = null;
+let discoverHeroAutoplayResumeTimer = null;
+let discoverHeroAutoplayScrolling = false;
+
+function buildDiscoverGridSkeletonHtml() {
+  const card = `
+    <article class="discover-card discover-card--skeleton" aria-hidden="true">
+      <div class="discover-skeleton-media"></div>
+      <div class="discover-skeleton-body">
+        <span class="discover-skeleton-line discover-skeleton-line--title"></span>
+        <span class="discover-skeleton-line discover-skeleton-line--meta"></span>
+        <span class="discover-skeleton-line discover-skeleton-line--btn"></span>
+      </div>
+    </article>`;
+  return `<div class="discover-grid-loading" role="status" aria-live="polite" aria-busy="true">
+    <div class="discover-loading-head">
+      <span class="discover-loading-spinner" aria-hidden="true"></span>
+      <span class="discover-loading-label">Finding businesses on Sarah Network…</span>
+    </div>
+    <span class="visually-hidden">Loading businesses on Sarah Network</span>
+    ${card.repeat(6)}
+  </div>`;
+}
+
+function syncDiscoverHeroVisibility() {
+  const wrap = document.getElementById('discoverHeroWrap');
+  if (!wrap) return;
+  const searching = Boolean(String(discoverSearchQuery || discoverSearchRaw || '').trim());
+  wrap.classList.toggle('is-hidden', searching);
+  if (searching) stopDiscoverHeroAutoplay();
+  else if (parseLocationHash().route === 'discover') startDiscoverHeroAutoplay();
+}
+
+function applyDiscoverHeroAction(action) {
+  if (!action) return;
+  if (action.type === 'category') {
+    activeDiscoverCategory = action.category || 'all';
+    void renderDiscover();
+    return;
+  }
+  if (action.type === 'search') {
+    applyDiscoverSearch(action.query || '');
+    return;
+  }
+  if (action.type === 'route') {
+    setRoute(action.route || 'home');
+  }
+}
+
+function getDiscoverHeroActiveIndex(track) {
+  const slides = [...track.querySelectorAll('.discover-hero-slide')];
+  if (!slides.length) return 0;
+  const center = track.scrollLeft + track.clientWidth / 2;
+  let idx = 0;
+  let best = Infinity;
+  slides.forEach((slide, i) => {
+    const mid = slide.offsetLeft + slide.offsetWidth / 2;
+    const dist = Math.abs(mid - center);
+    if (dist < best) {
+      best = dist;
+      idx = i;
+    }
+  });
+  return idx;
+}
+
+function updateDiscoverHeroDots(track, dotsHost) {
+  if (!track || !dotsHost) return;
+  const slides = [...track.querySelectorAll('.discover-hero-slide')];
+  const dots = [...dotsHost.querySelectorAll('.discover-hero-dot')];
+  if (!slides.length) return;
+  const center = track.scrollLeft + track.clientWidth / 2;
+  let idx = 0;
+  let best = Infinity;
+  slides.forEach((slide, i) => {
+    const mid = slide.offsetLeft + slide.offsetWidth / 2;
+    const dist = Math.abs(mid - center);
+    slide.classList.toggle('is-centered', dist < slide.offsetWidth * 0.35);
+    if (dist < best) {
+      best = dist;
+      idx = i;
+    }
+  });
+  dots.forEach((d, i) => {
+    d.classList.toggle('is-active', i === idx);
+    d.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+  });
+  return idx;
+}
+
+function stopDiscoverHeroAutoplay() {
+  if (discoverHeroAutoplayTimer) {
+    window.clearInterval(discoverHeroAutoplayTimer);
+    discoverHeroAutoplayTimer = null;
+  }
+}
+
+function pauseDiscoverHeroAutoplay(ms = 7000) {
+  stopDiscoverHeroAutoplay();
+  if (discoverHeroAutoplayResumeTimer) window.clearTimeout(discoverHeroAutoplayResumeTimer);
+  discoverHeroAutoplayResumeTimer = window.setTimeout(() => {
+    discoverHeroAutoplayResumeTimer = null;
+    startDiscoverHeroAutoplay();
+  }, ms);
+}
+
+function startDiscoverHeroAutoplay() {
+  stopDiscoverHeroAutoplay();
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  const track = document.getElementById('discoverHeroTrack');
+  const dotsHost = document.getElementById('discoverHeroDots');
+  const wrap = document.getElementById('discoverHeroWrap');
+  if (!track || !dotsHost || wrap?.classList.contains('is-hidden')) return;
+  if (parseLocationHash().route !== 'discover') return;
+
+  discoverHeroAutoplayTimer = window.setInterval(() => {
+    if (parseLocationHash().route !== 'discover' || document.hidden) {
+      stopDiscoverHeroAutoplay();
+      return;
+    }
+    if (wrap.classList.contains('is-hidden')) return;
+    const slides = [...track.querySelectorAll('.discover-hero-slide')];
+    if (slides.length < 2) return;
+    const cur = getDiscoverHeroActiveIndex(track);
+    const next = (cur + 1) % slides.length;
+    discoverHeroAutoplayScrolling = true;
+    slides[next].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    window.setTimeout(() => {
+      discoverHeroAutoplayScrolling = false;
+      updateDiscoverHeroDots(track, dotsHost);
+    }, 380);
+  }, 3000);
+}
+
+function initDiscoverHeroCarousel() {
+  const track = document.getElementById('discoverHeroTrack');
+  const dotsHost = document.getElementById('discoverHeroDots');
+  if (!track || !dotsHost || discoverHeroCarouselBound) return;
+  discoverHeroCarouselBound = true;
+
+  track.innerHTML = DISCOVER_HERO_SLIDES.map(
+    (slide, i) => `
+    <button type="button" class="discover-hero-slide${i === 0 ? ' is-centered' : ''}" data-hero-index="${i}" style="--discover-hero-bg: ${slide.bg}; --discover-hero-overlay: ${slide.overlay || 'transparent'}">
+      <span class="discover-hero-blob discover-hero-blob--a" aria-hidden="true"></span>
+      <span class="discover-hero-blob discover-hero-blob--b" aria-hidden="true"></span>
+      ${
+        slide.image
+          ? `<span class="discover-hero-art" aria-hidden="true"><img src="${escapeHtml(prototypeAsset(slide.image))}" alt="" loading="lazy" decoding="async" /></span>`
+          : ''
+      }
+      <span class="discover-hero-slide-inner">
+        <p class="discover-hero-kicker">${escapeHtml(slide.kicker)}</p>
+        <h2 class="discover-hero-title">${escapeHtml(slide.title)}</h2>
+        <p class="discover-hero-sub">${escapeHtml(slide.subtitle)}</p>
+      </span>
+      <span class="discover-hero-cta">${escapeHtml(slide.cta)}</span>
+    </button>`
+  ).join('');
+
+  dotsHost.innerHTML = DISCOVER_HERO_SLIDES.map(
+    (_, i) =>
+      `<button type="button" class="discover-hero-dot${i === 0 ? ' is-active' : ''}" data-hero-dot="${i}" role="tab" aria-label="Slide ${i + 1}" aria-selected="${i === 0 ? 'true' : 'false'}"></button>`
+  ).join('');
+
+  track.querySelectorAll('.discover-hero-slide').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-hero-index'));
+      const slide = DISCOVER_HERO_SLIDES[idx];
+      applyDiscoverHeroAction(slide?.action);
+    });
+  });
+
+  dotsHost.querySelectorAll('[data-hero-dot]').forEach((dot) => {
+    dot.addEventListener('click', () => {
+      const idx = Number(dot.getAttribute('data-hero-dot'));
+      const slide = track.querySelector(`[data-hero-index="${idx}"]`);
+      slide?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+  });
+
+  const pauseOnGesture = () => pauseDiscoverHeroAutoplay();
+  track.addEventListener('pointerdown', pauseOnGesture, { passive: true });
+  track.addEventListener('touchstart', pauseOnGesture, { passive: true });
+  track.addEventListener('wheel', pauseOnGesture, { passive: true });
+
+  let scrollTimer = null;
+  track.addEventListener(
+    'scroll',
+    () => {
+      if (!discoverHeroAutoplayScrolling) pauseOnGesture();
+      if (scrollTimer) window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => updateDiscoverHeroDots(track, dotsHost), 80);
+      updateDiscoverHeroDots(track, dotsHost);
+    },
+    { passive: true }
+  );
+  requestAnimationFrame(() => {
+    track.querySelector('.discover-hero-slide')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    updateDiscoverHeroDots(track, dotsHost);
+    startDiscoverHeroAutoplay();
+  });
+  window.addEventListener(
+    'resize',
+    () => {
+      updateDiscoverHeroDots(track, dotsHost);
+    },
+    { passive: true }
+  );
+}
+
 function renderDiscover() {
   const catsHost = document.getElementById('discoverCats');
   const gridHost = document.getElementById('discoverGrid');
   if (!catsHost || !gridHost) return;
+
+  initDiscoverHeroCarousel();
+  syncDiscoverHeroVisibility();
 
   const searchInput = document.getElementById('discoverSearchInput');
   if (searchInput) {
@@ -16922,14 +17401,19 @@ function renderDiscover() {
   ).join('');
 
   // Live: server already searched/filtered. Fixtures: client-side filter.
-  const list = live
+  let list = live
     ? discoverCompaniesSource()
     : filterDiscoverListings(discoverCompaniesSource(), activeDiscoverCategory, discoverSearchQuery);
+  const browsing = !String(discoverSearchQuery || '').trim();
+  if (browsing) list = shuffleDiscoverCompanies(list);
 
   if (live && liveDiscover.loading && !list.length) {
-    gridHost.innerHTML = '<p class="feed-empty-search">Loading businesses on Sarah Network…</p>';
+    gridHost.innerHTML = buildDiscoverGridSkeletonHtml();
+    gridHost.classList.add('is-loading');
+    startDiscoverHeroAutoplay();
     return;
   }
+  gridHost.classList.remove('is-loading');
   if (live && liveDiscover.error) {
     gridHost.innerHTML = `<p class="feed-empty-search">Couldn't load Discover: ${escapeHtml(liveDiscover.error)}</p>`;
     return;
@@ -16959,12 +17443,12 @@ function renderDiscover() {
         <button type="button" class="discover-card-fav" data-fav-toggle aria-label="Save">${DISCOVER_SVG.heart}</button>
       </div>
       <div class="discover-card-body">
-        <h2 class="discover-card-title">${escapeHtml(c.name)}</h2>
+        <h2 class="discover-card-title">${escapeHtml(c.name)}${c.verified ? ` ${verifiedBadge}` : ''}</h2>
         <p class="discover-card-meta">
           ${DISCOVER_SVG.star}
           <span>${escapeHtml(String(c.rating ?? '—'))}(${escapeHtml(String(c.reviewCount ?? 0))})</span>
           <span class="discover-card-meta-sep" aria-hidden="true">|</span>
-          <span>${escapeHtml(String(c.distanceKm ?? '—'))} km</span>
+          <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(c.id)}">${escapeHtml(formatFollowerLabel(c.followerCount ?? 0))}</span>
         </p>
       </div>
       <div class="discover-card-actions">
@@ -17028,6 +17512,236 @@ function renderDiscover() {
       openDiscoverCompany(btn.getAttribute('data-view-profile'));
     });
   });
+}
+
+const tenantReviewsUi = { draftRating: 0 };
+
+function formatTenantReviewTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    const diff = Date.now() - d.getTime();
+    if (diff < 60_000) return 'Just now';
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+function renderTenantStarIcons(rating, { interactive = false } = {}) {
+  const r = Math.round(Number(rating) || 0);
+  const cls = interactive ? ' tenant-review-stars--interactive' : '';
+  let html = `<span class="tenant-review-stars${cls}" role="${interactive ? 'radiogroup' : 'img'}" aria-label="${r} out of 5 stars">`;
+  for (let i = 1; i <= 5; i++) {
+    html += `<button type="button" class="tenant-review-star${i <= r ? ' is-on' : ''}" data-star-value="${i}" aria-label="${i} stars"${interactive ? '' : ' tabindex="-1"'}>★</button>`;
+  }
+  return `${html}</span>`;
+}
+
+function renderTenantReviewReplyLine(reply) {
+  const avatar = escapeHtml(reply.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()));
+  const likeLabel = reply.likeCount ? `Like · ${reply.likeCount}` : 'Like';
+  return `<div class="feed-comment feed-comment--reply" data-reply-id="${escapeHtml(reply.replyId)}">
+    <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="28" height="28" loading="lazy" />
+    <div class="feed-comment-main">
+      <div class="feed-comment-bubble">
+        <div class="feed-comment-bubble-inner">
+          <span class="feed-comment-author text-comment-user">${escapeHtml(reply.authorName || 'Member')}</span>
+          <span class="feed-comment-text text-comment">${escapeHtml(reply.body || '')}</span>
+        </div>
+      </div>
+      <div class="feed-comment-actions text-action">
+        <button type="button" class="feed-comment-action${reply.viewerLiked ? ' is-active' : ''}" data-tenant-reply-like="${escapeHtml(reply.replyId)}">${escapeHtml(likeLabel)}</button>
+        <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(reply.createdAt))}</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderTenantReviewCard(review) {
+  const avatar = escapeHtml(review.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()));
+  const likeLabel = review.likeCount ? `Like · ${review.likeCount}` : 'Like';
+  const repliesHtml = (review.replies || []).map((r) => renderTenantReviewReplyLine(r)).join('');
+  return `<article class="tenant-review-card" data-review-id="${escapeHtml(review.reviewId)}">
+    <div class="feed-comment">
+      <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="32" height="32" loading="lazy" />
+      <div class="feed-comment-main">
+        <div class="feed-comment-bubble">
+          <div class="feed-comment-bubble-inner">
+            <span class="feed-comment-author text-comment-user">${escapeHtml(review.authorName || 'Member')}</span>
+            ${renderTenantStarIcons(review.rating)}
+            <span class="feed-comment-text text-comment">${escapeHtml(review.body || '')}</span>
+          </div>
+        </div>
+        <div class="feed-comment-actions text-action">
+          <button type="button" class="feed-comment-action${review.viewerLiked ? ' is-active' : ''}" data-tenant-review-like="${escapeHtml(review.reviewId)}">${escapeHtml(likeLabel)}</button>
+          <button type="button" class="feed-comment-action" data-tenant-review-reply="${escapeHtml(review.reviewId)}">Reply</button>
+          <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(review.createdAt))}</span>
+        </div>
+        ${repliesHtml}
+        <div class="tenant-review-reply-compose is-hidden" data-reply-compose-for="${escapeHtml(review.reviewId)}">
+          <input type="text" class="tenant-review-reply-input" placeholder="Write a reply…" maxlength="800" aria-label="Reply to review" />
+          <button type="button" class="btn btn-secondary btn-sm" data-tenant-review-reply-send="${escapeHtml(review.reviewId)}">Post</button>
+        </div>
+      </div>
+    </div>
+  </article>`;
+}
+
+function applyTenantReviewStatsToCompany(companyId, stats) {
+  const company = discoverFind(companyId);
+  if (!company || !stats) return;
+  company.rating = stats.avgRating ?? company.rating;
+  company.reviewCount = stats.reviewCount ?? company.reviewCount;
+  if (discoverLiveActive()) liveDiscover.byId.set(company.id, company);
+}
+
+function bindTenantReviewInteractions(mount, companyId) {
+  if (!mount) return;
+  mount.querySelectorAll('.tenant-review-stars--interactive [data-star-value]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tenantReviewsUi.draftRating = Number(btn.getAttribute('data-star-value')) || 0;
+      const host = mount.querySelector('#tenantReviewStarPicker');
+      if (host) host.innerHTML = renderTenantStarIcons(tenantReviewsUi.draftRating, { interactive: true });
+      bindTenantReviewInteractions(mount, companyId);
+    });
+  });
+
+  mount.querySelector('#tenantReviewSubmit')?.addEventListener('click', async () => {
+    if (!window.SarahLive?.submitTenantReview) {
+      showProtoToast?.('Sign in on production to post reviews.');
+      return;
+    }
+    if (!window.SarahLive.isSignedIn?.()) {
+      showProtoToast?.('Sign in to post a review.');
+      return;
+    }
+    const rating = tenantReviewsUi.draftRating;
+    const body = mount.querySelector('#tenantReviewBody')?.value?.trim() || '';
+    if (rating < 1) {
+      showProtoToast?.('Tap a star rating first.');
+      return;
+    }
+    if (!body) {
+      showProtoToast?.('Write a short comment for your review.');
+      return;
+    }
+    const res = await window.SarahLive.submitTenantReview(companyId, { rating, body });
+    if (res.error) {
+      showProtoToast?.(res.error);
+      return;
+    }
+    tenantReviewsUi.draftRating = 0;
+    showProtoToast?.('Review posted. Thank you!');
+    applyTenantReviewStatsToCompany(companyId, res.data?.stats || res.stats);
+    void paintCompanyReviews(companyId);
+  });
+
+  mount.querySelectorAll('[data-tenant-review-like]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.likeTenantReview || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to like reviews.');
+        return;
+      }
+      const reviewId = btn.getAttribute('data-tenant-review-like');
+      const res = await window.SarahLive.likeTenantReview(reviewId);
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      const count = res.data?.likeCount ?? res.likeCount;
+      btn.classList.toggle('is-active', !(res.data?.alreadyLiked ?? res.alreadyLiked));
+      btn.textContent = count ? `Like · ${count}` : 'Like';
+    });
+  });
+
+  mount.querySelectorAll('[data-tenant-review-reply]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const reviewId = btn.getAttribute('data-tenant-review-reply');
+      const compose = mount.querySelector(`[data-reply-compose-for="${reviewId}"]`);
+      compose?.classList.toggle('is-hidden');
+      compose?.querySelector('input')?.focus();
+    });
+  });
+
+  mount.querySelectorAll('[data-tenant-review-reply-send]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.replyToTenantReview || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to reply.');
+        return;
+      }
+      const reviewId = btn.getAttribute('data-tenant-review-reply-send');
+      const input = mount.querySelector(`[data-reply-compose-for="${reviewId}"] input`);
+      const body = input?.value?.trim() || '';
+      if (!body) return;
+      const res = await window.SarahLive.replyToTenantReview(reviewId, { body });
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      input.value = '';
+      void paintCompanyReviews(companyId);
+    });
+  });
+
+  mount.querySelectorAll('[data-tenant-reply-like]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.likeTenantReviewReply || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to like replies.');
+        return;
+      }
+      const replyId = btn.getAttribute('data-tenant-reply-like');
+      const res = await window.SarahLive.likeTenantReviewReply(replyId);
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      const count = res.data?.likeCount ?? res.likeCount;
+      btn.classList.toggle('is-active', !(res.data?.alreadyLiked ?? res.alreadyLiked));
+      btn.textContent = count ? `Like · ${count}` : 'Like';
+    });
+  });
+}
+
+async function paintCompanyReviews(companyId) {
+  const mount = document.getElementById('companyReviewsMount');
+  if (!mount) return;
+  const liveReviews = Boolean(window.SarahLive?.fetchTenantReviews);
+  mount.innerHTML = '<p class="company-reviews-loading">Loading reviews…</p>';
+  let pack = null;
+  if (liveReviews) {
+    const res = await window.SarahLive.fetchTenantReviews(companyId);
+    if (res.error) {
+      mount.innerHTML = `<p class="company-reviews-empty">${escapeHtml(String(res.error))}</p>`;
+      return;
+    }
+    pack = res.data || res;
+  } else {
+    pack = { stats: { avgRating: null, reviewCount: 0 }, reviews: [] };
+  }
+  const stats = pack.stats || { avgRating: null, reviewCount: 0 };
+  const reviews = Array.isArray(pack.reviews) ? pack.reviews : [];
+  applyTenantReviewStatsToCompany(companyId, stats);
+  const signedIn = Boolean(window.SarahLive?.isSignedIn?.());
+  const composeBlock = signedIn
+    ? `<div class="tenant-review-compose-card">
+        <p class="company-section-lead">Rate this business and share your experience.</p>
+        <div id="tenantReviewStarPicker">${renderTenantStarIcons(tenantReviewsUi.draftRating || 0, { interactive: true })}</div>
+        <textarea id="tenantReviewBody" class="tenant-review-body-input" rows="3" placeholder="What was great? What could be better?" maxlength="2000"></textarea>
+        <button type="button" class="btn btn-primary" id="tenantReviewSubmit">Post review</button>
+      </div>`
+    : '<p class="company-section-lead">Sign in to leave a star rating and comment.</p>';
+  mount.innerHTML = `
+    <h2>Reviews</h2>
+    <div class="company-reviews-summary">
+      ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : '<span class="company-reviews-score">—</span>'}
+      <span class="company-reviews-count">${escapeHtml(String(stats.reviewCount || 0))} review${stats.reviewCount === 1 ? '' : 's'}</span>
+    </div>
+    ${composeBlock}
+    <div class="tenant-review-list">${reviews.length ? reviews.map((r) => renderTenantReviewCard(r)).join('') : '<p class="company-reviews-empty">No reviews yet — be the first to share your experience.</p>'}</div>`;
+  bindTenantReviewInteractions(mount, companyId);
 }
 
 async function renderCompanyDetail(companyId) {
@@ -17138,13 +17852,13 @@ async function renderCompanyDetail(companyId) {
         <div class="company-head-text">
           <h1>${escapeHtml(company.name)}${company.verified ? ` ${verifiedBadge}` : ''}</h1>
           <p class="company-tags">${escapeHtml(company.categoryLabel)}</p>
-          ${company.live ? (company.snId ? `<p class="company-meta company-snid" title="Sarah Network ID">${escapeHtml(company.snId)}</p>` : '') : `<p class="company-meta">
+          <p class="company-meta company-meta--stats">
             ${DISCOVER_SVG.star}
-            <span>${company.rating}(${company.reviewCount})</span>
-            <span class="discover-card-meta-sep">|</span>
-            ${DISCOVER_SVG.pin}
-            <span>${escapeHtml(String(company.distanceKm))} km</span>
-          </p>`}
+            <span>${escapeHtml(String(company.rating ?? '—'))} (${escapeHtml(String(company.reviewCount ?? 0))})</span>
+            <span class="discover-card-meta-sep" aria-hidden="true">|</span>
+            <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(company.id)}">${escapeHtml(formatFollowerLabel(company.followerCount ?? 0))}</span>
+          </p>
+          ${company.live && company.snId ? `<p class="company-meta company-snid" title="Sarah Network ID">${escapeHtml(company.snId)}</p>` : ''}
         </div>
         <button type="button" class="company-fav-lg" data-fav-toggle aria-label="Favorite">${DISCOVER_SVG.heart}</button>
       </header>
@@ -17159,6 +17873,8 @@ async function renderCompanyDetail(companyId) {
       </div>
 
       <button type="button" class="company-chat-sarah" data-chat-company="${escapeHtml(company.id)}">Chat With Sarah</button>
+
+      <section class="company-block company-section company-reviews-block" id="companyReviewsMount" aria-live="polite"></section>
 
       <section class="company-block company-section company-block--description">
         <h2>Description</h2>
@@ -17279,6 +17995,8 @@ async function renderCompanyDetail(companyId) {
     section?.classList.toggle('is-collapsed', Boolean(collapsed));
     btn?.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
   });
+
+  void paintCompanyReviews(company.id);
 }
 
 function syncUserAvatars() {
@@ -17494,6 +18212,8 @@ function bindSarahLiveAuth() {
     if (user && profile) applyConsumerProfileToUi(profile);
     if (!user) {
       clearLivePersonalSarahState();
+    } else {
+      resetChatsListForAuthChange();
     }
     resetLiveConnections();
     if (user) ensureLiveConnectionsFresh();
@@ -17517,7 +18237,7 @@ function bindSarahLiveAuth() {
         if (!consumerRegistrationComplete(profile)) setRoute('register-details');
         else setRoute('home');
       }
-      if (route === 'chats') renderChatsList();
+      if (route === 'chats') void renderChatsList({ force: true });
     }
   });
 }

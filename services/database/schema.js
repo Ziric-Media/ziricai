@@ -271,6 +271,11 @@ export const NETWORK_COLLECTIONS = {
     PRESENCE_METRICS: "networkPresenceMetrics",
     /** Public Discover listing images (logo/cover); token-gated GET. */
     LISTING_MEDIA_UPLOADS: "networkListingMediaUploads",
+    /** Discover — consumer star reviews + replies (per listed companyId). */
+    TENANT_REVIEWS: "networkTenantReviews",
+    TENANT_REVIEW_LIKES: "networkTenantReviewLikes",
+    TENANT_REVIEW_REPLIES: "networkTenantReviewReplies",
+    TENANT_REVIEW_STATS: "networkTenantReviewStats",
     /** Phase 2.0 — per-recipient in-app notifications for subscriber events (consumer polls; marks read). */
     NOTIFICATIONS: "networkNotifications",
     /** Phase 2.0 — Mission Control search administration (category / synonym overrides; single doc `config`). */

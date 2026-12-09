@@ -432,6 +432,38 @@ export async function countConnectionsByState({ limit = 5000 } = {}) {
     return { total: rows.length, byState, truncated: rows.length >= limit };
 }
 
+const PUBLIC_FOLLOWER_STATES = new Set([
+    S.FOLLOWING,
+    S.SUBSCRIBED,
+    S.CONNECT_REQUESTED,
+    S.CONNECTED,
+]);
+
+/**
+ * Follower totals per organisation snId (one scan; for Discover cards).
+ * @param {{ limit?: number }} [opts]
+ * @returns {Promise<Map<string, number>>}
+ */
+export async function followerCountsBySnIdMap({ limit = 8000 } = {}) {
+    const rows = await col.list({ limit: Math.min(Math.max(Number(limit) || 8000, 100), 12000) });
+    /** @type {Map<string, number>} */
+    const map = new Map();
+    for (const row of rows) {
+        const snId = row?.snId;
+        if (!snId || !PUBLIC_FOLLOWER_STATES.has(row.state)) continue;
+        map.set(snId, (map.get(snId) || 0) + 1);
+    }
+    return map;
+}
+
+export async function countFollowersForSnId(snId, followerMap = null) {
+    const id = String(snId || "").trim();
+    if (!id) return 0;
+    if (followerMap instanceof Map) return followerMap.get(id) || 0;
+    const map = await followerCountsBySnIdMap();
+    return map.get(id) || 0;
+}
+
 /** True when the business has blocked this user. Used by the enquiry path. */
 export async function isBlockedByBusiness(uid, companyId) {
     const entity = await getOrgEntityByCompanyId(companyId);

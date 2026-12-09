@@ -225,22 +225,23 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         slot,
         previousCompiledAt: previousEdition?.compiledAt,
     });
+    const EDITION_HEADLINE_CAP = 120;
     ranked = applyProfileCoverageMix(ranked, merged, {
-        headlineCap: 28,
-        minPerRegion: 2,
-        minPerInterest: 2,
+        headlineCap: EDITION_HEADLINE_CAP,
+        minPerRegion: 4,
+        minPerInterest: 4,
     });
 
     const dedupe = applyCrossSlotDedupe(ranked, previousEdition);
-    ranked = backfillEditionStories(dedupe.stories, stories, 10);
+    ranked = backfillEditionStories(dedupe.stories, stories, 48);
     ranked = applyProfileCoverageMix(ranked, merged, {
-        headlineCap: 28,
-        minPerRegion: 2,
-        minPerInterest: 2,
+        headlineCap: EDITION_HEADLINE_CAP,
+        minPerRegion: 4,
+        minPerInterest: 4,
     });
 
-    const IMAGE_ENRICH_LIMIT = 28;
-    const MAX_OG_FETCHES = 14;
+    const IMAGE_ENRICH_LIMIT = 56;
+    const MAX_OG_FETCHES = 22;
     const forImages = ranked.slice(0, IMAGE_ENRICH_LIMIT);
     let ogBudget = MAX_OG_FETCHES;
     await Promise.all(
@@ -292,9 +293,9 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
     const publisherVariety = new Set(ranked.map((s) => s.publisher).filter(Boolean));
 
     const top = ranked.slice(0, 1).map((s) => ({ ...s, breaking: false }));
-    const headlines = ranked.slice(0, 28);
+    const headlines = ranked.slice(0, EDITION_HEADLINE_CAP);
     const compiledAt = new Date().toISOString();
-    const allFeatured = [...top, ...headlines];
+    const allFeatured = headlines.length ? headlines : top;
 
     if (uid && opts.persistEdition === true) {
         await saveSarahNewsEditionSnapshot(uid, {
@@ -314,7 +315,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         slot,
         compiledAt,
         editionDay: dayKey,
-        sourcePolicy: "multi-publisher-rss-v4-reader",
+        sourcePolicy: "multi-publisher-rss-v5-reader",
         slotStats: {
             suppressedFromPriorSlot: dedupe.suppressed,
             updatedFromPriorSlot: dedupe.updated,

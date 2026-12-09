@@ -40,8 +40,66 @@
   flex-shrink: 0;
 }
 
-.badge-check svg {
-  display: block;
-  width: 14px;
-  height: 14px;
+.badge-check svg,
+.badge-check-img {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  max-width: 22px;
+  max-height: 22px;
+  vertical-align: -0.15em;
+  object-fit: contain;
+}
+
+.feed-card-author .badge-check-img,
+.feed-card-author .badge-check svg {
+  width: 0.92em;
+  height: 0.92em;
+  max-width: 15px;
+  max-height: 15px;
+  vertical-align: -0.12em;
+}
+
+.proto-search-chat-name .badge-check-img,
+.chats-list .name .badge-check-img,
+.chat-list-item .name .badge-check-img {
+  width: 0.95em;
+  height: 0.95em;
+  max-width: 16px;
+  max-height: 16px;
+}
+
+.discover-card-title .badge-check-img {
+  width: 1.22em;
+  height: 1.22em;
+  max-width: 21px;
+  max-height: 21px;
+}
+
+.company-head h1 .badge-check-img,
+.company-head-text h1 .badge-check-img {
+  width: 0.52em;
+  height: 0.52em;
+  min-width: 30px;
+  min-height: 30px;
+  max-width: 42px;
+  max-height: 42px;
+  vertical-align: middle;
+}
+
+.profile-verified .badge-check-img {
+  width: 1.35em;
+  height: 1.35em;
+  min-width: 26px;
+  min-height: 26px;
+  max-width: 34px;
+  max-height: 34px;
+}
+
+.thread-title .badge-check-img,
+.chat-header .badge-check-img {
+  width: 1em;
+  height: 1em;
+  max-width: 20px;
+  max-height: 20px;
 }

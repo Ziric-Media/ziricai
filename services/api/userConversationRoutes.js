@@ -10,6 +10,15 @@ import {
 } from "../sarah/company/companyReceptionChatService.js";
 import { getDiscoverCompanyPublicCard, searchDiscoverCompanies } from "../users/businessDirectoryService.js";
 import { attachSnId, attachSnIds } from "../network/networkIntegration.js";
+import {
+    getTenantReviewStats,
+    listTenantReviews,
+    submitTenantReview,
+    likeTenantReview,
+    replyToTenantReview,
+    likeTenantReviewReply,
+} from "../network/networkTenantReviewService.js";
+import { countFollowersForSnId, followerCountsBySnIdMap } from "../network/connectionService.js";
 
 const chatRateLimit = authRateLimit("auth");
 
@@ -24,11 +33,40 @@ export function mountUserConversationRoutes(app, deps = {}) {
     const guard = deps.consumerGuard || requireConsumerScope();
     /** Public Discover: anonymous read of listed, non-suspended entries only (per-IP rate limit). */
     const publicDiscoverGuard = deps.discoverGuard || publicReadRateLimit();
+    async function enrichDiscoverCards(companies) {
+        if (!Array.isArray(companies) || !companies.length) return companies;
+        const followerMap = await followerCountsBySnIdMap();
+        const withStats = await Promise.all(
+            companies.map(async (card) => {
+                const stats = await getTenantReviewStats(card.companyId);
+                const followerCount = await countFollowersForSnId(card.snId, followerMap);
+                return {
+                    ...card,
+                    reviewStats: stats,
+                    avgRating: stats.avgRating,
+                    reviewCount: stats.reviewCount,
+                    followerCount,
+                };
+            })
+        );
+        return withStats;
+    }
+
     app.get("/api/discover/companies/:companyId", publicDiscoverGuard, async (req, res) => {
         try {
             const companyId = String(req.params.companyId || "").slice(0, 120);
             const company = await getDiscoverCompanyPublicCard(companyId);
-            res.json({ company });
+            const stats = await getTenantReviewStats(companyId);
+            const followerCount = await countFollowersForSnId(company.snId);
+            res.json({
+                company: {
+                    ...company,
+                    reviewStats: stats,
+                    avgRating: stats.avgRating,
+                    reviewCount: stats.reviewCount,
+                    followerCount,
+                },
+            });
         } catch (err) {
             res.status(err.status || 500).json({
                 error: err.message || "Discover unavailable",
@@ -51,8 +89,9 @@ export function mountUserConversationRoutes(app, deps = {}) {
                 radiusKm: req.query?.radiusKm,
                 sort: String(req.query?.sort || "").slice(0, 20),
             });
+            const companies = await enrichDiscoverCards(result.companies);
             res.json({
-                companies: result.companies,
+                companies,
                 total: result.total,
                 nextCursor: result.nextCursor,
                 facets: result.facets,
@@ -61,6 +100,67 @@ export function mountUserConversationRoutes(app, deps = {}) {
             });
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message || "Discover unavailable", ...(err.code ? { code: err.code } : {}) });
+        }
+    });
+
+    app.get("/api/discover/companies/:companyId/reviews", publicDiscoverGuard, async (req, res) => {
+        try {
+            const companyId = String(req.params.companyId || "").slice(0, 120);
+            const viewerUid = req.consumerAuth?.uid || null;
+            const pack = await listTenantReviews(companyId, {
+                viewerUid,
+                limit: req.query?.limit,
+            });
+            res.json(pack);
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Reviews unavailable",
+                ...(err.code ? { code: err.code } : {}),
+            });
+        }
+    });
+
+    app.post("/api/discover/companies/:companyId/reviews", guard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const companyId = String(req.params.companyId || "").slice(0, 120);
+            const result = await submitTenantReview(uid, companyId, req.body || {});
+            res.status(result.updated ? 200 : 201).json(result);
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Review failed",
+                ...(err.code ? { code: err.code } : {}),
+            });
+        }
+    });
+
+    app.post("/api/discover/reviews/:reviewId/like", guard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const result = await likeTenantReview(uid, String(req.params.reviewId || ""));
+            res.json(result);
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message || "Like failed", ...(err.code ? { code: err.code } : {}) });
+        }
+    });
+
+    app.post("/api/discover/reviews/:reviewId/replies", guard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const reply = await replyToTenantReview(uid, String(req.params.reviewId || ""), req.body || {});
+            res.status(201).json({ reply });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message || "Reply failed", ...(err.code ? { code: err.code } : {}) });
+        }
+    });
+
+    app.post("/api/discover/review-replies/:replyId/like", guard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const result = await likeTenantReviewReply(uid, String(req.params.replyId || ""));
+            res.json(result);
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message || "Like failed", ...(err.code ? { code: err.code } : {}) });
         }
     });
 

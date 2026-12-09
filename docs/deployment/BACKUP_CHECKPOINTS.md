@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-09 | `recovery/sarah-tasks-integration` | `88c8076` | Discover hero carousel, verified badge, tenant reviews, news infinite scroll + RSS expansion, follower labels |
 | 2026-12-08 | `recovery/sarah-tasks-integration` | `dbb554a` | Sarah Learning SL-03–05: CAPS seed, Learn API, Learning home UX; includes prior SDP `68ef2da` |
 | 2026-12-08 | `recovery/sarah-tasks-integration` | `3f0ff53` | Sarah Call SC-03 paused: home Call hidden; SDP/stale-session fixes; see `docs/architecture/SARAH_CALL_RESUME.md` |
 | 2026-12-07 | `recovery/sarah-tasks-integration` | `edce34f` | Sarah Call SC-03: gateway, Realtime WebRTC UI, SC-00–SC-02 docs; separate from Sarah Voice |

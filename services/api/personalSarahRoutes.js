@@ -1278,7 +1278,33 @@ export async function handlePersonalSarahVoiceSpeak(req, res) {
     }
 }
 
+/** PSI-07 Sarah Voice — kept in one mount so deploy drift is caught by verify:personal-sarah-voice-routes */
+export const PERSONAL_SARAH_VOICE_ROUTE_SPECS = [
+    { method: "GET", path: "/api/personal-sarah/voice/config" },
+    { method: "POST", path: "/api/personal-sarah/voice/transcribe" },
+    { method: "POST", path: "/api/personal-sarah/voice/speak" },
+];
+
+export function mountPersonalSarahVoiceRoutes(app) {
+    app.get("/api/personal-sarah/voice/config", requireConsumerScope(), handlePersonalSarahVoiceConfig);
+    app.post(
+        "/api/personal-sarah/voice/transcribe",
+        personalSarahRateLimit,
+        requireConsumerScope(),
+        personalSarahVoiceUpload.single("audio"),
+        handlePersonalSarahVoiceTranscribe
+    );
+    app.post(
+        "/api/personal-sarah/voice/speak",
+        personalSarahRateLimit,
+        requireConsumerScope(),
+        handlePersonalSarahVoiceSpeak
+    );
+}
+
 export function mountPersonalSarahRoutes(app) {
+    mountPersonalSarahVoiceRoutes(app);
+
     app.post("/api/personal-sarah/chat", personalSarahRateLimit, requireConsumerScope(), handlePersonalSarahChatRequest);
 
     app.get("/api/personal-sarah/learning/profile", requireConsumerScope(), handleGetLearnerProfile);
@@ -1306,21 +1332,6 @@ export function mountPersonalSarahRoutes(app) {
     );
 
     app.get("/api/personal-sarah/quota", requireConsumerScope(), handlePersonalSarahQuota);
-
-    app.get("/api/personal-sarah/voice/config", requireConsumerScope(), handlePersonalSarahVoiceConfig);
-    app.post(
-        "/api/personal-sarah/voice/transcribe",
-        personalSarahRateLimit,
-        requireConsumerScope(),
-        personalSarahVoiceUpload.single("audio"),
-        handlePersonalSarahVoiceTranscribe
-    );
-    app.post(
-        "/api/personal-sarah/voice/speak",
-        personalSarahRateLimit,
-        requireConsumerScope(),
-        handlePersonalSarahVoiceSpeak
-    );
 
     app.get("/api/personal-sarah/usage/export", requireConsumerScope(), handlePersonalSarahUsageExport);
 

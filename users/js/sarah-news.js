@@ -574,102 +574,96 @@
     return all;
   }
 
-  const FEED_SECTION_DEFS = [
+  const FEED_RIBBON_DEFS = [
     {
-      id: 'entertainment',
       title: 'Entertainment',
-      match: (s) => /entertainment|celebrity|music|film|tv\b|showbiz/.test(storyTextBlob(s)),
+      match: (s) =>
+        s.interest === 'entertainment' ||
+        /entertainment|celebrity|music|film|tv\b|showbiz|tmz/.test(storyTextBlob(s)),
     },
     {
-      id: 'sports',
       title: 'Sports',
-      match: (s) => s.interest === 'sports' || /sport|rugby|soccer|cricket|football|nba|premier league/.test(storyTextBlob(s)),
+      match: (s) =>
+        s.interest === 'sports' ||
+        /sport|rugby|soccer|cricket|football|nba|premier league|psl|springbok/.test(storyTextBlob(s)),
     },
     {
-      id: 'zim',
-      title: 'Zimbabwe news',
+      title: 'Zimbabwe',
       match: (s) => s.region === 'zw' || /zimbabwe|harare|bulawayo|zim\b/.test(storyTextBlob(s)),
     },
     {
-      id: 'business',
-      title: 'Business',
-      match: (s) => s.interest === 'business' || /business|economy|market|finance|rand|jse/.test(storyTextBlob(s)),
+      title: 'South Africa',
+      match: (s) => s.region === 'za' || /south africa|johannesburg|cape town|gauteng|eskom|rand\b|jse/.test(storyTextBlob(s)),
     },
     {
-      id: 'tech',
-      title: 'Technology',
-      match: (s) => s.interest === 'tech' || /tech|ai\b|startup|software/.test(storyTextBlob(s)),
+      title: 'Business',
+      match: (s) =>
+        s.interest === 'business' || /business|economy|market|finance|stocks|mining|trade/.test(storyTextBlob(s)),
     },
-    { id: 'more', title: 'More headlines', match: () => true },
+    {
+      title: 'World',
+      match: (s) =>
+        s.region === 'world' ||
+        /international|global|united states|europe|middle east|uk\b/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'Technology',
+      match: (s) => s.interest === 'tech' || /tech|ai\b|startup|software|cyber/.test(storyTextBlob(s)),
+    },
   ];
 
-  function buildFeedSections(edition) {
-    const pool = collectStories(edition);
-    const used = new Set();
-    const take = (predicate, limit) => {
-      const out = [];
-      for (const s of pool) {
-        if (used.has(s.storyId)) continue;
-        if (!predicate(s)) continue;
-        used.add(s.storyId);
-        out.push(s);
-        if (out.length >= limit) break;
-      }
-      return out;
-    };
-    const sections = [];
-    const mainHeadline = pool[0] || null;
-    if (mainHeadline) used.add(mainHeadline.storyId);
-    const mainRest = [];
-    for (const s of pool) {
-      if (used.has(s.storyId)) continue;
-      used.add(s.storyId);
-      mainRest.push(s);
-      if (mainRest.length >= 3) break;
+  const INFINITE_BATCH_SIZE = 6;
+
+  function ribbonTitleForStory(story, cycle) {
+    for (const def of FEED_RIBBON_DEFS) {
+      if (def.match(story)) return def.title;
     }
-    sections.push({ id: 'main', title: 'Main headline', headline: mainHeadline, stories: mainRest });
-    for (const def of FEED_SECTION_DEFS) {
-      const stories = take(def.match, 3);
-      if (stories.length) sections.push({ id: def.id, title: def.title, stories });
-    }
-    return sections;
+    const fallback = ['Top stories', 'More headlines', 'Trending now', 'Latest reports'];
+    return fallback[cycle % fallback.length];
   }
 
-  function renderFeedSection(section) {
-    if (section.id === 'main') {
-      const head = section.headline ? storyCard(section.headline, { featured: true }) : '';
-      const cards = section.stories.map((s) => storyCard(s)).join('');
-      const empty =
-        !head && !cards
-          ? '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests.</p>'
-          : '';
-      return `
-        <section class="snews-block" data-feed-section="main">
-          <h3 class="snews-block-title">${escapeHtml(section.title)}</h3>
-          <div class="snews-story-list snews-feed-list">${head}${adSlotHtml()}${cards}${empty}</div>
-        </section>`;
-    }
-    return `
-      <section class="snews-block" data-feed-section="${escapeHtml(section.id)}">
-        <h3 class="snews-block-title">${escapeHtml(section.title)}</h3>
-        <div class="snews-story-list snews-feed-list">${section.stories.map((s) => storyCard(s)).join('')}${adSlotHtml()}</div>
-      </section>`;
+  function initInfiniteFeedState(host, edition) {
+    host.__snewsFeedPool = collectStories(edition);
+    host.__snewsFeedCursor = 0;
+    host.__snewsFeedCycle = 0;
+    host.__snewsLastRibbon = '';
+    host.__snewsFeedLoading = false;
   }
 
-  function appendMoreFeedSections(host, edition, fromIndex) {
-    const sections = host.__snewsFeedSections || buildFeedSections(edition);
-    host.__snewsFeedSections = sections;
+  function appendInfiniteFeedBatch(host, edition) {
     const sentinel = host.querySelector('#snewsFeedSentinel');
-    if (!sentinel) return;
-    const batch = 2;
-    const end = Math.min(fromIndex + batch, sections.length);
+    const pool = host.__snewsFeedPool || [];
+    if (!sentinel || !pool.length) return;
+
+    let cursor = host.__snewsFeedCursor || 0;
+    let cycle = host.__snewsFeedCycle || 0;
+    let lastRibbon = host.__snewsLastRibbon || '';
     let html = '';
-    for (let i = fromIndex; i < end; i++) html += renderFeedSection(sections[i]);
+
+    for (let i = 0; i < INFINITE_BATCH_SIZE; i++) {
+      const pos = cursor + i;
+      if (pos > 0 && pos % pool.length === 0) {
+        cycle += 1;
+        html += `<p class="snews-infinite-pass" role="status">More stories — keep scrolling</p>`;
+      }
+      const story = pool[pos % pool.length];
+      const ribbon = ribbonTitleForStory(story, cycle);
+      const showRibbon = pos === 0 || ribbon !== lastRibbon;
+      if (showRibbon) {
+        lastRibbon = ribbon;
+        html += `<h3 class="snews-infinite-ribbon">${escapeHtml(ribbon)}</h3>`;
+      }
+      const featured = pos === 0;
+      html += `<div class="snews-infinite-slot">${storyCard(story, featured ? { featured: true } : {})}</div>`;
+      if ((pos + 1) % 5 === 0) html += adSlotHtml();
+    }
+
+    host.__snewsFeedCursor = cursor + INFINITE_BATCH_SIZE;
+    host.__snewsFeedCycle = cycle;
+    host.__snewsLastRibbon = lastRibbon;
     sentinel.insertAdjacentHTML('beforebegin', html);
-    host.__snewsFeedRendered = end;
     bindStoryCards(host, edition.storiesById || {});
     bindStoryBannerImages(host);
-    if (end >= sections.length) sentinel.remove();
   }
 
   function bindInfiniteFeed(host, edition) {
@@ -683,10 +677,14 @@
     infiniteObserver = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
-        const start = host.__snewsFeedRendered || 0;
-        appendMoreFeedSections(host, edition, start);
+        if (host.__snewsFeedLoading) return;
+        host.__snewsFeedLoading = true;
+        window.requestAnimationFrame(() => {
+          appendInfiniteFeedBatch(host, edition);
+          host.__snewsFeedLoading = false;
+        });
       },
-      { root: scroller, rootMargin: '280px 0px' }
+      { root: scroller, rootMargin: '360px 0px' }
     );
     infiniteObserver.observe(sentinel);
   }
@@ -724,8 +722,7 @@
       infiniteObserver = null;
     }
   nextAdIdx = 0;
-  host.__snewsFeedSections = buildFeedSections(edition);
-  host.__snewsFeedRendered = 0;
+    initInfiniteFeedState(host, edition);
 
     host.innerHTML = `
       <header class="snews-hero-card">
@@ -736,7 +733,7 @@
         <p class="snews-disclaimer">${escapeHtml(disclaimer)}</p>
         ${pubLine}
       </header>
-      <div id="snewsFeedMount" class="snews-feed-mount"></div>
+      <div class="snews-feed-stream" id="snewsFeedMount" aria-busy="false"></div>
       <div id="snewsFeedSentinel" class="snews-feed-sentinel" aria-hidden="true"></div>
       <section class="snews-ask-card">
         <h3 class="snews-block-title">Ask Sarah about the news</h3>
@@ -752,8 +749,13 @@
         <button type="button" class="btn btn-ghost" id="snewsEditSetup">Edit preferences</button>
       </div>`;
 
-    appendMoreFeedSections(host, edition, 0);
-    bindInfiniteFeed(host, edition);
+    if (!host.__snewsFeedPool?.length) {
+      host.querySelector('#snewsFeedMount').innerHTML =
+        '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests, then refresh.</p>';
+    } else {
+      appendInfiniteFeedBatch(host, edition);
+      bindInfiniteFeed(host, edition);
+    }
     bindStoryCards(host, storiesById);
     bindStoryBannerImages(host);
     bindAskButtons(host);

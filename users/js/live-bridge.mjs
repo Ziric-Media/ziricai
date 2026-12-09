@@ -40,6 +40,14 @@ function isLongRunningApiPath(path) {
   return false;
 }
 
+/** PSI-07 Listen + voice note — always hit Railway API (not only Netlify proxy). */
+function isPersonalSarahVoiceApiPath(path) {
+  const p = String(path || '').split('?')[0];
+  return p === '/api/personal-sarah/voice/config'
+    || p === '/api/personal-sarah/voice/speak'
+    || p === '/api/personal-sarah/voice/transcribe';
+}
+
 function resolveApiBase(path = '') {
   const c = cfg();
   const explicit = c.apiBase;
@@ -48,7 +56,7 @@ function resolveApiBase(path = '') {
   }
   // Short calls (health, profile, lists) stay on sarah.ziricai.com/api — reliable on mobile networks.
   // Long Sarah turns bypass the Netlify proxy (~26s cap) and call Railway directly (CORS allowed).
-  if (isLongRunningApiPath(path)) {
+  if (isLongRunningApiPath(path) || isPersonalSarahVoiceApiPath(path)) {
     const direct = c.sites?.api || 'https://ziricai-production.up.railway.app';
     return String(direct).replace(/\/$/, '');
   }
@@ -1799,6 +1807,42 @@ export async function fetchDiscoverCompany(companyId) {
   return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}`);
 }
 
+export async function fetchTenantReviews(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews`);
+}
+
+export async function submitTenantReview(companyId, { rating, body } = {}) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews`, {
+    method: 'POST',
+    body: JSON.stringify({ rating, body }),
+  });
+}
+
+export async function likeTenantReview(reviewId) {
+  const id = String(reviewId || '').trim();
+  if (!id) return { error: 'Missing review id' };
+  return apiRequest(`/api/discover/reviews/${encodeURIComponent(id)}/like`, { method: 'POST' });
+}
+
+export async function replyToTenantReview(reviewId, { body } = {}) {
+  const id = String(reviewId || '').trim();
+  if (!id) return { error: 'Missing review id' };
+  return apiRequest(`/api/discover/reviews/${encodeURIComponent(id)}/replies`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function likeTenantReviewReply(replyId) {
+  const id = String(replyId || '').trim();
+  if (!id) return { error: 'Missing reply id' };
+  return apiRequest(`/api/discover/review-replies/${encodeURIComponent(id)}/like`, { method: 'POST' });
+}
+
 /* ---------- SNET-11 — relationships (follow / subscribe) keyed by SN-ID ---------- */
 
 const SUBSCRIBE_SCOPE = 'sarah_network_subscription';
@@ -2256,6 +2300,11 @@ function mountPublicApi() {
     fetchChatConversations,
     fetchDiscoverCompanies,
     fetchDiscoverCompany,
+    fetchTenantReviews,
+    submitTenantReview,
+    likeTenantReview,
+    replyToTenantReview,
+    likeTenantReviewReply,
     fetchStatusFeed,
     reactToStatusFeedPost,
     recordDiscoverProfileView,

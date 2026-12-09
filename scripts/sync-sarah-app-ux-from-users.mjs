@@ -77,6 +77,15 @@ function syncAvatarSvg() {
   console.log('sync assets/sarah-avatar.svg');
 }
 
+function syncVerifiedBadge() {
+  const from = path.join(USERS, 'assets', 'verified-business-badge.jpg');
+  const to = path.join(PROTOTYPE, 'assets', 'verified-business-badge.jpg');
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  console.log('sync assets/verified-business-badge.jpg');
+}
+
 if (!fs.existsSync(PROTOTYPE)) {
   console.error('prototype/sarah-app-ux missing');
   process.exit(1);
@@ -85,4 +94,5 @@ if (!fs.existsSync(PROTOTYPE)) {
 for (const rel of COPY_PATHS) copyIfExists(rel);
 syncIndex();
 syncAvatarSvg();
+syncVerifiedBadge();
 console.log('Sarah UX source synced from users/ → prototype/sarah-app-ux/');
