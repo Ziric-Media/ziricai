@@ -38,6 +38,10 @@ import {
     buildLocalServicePrefetchBlock,
     shouldPrefetchLocalServiceDiscovery,
 } from "./personalSarahLocalServicePrefetch.js";
+import {
+    buildMusicIntelligencePrefetchBlock,
+    shouldPrefetchMusicIntelligence,
+} from "./personalSarahMusicIntelligencePrefetch.js";
 import { polishPersonalSarahReply } from "./personalSarahConversationVoice.js";
 import { resolvePersonalSarahModelPolicy } from "./personalSarahModelPolicy.js";
 import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
@@ -216,6 +220,23 @@ export async function handlePersonalSarahChat(auth, input) {
             await recordPersonalSarahAction(session, { tool: "prefetchLocalAffairs", success: true });
         } catch (err) {
             console.warn("[personalSarah] local affairs prefetch failed", err?.message || err);
+        }
+    } else if (shouldPrefetchMusicIntelligence(message, history, ctx)) {
+        try {
+            const prefetch = await buildMusicIntelligencePrefetchBlock(ctx, message, history);
+            systemPrompt += `\n\n${prefetch.block}`;
+            await recordPersonalSarahAction(session, {
+                tool: "prefetchMusicIntelligence",
+                success: true,
+                meta: {
+                    resultCount: prefetch.resultCount,
+                    queries: prefetch.queries?.length,
+                    gospelFocus: prefetch.gospelFocus,
+                    deepReadCount: prefetch.deepReadCount,
+                },
+            });
+        } catch (err) {
+            console.warn("[personalSarah] music intelligence prefetch failed", err?.message || err);
         }
     } else if (shouldPrefetchLocalServiceDiscovery(message, history, ctx)) {
         try {

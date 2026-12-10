@@ -161,7 +161,7 @@ export async function searchBraveWeb(query) {
  *   includeGoogleNews?: boolean,
  *   topicalFilter?: string,
  *   preferDeepRetrieval?: boolean,
- *   researchIntent?: 'local_service'|'entity'|string,
+ *   researchIntent?: 'local_service'|'entity'|'music_charts'|string,
  *   minResults?: number,
  *   exaNumResults?: number,
  * }} [opts]

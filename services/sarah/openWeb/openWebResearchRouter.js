@@ -4,6 +4,7 @@
 import { exaEnabled, exaSearchWeb, exaGetContentsForUrls } from "./exaResearchProvider.js";
 import { messageLooksLikeLocalServiceDiscovery } from "./localServiceQueryExpansion.js";
 import { messageLooksLikeEntityResearch } from "./entityResearchQueryExpansion.js";
+import { messageLooksLikeMusicIntelligence } from "./musicIntelligenceQueryExpansion.js";
 
 const LOCAL_PRICING_SIGNAL =
     /\bhow much\b|\bprice\b|\bpricing\b|\bcost\b|\busd\b|\br\d{2,}\b|\bharare\b|\bbraiding\b|\bsalon\b|\bdna\b|\bpaternity\b/i;
@@ -29,6 +30,15 @@ export function queryWantsLocalServiceOrPricing(query = "", opts = {}) {
 export function queryWantsEntityDeepResearch(query = "", opts = {}) {
     if (opts.researchIntent === "entity") return true;
     return messageLooksLikeEntityResearch(query);
+}
+
+/**
+ * @param {string} query
+ * @param {{ researchIntent?: string }} [opts]
+ */
+export function queryWantsMusicChartResearch(query = "", opts = {}) {
+    if (opts.researchIntent === "music_charts") return true;
+    return messageLooksLikeMusicIntelligence(query);
 }
 
 /**
@@ -96,6 +106,9 @@ export function shouldInvokeExaSearch(query = "", primaryResults = [], opts = {}
     }
     if (queryWantsLocalServiceOrPricing(query, opts)) {
         return { invoke: true, reason: "local_service_or_pricing" };
+    }
+    if (queryWantsMusicChartResearch(query, opts)) {
+        return { invoke: true, reason: "music_charts" };
     }
     if (queryWantsEntityDeepResearch(query, opts)) {
         return { invoke: true, reason: "entity_research" };

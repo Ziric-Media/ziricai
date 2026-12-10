@@ -48,6 +48,18 @@ test("Exa invoked for entity research when Brave snippets lack subject", () => {
     assert.equal(d.invoke, true);
 });
 
+test("Exa invoked for music chart research intent", () => {
+    process.env.EXA_API_KEY = "test-key-exa";
+    const braveRows = [
+        { source: "brave", title: "Zimbabwe music history", snippet: "Jah Prayzah career biography" },
+    ];
+    const d = shouldInvokeExaSearch("Who tops Zimbabwe charts this week?", braveRows, {
+        researchIntent: "music_charts",
+    });
+    assert.equal(d.invoke, true);
+    assert.equal(d.reason, "music_charts");
+});
+
 test("Exa invoked when prefetch requests deep retrieval", () => {
     process.env.EXA_API_KEY = "test-key-exa";
     const query = "What is the weather in Paris?";

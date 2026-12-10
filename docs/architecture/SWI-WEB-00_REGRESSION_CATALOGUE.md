@@ -103,6 +103,28 @@
 
 ---
 
+## SWI-REG-006 — Zimbabwe music chart intelligence
+
+| Field | Value |
+|-------|--------|
+| **Added** | 2026-12-11 |
+| **Surface** | Personal Sarah chat |
+| **User prompts** | `overview of Zim music at the moment / who is trending`; `top the charts on streaming 2026`; `what about gospel in Zim` |
+| **Category** | Music / entertainment — chart & trend intelligence |
+| **Expected research behaviour** | Classify as **music chart intelligence** (not biography); `prefetchMusicIntelligence` with Apple Music / YouTube / gospel chart queries + Exa when routed; answer with **artist + song + platform + date/position**; separate gospel vs mainstream; cross-platform caveats; no fame-only lists without chart evidence. |
+| **Observed failure (baseline)** | Generic Jah Prayzah / Winky D / Janet Manyowa “famous names”; Tyla drift into ZW answer; no chart positions or dates; Gemini benchmark with Hulengende, Jnr Spragga, Sane Wav, Mahendere gospel chart rows (Spencer 2026-12-11). |
+| **Pass criteria** | ≥2 chart/industry sources cited with **dates**; ≥3 **current** artist–song pairs with platform; gospel thread uses gospel chart evidence; explicit uncertainty when sources disagree; `prefetchMusicIntelligence` logged with `resultCount > 0` when Brave/Exa return data. |
+
+### Harness queries
+
+1. `Who are the top trending Zimbabwean musicians this week?`
+2. `Zimbabwe Apple Music chart songs today`
+3. `YouTube trending music Zimbabwe`
+4. `Trending Zimbabwean gospel artists chart`
+5. `Holy Ten Hulengende Jnr Spragga Zimbabwe streaming chart 2026`
+
+---
+
 ## Future cases (SWI-WEB-08 target: 50+)
 
 Categories to cover Zimbabwe and South Africa:
