@@ -78,6 +78,31 @@
 
 ---
 
+## SWI-REG-005 — Local medical / diagnostic service discovery (DNA Harare)
+
+| Field | Value |
+|-------|--------|
+| **Added** | 2026-12-10 |
+| **Surface** | Personal Sarah chat |
+| **User prompt** | `Where can I do DNA testing in Harare and how much does it cost?` (follow-up: `Which places in zim can offer those services?`) |
+| **Category** | Sensitive local service / pricing / provider verification |
+| **Expected research behaviour** | Classify as local service discovery; run multi-query prefetch (`prefetchLocalServiceDiscovery`) with provider + street + USD price queries; deep-read listings and **HPA / regulator** pages when DNA-related; name identifiable labs (e.g. DNA Hub Africa, Global DNA Zimbabwe, Expedite, Genetrack, Biotech Institute) with addresses and contact when found; quote **published prices with date** or mark unverified; explain collection-site vs testing-lab and court-admissible vs private tests. |
+| **Observed failure (baseline)** | Vague “authorized centers” advice; broken phrase (“Zim's first registered DNA testing center known”); no addresses, prices, or contacts; tells user to call unspecified labs. |
+| **Technical notes** | Same class as SWI-REG-001: `how much` / `where can` did not trigger open-web prefetch; no Places index; model answered without provider-level evidence. Fix: `personalSarahLocalServicePrefetch.js` + `localServiceQueryExpansion.js`. **Brave API key** still required for Zimbabwe business listings when Wikipedia/DDG empty. Log `prefetchLocalServiceDiscovery` in session actions for UAT. |
+| **Pass criteria** | ≥2 **named** Harare (or national) providers with address or area + contact when available; ≥1 sourced price figure **with date or “as advertised on …”** OR explicit “price not found in sources”; regulatory caution when DNA; no fabricated provider names; tool/prefetch `resultCount > 0` when Brave configured. |
+
+### Planned alternate queries (harness)
+
+1. `DNA paternity testing Harare Zimbabwe address phone price USD`
+2. `Global DNA Zimbabwe Harare paternity cost`
+3. `Expedite DNA Zimbabwe Harare USD 200`
+4. `DNA Hub Africa Nelson Mandela Avenue Harare`
+5. `Genetrack Zimbabwe paternity test price`
+6. `Zimbabwe Health Professions Authority DNA laboratory registration`
+7. `Medical Laboratory Scientists Council Zimbabwe DNA collection site`
+
+---
+
 ## Future cases (SWI-WEB-08 target: 50+)
 
 Categories to cover Zimbabwe and South Africa:

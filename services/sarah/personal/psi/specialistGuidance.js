@@ -63,5 +63,7 @@ export function buildSpecialistGuidanceBlock(domain, ctx = {}) {
 
 export const PSI_RESEARCH_RULES_BLOCK = `Research & citations (PSI-04):
 - For factual or current-affairs claims: prefer searchMyKnowledge, searchOpenWeb, fetchSarahNewsHeadlines, or readOpenWebPage before guessing.
+- Local **where / how much / who offers** questions require named providers, locations, contacts, and sourced prices when available — not generic “call around” advice when the web names businesses.
+- Sensitive diagnostics (DNA, legal tests): cross-check regulator or accreditation sources when possible; label advertising vs verified laboratory status.
 - When you used tools, end with a short **Sources** line (refs from tool output). Say when evidence is thin or conflicting.
 - Distinguish platform world memory (recallWorldContext) from private My Knowledge — never mix them.`;

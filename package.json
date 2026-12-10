@@ -10,6 +10,7 @@
         "deploy:sarah": "node scripts/verify-sarah-deploy-source.mjs && node scripts/verify-personal-sarah-voice-routes.mjs && npm run prepare:users && cd users && netlify deploy --prod --dir . --no-build",
         "verify:personal-sarah-voice-routes": "node scripts/verify-personal-sarah-voice-routes.mjs && node test/personal-sarah-voice-routes.test.mjs",
         "test:vox": "node --test test/vox-pronunciation.test.mjs",
+        "test:swi": "node --test test/swi-entity-research.test.mjs test/swi-local-service-research.test.mjs",
         "deploy:app": "node scripts/prepare-sites.js app && cd app && netlify deploy --prod --dir . --no-build",
         "deploy:admin": "node scripts/prepare-sites.js admin && cd admin && netlify deploy --prod --dir . --no-build",
         "verify:twa-assetlinks": "node scripts/verify-twa-assetlinks.mjs",

@@ -85,8 +85,9 @@ Personal Sarah’s failure on real-world, local pricing questions is primarily a
 | `prefetchWorldIntelligence` | Mining/Zimbabwe trend patterns | `recallWorldContext` + news |
 | `prefetchOpenWeb` | `OPEN_WEB_TRIGGERS` regex | Single `searchOpenWeb`, max 5 |
 | `prefetchEntityResearch` *(2026-12-10)* | `who is`, ministries, podcasts, public figures — see `personalSarahEntityResearchPrefetch.js` | Multi-query expansion (`entityResearchQueryExpansion.js`), Google News on each query, optional deep `readOpenWebPage` on `.gov`/ITU/Wikipedia hits |
+| `prefetchLocalServiceDiscovery` *(2026-12-10)* | `where can i`, `how much`, follow-ups on services — see `personalSarahLocalServicePrefetch.js` | Multi-query expansion (`localServiceQueryExpansion.js`), deep-read on listings + regulator pages; DNA pack includes HPA-style queries (**SWI-REG-005**) |
 
-**Gap:** `OPEN_WEB_TRIGGERS` includes `price of` but **not** `how much`, `cost`, `pricing`, `how much does`, local services patterns. Entity prefetch addresses **SWI-REG-002–004**; Brave key still critical when Wikipedia/DDG alone miss Zimbabwe-specific pages.
+**Gap (partially closed 2026-12-10):** Generic open-web prefetch now includes `how much` / `where can i`, but **local pricing** still depends on Brave for Zimbabwe business listings; **Google Places / Exa** not in stack yet. Entity prefetch addresses **SWI-REG-002–004**; local service prefetch addresses **SWI-REG-001** and **SWI-REG-005** when queries fire.
 
 **Orchestrator:** `personalSarahOrchestrator.js` — mutually exclusive prefetch branches (`if / else if`); at most **one** prefetch block per message.
 

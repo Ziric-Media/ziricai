@@ -34,6 +34,10 @@ import {
     buildEntityResearchPrefetchBlock,
     shouldPrefetchEntityResearch,
 } from "./personalSarahEntityResearchPrefetch.js";
+import {
+    buildLocalServicePrefetchBlock,
+    shouldPrefetchLocalServiceDiscovery,
+} from "./personalSarahLocalServicePrefetch.js";
 import { polishPersonalSarahReply } from "./personalSarahConversationVoice.js";
 import { resolvePersonalSarahModelPolicy } from "./personalSarahModelPolicy.js";
 import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
@@ -212,6 +216,23 @@ export async function handlePersonalSarahChat(auth, input) {
             await recordPersonalSarahAction(session, { tool: "prefetchLocalAffairs", success: true });
         } catch (err) {
             console.warn("[personalSarah] local affairs prefetch failed", err?.message || err);
+        }
+    } else if (shouldPrefetchLocalServiceDiscovery(message, history, ctx)) {
+        try {
+            const prefetch = await buildLocalServicePrefetchBlock(ctx, message, history);
+            systemPrompt += `\n\n${prefetch.block}`;
+            await recordPersonalSarahAction(session, {
+                tool: "prefetchLocalServiceDiscovery",
+                success: true,
+                meta: {
+                    resultCount: prefetch.resultCount,
+                    queries: prefetch.queries?.length,
+                    sensitive: prefetch.sensitive,
+                    deepReadCount: prefetch.deepReadCount,
+                },
+            });
+        } catch (err) {
+            console.warn("[personalSarah] local service prefetch failed", err?.message || err);
         }
     } else if (shouldPrefetchEntityResearch(message, history, ctx)) {
         try {
