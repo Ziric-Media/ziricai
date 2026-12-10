@@ -45,7 +45,8 @@ function isPersonalSarahVoiceApiPath(path) {
   const p = String(path || '').split('?')[0];
   return p === '/api/personal-sarah/voice/config'
     || p === '/api/personal-sarah/voice/speak'
-    || p === '/api/personal-sarah/voice/transcribe';
+    || p === '/api/personal-sarah/voice/transcribe'
+    || p.startsWith('/api/personal-sarah/voice/pronunciation/');
 }
 
 function resolveApiBase(path = '') {
@@ -583,10 +584,51 @@ export async function speakPersonalSarahText(text, opts = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: clean.slice(0, 4096), voice: opts.voice }),
-    timeoutMs: opts.timeoutMs ?? 20_000,
+    timeoutMs: opts.timeoutMs ?? 45_000,
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   return { audioBase64: res.data?.audioBase64, mimeType: res.data?.mimeType || 'audio/mpeg' };
+}
+
+export async function fetchVoxLexicon() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/lexicon', { silent: true });
+  if (res.error) return res;
+  return { lexicon: res.data?.lexicon || res.data };
+}
+
+export async function fetchVoxPronunciationPrefs() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/preferences', { silent: true });
+  if (res.error) return res;
+  return { vox: res.data?.vox || res.data };
+}
+
+export async function saveVoxPronunciationOverride({ word, speakForm }) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/override', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ word, speakForm }),
+  });
+  if (res.error) return res;
+  return { vox: res.data?.vox || res.data };
+}
+
+export async function previewVoxSpeechText(text) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: String(text || '').slice(0, 2000) }),
+    silent: true,
+  });
+  if (res.error) return res;
+  return { prepared: res.data?.prepared || res.data };
 }
 
 export async function transcribePersonalSarahAudioFile(file) {
@@ -1807,18 +1849,61 @@ export async function fetchDiscoverCompany(companyId) {
   return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}`);
 }
 
-export async function fetchTenantReviews(companyId) {
+export async function fetchTenantReviews(companyId, { limit, offset, reviewId } = {}) {
   const id = String(companyId || '').trim();
   if (!id) return { error: 'Missing business id' };
-  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews`);
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', String(limit));
+  if (offset != null) params.set('offset', String(offset));
+  if (reviewId) params.set('reviewId', String(reviewId));
+  const qs = params.toString();
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchCompanyGalleryPosts(companyId, { offset, limit } = {}) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  const params = new URLSearchParams();
+  if (offset != null) params.set('offset', String(offset));
+  if (limit != null) params.set('limit', String(limit));
+  const qs = params.toString();
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/gallery/posts${qs ? `?${qs}` : ''}`);
+}
+
+export async function likeGalleryPost(postId) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Missing post id' };
+  return apiRequest(`/api/discover/gallery/${encodeURIComponent(id)}/like`, { method: 'POST' });
+}
+
+export async function fetchGalleryComments(postId, { offset, limit } = {}) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Missing post id' };
+  const params = new URLSearchParams();
+  if (offset != null) params.set('offset', String(offset));
+  if (limit != null) params.set('limit', String(limit));
+  const qs = params.toString();
+  return apiRequest(`/api/discover/gallery/${encodeURIComponent(id)}/comments${qs ? `?${qs}` : ''}`);
+}
+
+export async function addGalleryComment(postId, body) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Missing post id' };
+  return apiRequest(`/api/discover/gallery/${encodeURIComponent(id)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: String(body || '').trim() }),
+  });
 }
 
 export async function submitTenantReview(companyId, { rating, body } = {}) {
   const id = String(companyId || '').trim();
   if (!id) return { error: 'Missing business id' };
+  const stars = Math.round(Number(rating));
   return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews`, {
     method: 'POST',
-    body: JSON.stringify({ rating, body }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rating: stars, body: String(body || '').trim() }),
   });
 }
 
@@ -1833,6 +1918,7 @@ export async function replyToTenantReview(reviewId, { body } = {}) {
   if (!id) return { error: 'Missing review id' };
   return apiRequest(`/api/discover/reviews/${encodeURIComponent(id)}/replies`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ body }),
   });
 }
@@ -2278,6 +2364,10 @@ function mountPublicApi() {
     fetchPersonalSession,
     fetchPersonalVoiceConfig,
     speakPersonalSarahText,
+    fetchVoxLexicon,
+    fetchVoxPronunciationPrefs,
+    saveVoxPronunciationOverride,
+    previewVoxSpeechText,
     transcribePersonalSarahAudioFile,
     sendPersonalMessage,
     checkApiHealth,
@@ -2305,6 +2395,10 @@ function mountPublicApi() {
     likeTenantReview,
     replyToTenantReview,
     likeTenantReviewReply,
+    fetchCompanyGalleryPosts,
+    likeGalleryPost,
+    fetchGalleryComments,
+    addGalleryComment,
     fetchStatusFeed,
     reactToStatusFeedPost,
     recordDiscoverProfileView,

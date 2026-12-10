@@ -51,6 +51,17 @@ function pickAttrHref(block, tag) {
     return pickAttr(block, tag, "url") || pickAttr(block, tag, "href");
 }
 
+function pickImgSrcFromHtml(html) {
+    const raw = String(html || "");
+    if (!raw) return null;
+    const m =
+        raw.match(/<img[^>]+src=["']([^"']+)["']/i) ||
+        raw.match(/src=["']([^"']+)["'][^>]*class=["'][^"']*wp-image/i);
+    if (!m?.[1]) return null;
+    const url = decodeEntities(m[1]);
+    return /^https?:\/\//i.test(url) ? url : null;
+}
+
 function pickFirstImageUrl(block) {
     const thumb = pickAttr(block, "media:thumbnail", "url");
     if (thumb) return thumb;
@@ -69,6 +80,12 @@ function pickFirstImageUrl(block) {
     }
     const imgInBlock = block.match(/<img[^>]+src=["']([^"']+)["']/i);
     if (imgInBlock?.[1]) return decodeEntities(imgInBlock[1]);
+    const descBlock = block.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1];
+    const fromDesc = pickImgSrcFromHtml(descBlock);
+    if (fromDesc) return fromDesc;
+    const encodedBlock = block.match(/<content:encoded[^>]*>([\s\S]*?)<\/content:encoded>/i)?.[1];
+    const fromEncoded = pickImgSrcFromHtml(encodedBlock);
+    if (fromEncoded) return fromEncoded;
     return null;
 }
 
@@ -93,7 +110,7 @@ export function parseRssItems(xml) {
         items.push({
             title,
             link: link || null,
-            description: description.slice(0, 2400),
+            description: description.slice(0, 12_000),
             imageUrl: pickFirstImageUrl(block),
             pubDate: pubDate || null,
             publishedAt: pubDate ? Date.parse(pubDate) : null,
@@ -117,6 +134,12 @@ export async function fetchRssFeed(url, opts = {}) {
         };
         if (/capi24\.com|feeds\.news24\.com/i.test(url)) {
             headers.Referer = "https://www.news24.com/";
+        } else if (/herald\.co\.zw|dailynews\.co\.zw|newsday\.co\.zw/i.test(url)) {
+            headers.Referer = url.replace(/\/(feed|rss)\/?.*$/i, "/");
+        } else if (/sabcnews\.com/i.test(url)) {
+            headers.Referer = "https://www.sabcnews.com/";
+        } else if (/enca\.com/i.test(url)) {
+            headers.Referer = "https://www.enca.com/";
         }
         const res = await fetch(url, {
             signal: controller.signal,

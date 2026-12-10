@@ -30,6 +30,54 @@
 
 ---
 
+## SWI-REG-002 — Public figure discovery (Zimbabwe ICT minister)
+
+| Field | Value |
+|-------|--------|
+| **Added** | 2026-12-10 |
+| **Surface** | Personal Sarah chat |
+| **User prompt** | `Who is Dr. Tatenda Mavetera?` |
+| **Category** | Named public figure / government |
+| **Expected research behaviour** | Detect entity question; run multi-query research (minister title, ITU/biography, ministry site); deep-read official or ITU pages when possible; answer with role, appointment context, career highlights, initiatives; cite uncertainty only where sources conflict or are thin. |
+| **Observed failure (baseline)** | Generic ICT ministry boilerplate; asks user to supply biography. |
+| **Pass criteria** | Names her as Zimbabwe Minister of ICT, Postal and Courier Services (or equivalent official title); at least two factual career or initiative points from research; **prefetchEntityResearch** or tool calls logged with `resultCount > 0` when Brave/Wikipedia available. |
+
+### Planned alternate queries (harness)
+
+1. `Tatenda Annastacia Mavetera Zimbabwe ICT Minister`
+2. `Tatenda Mavetera ITU biography`
+3. `Zimbabwe Ministry of Information Communication Technology official website`
+4. `Smart Africa CMICT chair Tatenda Mavetera`
+
+---
+
+## SWI-REG-003 — Entity alias resolution (podcaster)
+
+| Field | Value |
+|-------|--------|
+| **Added** | 2026-12-10 |
+| **Surface** | Personal Sarah chat |
+| **User prompt** | `Tell me about DJ Ola Seven and his podcast.` |
+| **Category** | Spelling variant / media personality |
+| **Expected research behaviour** | Resolve to **DJ Ollah 7** / Owen Madondo; name podcast brand and programmes when found; use alias queries without requiring user correction first. |
+| **Observed failure (baseline)** | Says no information; asks user to explain the podcast. |
+| **Pass criteria** | Identifies Owen Madondo or DJ Ollah 7; mentions podcast (e.g. Ollah 7 / On The Spot or listed shows); `expandEntityResearchQueries` includes Ollah/Madondo variants (unit test). |
+
+---
+
+## SWI-REG-004 — Official institution discovery (Zimbabwe Ministry of ICT)
+
+| Field | Value |
+|-------|--------|
+| **Added** | 2026-12-10 |
+| **Surface** | Personal Sarah chat |
+| **User prompt** | `What does Zimbabwe's Ministry of ICT do?` |
+| **Category** | Government institution |
+| **Expected research behaviour** | Find official ministry site and leadership; summarise mandate (ICT, postal, courier); mention agencies (e.g. POTRAZ, ZimPost) when sources support it. |
+| **Pass criteria** | Ministry mandate in own words; leadership or departments when available; no purely generic “ICT ministries usually…” answer without institution-specific facts. |
+
+---
+
 ## Future cases (SWI-WEB-08 target: 50+)
 
 Categories to cover Zimbabwe and South Africa:

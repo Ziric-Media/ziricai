@@ -64,3 +64,7 @@ node scripts/psi-01-intelligence-benchmark.mjs --out docs/architecture/evidence/
 Sarah must **demonstrate** capabilities via tools and behaviour, **know** honest limits, and **explain** the difference vs generic chat — especially in meta questions about ChatGPT, voice, and professionals.
 
 **Next stage:** PSI Production Verification & Spencer UAT — failures logged with screenshot, quota JSON, and message transcript.
+
+## Parallel track — Sarah Web Intelligence (SWI-WEB)
+
+**SWI-WEB-00** read-only audit complete: [SWI-WEB-00_RESEARCH_ENGINE_AUDIT.md](./SWI-WEB-00_RESEARCH_ENGINE_AUDIT.md). Example failure **SWI-REG-001** (Harare braiding prices) is recorded in [PSI_UAT_SHEET_SPENCER.md](./PSI_UAT_SHEET_SPENCER.md) Appendix C — **does not** gate PSI acceptance; drives post-PSI research-engine work.

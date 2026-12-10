@@ -65,13 +65,23 @@ export async function fetchOgImageFromPage(pageUrl, opts = {}) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let image = null;
     try {
+        const headers = {
+            "User-Agent": "Mozilla/5.0 (compatible; ZiricAI-SarahNews/1.0; +https://sarah.ziricai.com)",
+            Accept: "text/html,application/xhtml+xml",
+        };
+        if (/herald\.co\.zw|dailynews\.co\.zw|newsday\.co\.zw|zbcnews|chronicle\.co\.zw/i.test(key)) {
+            headers.Referer = key;
+        } else if (/sabcnews\.com/i.test(key)) {
+            headers.Referer = "https://www.sabcnews.com/";
+        } else if (/news24\.com|capi24/i.test(key)) {
+            headers.Referer = "https://www.news24.com/";
+        } else if (/enca\.com/i.test(key)) {
+            headers.Referer = "https://www.enca.com/";
+        }
         const res = await fetch(key, {
             signal: controller.signal,
             redirect: "follow",
-            headers: {
-                "User-Agent": "ZiricAI-SarahNews/1.0 (+https://sarah.ziricai.com)",
-                Accept: "text/html,application/xhtml+xml",
-            },
+            headers,
         });
         if (!res.ok) {
             ogImageCache.set(key, null);

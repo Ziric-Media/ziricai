@@ -3,12 +3,17 @@
  */
 (function initSarahNews(global) {
   const STORAGE_KEY = 'sarah.news.profile.v1';
-  const EDITION_CACHE_KEY = 'sarah.news.edition.v1';
+  const EDITION_CACHE_KEY = 'sarah.news.edition.v2';
   const EDITION_CACHE_TTL_MS = 4 * 60 * 1000;
   const OPEN_STORY_KEY = 'sarah.news.openStory';
+  const FEED_RESTORE_KEY = 'sarah.news.feedRestore';
+  const IN_ARTICLE_KEY = 'sarah.news.inArticle';
+  let newsPopstateBound = false;
   let activeEdition = null;
   let activeProfile = null;
   let digestScrollTop = 0;
+  /** @type {{ scrollTop: number, feedCursor: number, feedCycle: number, lastRibbon: string, storyId: string } | null} */
+  let digestFeedRestore = null;
   let feedAds = [];
   let nextAdIdx = 0;
   let infiniteObserver = null;
@@ -168,6 +173,8 @@
       const data = JSON.parse(raw);
       if (data.fp !== editionFingerprint(profile)) return null;
       if (!data.edition?.headlines?.length) return null;
+      const policy = String(data.edition?.sourcePolicy || '');
+      if (policy && !policy.includes('v6-fulltext')) return null;
       if (Date.now() - Number(data.savedAt || 0) > EDITION_CACHE_TTL_MS) return null;
       return data.edition;
     } catch {
@@ -377,8 +384,8 @@
   /** Instant reader copy from digest fields (no network). */
   function localArticleBodyFull(story) {
     const existing = String(story.articleBody || '').trim();
-    if (existing.length >= 280) return existing;
-    const summary = String(story.summary || story.description || '').trim();
+    if (existing.length >= 520) return existing;
+    const summary = String(story.sourceDetail || story.summary || story.description || '').trim();
     if (summary.length < 80) return localArticleBody(story);
     const sentences = summary
       .replace(/\s+/g, ' ')
@@ -415,6 +422,7 @@
     const r = remote || {};
     const merged = { ...local, ...r, ...enrichStoryLocally(r) };
     merged.articleBody = pickLongerText(local?.articleBody, r.articleBody);
+    merged.sourceDetail = pickLongerText(local?.sourceDetail, r.sourceDetail);
     merged.summary = pickLongerText(local?.summary, r.summary);
     if (!merged.imageUrl && local?.imageUrl) merged.imageUrl = local.imageUrl;
     return merged;
@@ -704,7 +712,116 @@
     }
   }
 
-  function renderDigest(host, profile, edition) {
+  function readFeedRestoreFromSession() {
+    try {
+      const raw = sessionStorage.getItem(FEED_RESTORE_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  function persistFeedRestore(restore) {
+    if (!restore) return;
+    digestFeedRestore = restore;
+    try {
+      sessionStorage.setItem(FEED_RESTORE_KEY, JSON.stringify(restore));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function clearFeedRestoreSession() {
+    digestFeedRestore = null;
+    try {
+      sessionStorage.removeItem(FEED_RESTORE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function scrollToStoryCard(scroller, storyId, scrollTopFallback) {
+    if (!scroller) return false;
+    if (storyId) {
+      const esc =
+        typeof CSS !== 'undefined' && CSS.escape
+          ? CSS.escape(String(storyId))
+          : String(storyId).replace(/"/g, '\\"');
+      const card = scroller.querySelector(`[data-news-story="${esc}"]`);
+      if (card) {
+        const top = Math.max(0, card.offsetTop - 16);
+        scroller.scrollTop = top;
+        return true;
+      }
+    }
+    if (scrollTopFallback != null) {
+      scroller.scrollTop = Math.max(0, Number(scrollTopFallback) || 0);
+      return true;
+    }
+    return false;
+  }
+
+  function restoreDigestScroll(scroller, restore) {
+    if (!scroller || !restore) return;
+    const apply = () => scrollToStoryCard(scroller, restore.storyId, restore.scrollTop);
+    requestAnimationFrame(() => {
+      apply();
+      requestAnimationFrame(apply);
+      setTimeout(apply, 60);
+      setTimeout(apply, 180);
+      setTimeout(apply, 420);
+    });
+  }
+
+  function repopulateFeedToRestore(host, edition, restore) {
+    const target = Math.max(INFINITE_BATCH_SIZE, Number(restore.feedCursor) || INFINITE_BATCH_SIZE);
+    let guard = 0;
+    while ((host.__snewsFeedCursor || 0) < target && guard < 120) {
+      appendInfiniteFeedBatch(host, edition);
+      guard += 1;
+    }
+    const scroller = host.closest('.snews-body') || host;
+    if (restore?.storyId) {
+      let seek = 0;
+      while (seek < 80 && !scroller.querySelector(`[data-news-story="${restore.storyId}"]`)) {
+        appendInfiniteFeedBatch(host, edition);
+        seek += 1;
+      }
+    }
+    host.__snewsFeedCursor = Math.max(host.__snewsFeedCursor || 0, target);
+    host.__snewsFeedCycle = Number(restore.feedCycle) || host.__snewsFeedCycle || 0;
+    host.__snewsLastRibbon = restore.lastRibbon || host.__snewsLastRibbon || '';
+  }
+
+  function bindNewsPopstateOnce() {
+    if (newsPopstateBound) return;
+    newsPopstateBound = true;
+    window.addEventListener('popstate', () => {
+      const host = document.getElementById('snewsHost');
+      if (!host?.classList.contains('snews-host--article')) return;
+      returnToDigestFromArticle();
+    });
+  }
+
+  function returnToDigestFromArticle() {
+    const host = document.getElementById('snewsHost');
+    if (!host || !activeEdition) return;
+    const restore = digestFeedRestore || readFeedRestoreFromSession();
+    clearFeedRestoreSession();
+    try {
+      sessionStorage.removeItem(IN_ARTICLE_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (window.history.state?.snews === 'article') {
+      history.replaceState({ snews: 'digest' }, '');
+    }
+    renderDigest(host, activeProfile, activeEdition, restore ? { restore } : {});
+  }
+
+  function renderDigest(host, profile, edition, options = {}) {
+    const restore = options.restore || readFeedRestoreFromSession();
     stopNewsLoaderAnim();
     activeEdition = edition;
     activeProfile = profile;
@@ -752,6 +869,11 @@
     if (!host.__snewsFeedPool?.length) {
       host.querySelector('#snewsFeedMount').innerHTML =
         '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests, then refresh.</p>';
+    } else if (restore) {
+      repopulateFeedToRestore(host, edition, restore);
+      bindInfiniteFeed(host, edition);
+      const scroller = host.closest('.snews-body') || host.parentElement || host;
+      restoreDigestScroll(scroller, restore);
     } else {
       appendInfiniteFeedBatch(host, edition);
       bindInfiniteFeed(host, edition);
@@ -822,6 +944,24 @@
     if (!host || !activeEdition) return;
     const scroller = host.closest('.snews-body') || host.parentElement || host;
     digestScrollTop = scroller.scrollTop || 0;
+    persistFeedRestore({
+      scrollTop: digestScrollTop,
+      feedCursor: host.__snewsFeedCursor || INFINITE_BATCH_SIZE,
+      feedCycle: host.__snewsFeedCycle || 0,
+      lastRibbon: host.__snewsLastRibbon || '',
+      storyId: String(storyId || ''),
+    });
+    try {
+      sessionStorage.setItem(IN_ARTICLE_KEY, String(storyId || ''));
+    } catch {
+      /* ignore */
+    }
+    bindNewsPopstateOnce();
+    try {
+      history.pushState({ snews: 'article', storyId: String(storyId || '') }, '');
+    } catch {
+      /* ignore */
+    }
     host.classList.add('snews-host--article');
     scroller.scrollTop = 0;
 
@@ -846,11 +986,11 @@
     }
 
     host.querySelector('#snewsArticleBack')?.addEventListener('click', () => {
-      renderDigest(host, activeProfile, activeEdition);
-      const scrollBack = host.closest('.snews-body') || host.parentElement || host;
-      requestAnimationFrame(() => {
-        scrollBack.scrollTop = digestScrollTop;
-      });
+      if (window.history.state?.snews === 'article') {
+        history.back();
+        return;
+      }
+      returnToDigestFromArticle();
     });
 
     host.querySelector('#snewsAskOpinion')?.addEventListener('click', async () => {
@@ -1027,6 +1167,7 @@
     const host = document.getElementById('snewsHost');
     if (!host) return;
     bindStoryOverlayOnce();
+    bindNewsPopstateOnce();
     void prefetchAds();
     const profile = await resolveProfile();
     if (!profile?.regions?.length) {
@@ -1035,8 +1176,21 @@
       return;
     }
     const cached = loadEditionCache(profile);
+    let inArticleId = null;
+    try {
+      inArticleId = sessionStorage.getItem(IN_ARTICLE_KEY);
+    } catch {
+      inArticleId = null;
+    }
+    const restore = readFeedRestoreFromSession();
     if (cached) {
-      renderDigest(host, profile, cached);
+      activeEdition = cached;
+      activeProfile = profile;
+      if (inArticleId && cached.storiesById?.[inArticleId]) {
+        void openStory(inArticleId, cached.storiesById);
+      } else {
+        renderDigest(host, profile, cached, restore ? { restore } : {});
+      }
       await loadDigest(host, profile, { skipCachePaint: true, silentUpdate: true });
       return;
     }

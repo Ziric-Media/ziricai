@@ -176,3 +176,15 @@ Appendix B scores modules for **future SARAH-MODULE-ACCESS** scoping. Filling it
 **Summary row (after testing):** Modules with any **V** on Action: ___ / Modules with majority **NI** or **A−**: ___
 
 **Use:** Input to future `SARAH-MODULE-ACCESS` programme brief — keep separate from `psi-08-live.json` acceptance.
+
+---
+
+## Appendix C — SWI-WEB regression evidence (does not block PSI)
+
+Live web research gaps found during PSI UAT are catalogued for the **Sarah Web Intelligence** programme. They **do not** change PSI-ACCEPT criteria.
+
+| ID | Prompt | Date | Result | Doc |
+|----|--------|------|--------|-----|
+| SWI-REG-001 | How much is braiding in Harare? | 2026-12-08 | Fail — generic “search not relevant” | [SWI-WEB-00_REGRESSION_CATALOGUE.md](./SWI-WEB-00_REGRESSION_CATALOGUE.md), audit [SWI-WEB-00_RESEARCH_ENGINE_AUDIT.md](./SWI-WEB-00_RESEARCH_ENGINE_AUDIT.md) |
+
+When logging similar failures: screenshot + transcript + optional `actions[]` from API if available.

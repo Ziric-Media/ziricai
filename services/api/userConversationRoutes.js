@@ -19,6 +19,12 @@ import {
     likeTenantReviewReply,
 } from "../network/networkTenantReviewService.js";
 import { countFollowersForSnId, followerCountsBySnIdMap } from "../network/connectionService.js";
+import {
+    listCompanyGalleryPosts,
+    likeGalleryPost,
+    listGalleryComments,
+    addGalleryComment,
+} from "../network/networkTenantGalleryService.js";
 
 const chatRateLimit = authRateLimit("auth");
 
@@ -110,6 +116,8 @@ export function mountUserConversationRoutes(app, deps = {}) {
             const pack = await listTenantReviews(companyId, {
                 viewerUid,
                 limit: req.query?.limit,
+                offset: req.query?.offset,
+                reviewId: req.query?.reviewId,
             });
             res.json(pack);
         } catch (err) {
@@ -161,6 +169,62 @@ export function mountUserConversationRoutes(app, deps = {}) {
             res.json(result);
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message || "Like failed", ...(err.code ? { code: err.code } : {}) });
+        }
+    });
+
+    app.get("/api/discover/companies/:companyId/gallery/posts", publicDiscoverGuard, async (req, res) => {
+        try {
+            const companyId = String(req.params.companyId || "").slice(0, 120);
+            const viewerUid = req.consumerAuth?.uid || null;
+            const out = await listCompanyGalleryPosts(companyId, {
+                viewerUid,
+                offset: req.query?.offset,
+                limit: req.query?.limit,
+            });
+            res.json(out);
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Gallery unavailable",
+                ...(err.code ? { code: err.code } : {}),
+            });
+        }
+    });
+
+    app.post("/api/discover/gallery/:postId/like", guard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const result = await likeGalleryPost(uid, String(req.params.postId || ""));
+            res.json(result);
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message || "Like failed", ...(err.code ? { code: err.code } : {}) });
+        }
+    });
+
+    app.get("/api/discover/gallery/:postId/comments", publicDiscoverGuard, async (req, res) => {
+        try {
+            const out = await listGalleryComments(String(req.params.postId || ""), {
+                offset: req.query?.offset,
+                limit: req.query?.limit,
+            });
+            res.json(out);
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Comments unavailable",
+                ...(err.code ? { code: err.code } : {}),
+            });
+        }
+    });
+
+    app.post("/api/discover/gallery/:postId/comments", guard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const result = await addGalleryComment(uid, String(req.params.postId || ""), req.body?.body);
+            res.status(201).json(result);
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Comment failed",
+                ...(err.code ? { code: err.code } : {}),
+            });
         }
     });
 

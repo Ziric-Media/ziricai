@@ -21,6 +21,7 @@ import {
 import { DEFAULT_SARAH_NEWS_PROFILE } from "./sarahNewsProfileService.js";
 import {
     composeSarahArticleBody,
+    composeSarahArticleBodyFull,
     heroImageUrl,
     storyHasPublishableDetail,
 } from "./sarahNewsArticleComposer.js";
@@ -181,13 +182,14 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
 
                     const id = storyId(item.link || item.title);
 
-                    const summary = newsCardTeaser(detail, 200);
+                    const summary = newsCardTeaser(detail, 220);
                     const draft = {
                         headline,
                         summary: detail,
                         region: regionTag || null,
                     };
-                    const articleBody = composeSarahArticleBody(draft);
+                    const articleBody =
+                        composeSarahArticleBodyFull(draft) || composeSarahArticleBody(draft);
                     if (!articleBody) continue;
                     let sourceNote = `Story taken from ${meta.publisher}.`;
                     if (
@@ -201,6 +203,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
                         storyId: id,
                         headline,
                         summary,
+                        sourceDetail: detail.slice(0, 12_000),
                         articleBody,
                         _rssImage: item.imageUrl,
                         link: item.link,
@@ -240,8 +243,8 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         minPerInterest: 4,
     });
 
-    const IMAGE_ENRICH_LIMIT = 56;
-    const MAX_OG_FETCHES = 22;
+    const IMAGE_ENRICH_LIMIT = 72;
+    const MAX_OG_FETCHES = 36;
     const forImages = ranked.slice(0, IMAGE_ENRICH_LIMIT);
     let ogBudget = MAX_OG_FETCHES;
     await Promise.all(
@@ -315,7 +318,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         slot,
         compiledAt,
         editionDay: dayKey,
-        sourcePolicy: "multi-publisher-rss-v5-reader",
+        sourcePolicy: "multi-publisher-rss-v6-fulltext-images",
         slotStats: {
             suppressedFromPriorSlot: dedupe.suppressed,
             updatedFromPriorSlot: dedupe.updated,

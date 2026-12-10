@@ -54,6 +54,7 @@ function usageAlertLevel(usagePercent, enforcementMode, availableMicro, topUpMic
     }
     if (usagePercent >= 95) return "approaching_95";
     if (usagePercent >= 80) return "approaching_80";
+    if (usagePercent >= 50) return "approaching_50";
     return null;
 }
 

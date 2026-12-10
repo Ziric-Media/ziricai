@@ -84,8 +84,9 @@ Personal Sarah’s failure on real-world, local pricing questions is primarily a
 | `prefetchLocalAffairs` | Politics/local elections patterns | Dual `searchOpenWeb` with locale |
 | `prefetchWorldIntelligence` | Mining/Zimbabwe trend patterns | `recallWorldContext` + news |
 | `prefetchOpenWeb` | `OPEN_WEB_TRIGGERS` regex | Single `searchOpenWeb`, max 5 |
+| `prefetchEntityResearch` *(2026-12-10)* | `who is`, ministries, podcasts, public figures — see `personalSarahEntityResearchPrefetch.js` | Multi-query expansion (`entityResearchQueryExpansion.js`), Google News on each query, optional deep `readOpenWebPage` on `.gov`/ITU/Wikipedia hits |
 
-**Gap:** `OPEN_WEB_TRIGGERS` includes `price of` but **not** `how much`, `cost`, `pricing`, `how much does`, local services patterns.
+**Gap:** `OPEN_WEB_TRIGGERS` includes `price of` but **not** `how much`, `cost`, `pricing`, `how much does`, local services patterns. Entity prefetch addresses **SWI-REG-002–004**; Brave key still critical when Wikipedia/DDG alone miss Zimbabwe-specific pages.
 
 **Orchestrator:** `personalSarahOrchestrator.js` — mutually exclusive prefetch branches (`if / else if`); at most **one** prefetch block per message.
 

@@ -74,9 +74,18 @@ import { maybeKickPersonalSarahWorkRun } from "../sarah/personal/personalSarahWo
 import multer from "multer";
 import {
     getPersonalSarahVoiceConfig,
+    getPersonalSarahPronunciationLexicon,
+    getPersonalSarahReferenceAudioCatalog,
     transcribePersonalSarahAudio,
     synthesizePersonalSarahSpeech,
 } from "../sarah/personal/psi/personalSarahVoiceService.js";
+import {
+    deletePronunciationOverride,
+    getPronunciationPreferences,
+    patchPronunciationSettings,
+    upsertPronunciationOverride,
+} from "../sarah/personal/psi/vox/pronunciationPreferencesService.js";
+import { prepareSarahSpeechText } from "../sarah/personal/psi/vox/pronunciationProcessingLayer.js";
 import {
     handleGetLearnerProfile,
     handlePutLearnerProfile,
@@ -1268,7 +1277,8 @@ export async function handlePersonalSarahVoiceTranscribe(req, res) {
 export async function handlePersonalSarahVoiceSpeak(req, res) {
     try {
         const text = req.body?.text;
-        const result = await synthesizePersonalSarahSpeech(text, { voice: req.body?.voice });
+        const uid = req.consumerAuth?.uid || null;
+        const result = await synthesizePersonalSarahSpeech(text, { voice: req.body?.voice, uid });
         res.json(result);
     } catch (err) {
         res.status(err.status || 500).json({
@@ -1278,11 +1288,87 @@ export async function handlePersonalSarahVoiceSpeak(req, res) {
     }
 }
 
-/** PSI-07 Sarah Voice — kept in one mount so deploy drift is caught by verify:personal-sarah-voice-routes */
+export function handlePersonalSarahPronunciationLexicon(_req, res) {
+    res.json({ lexicon: getPersonalSarahPronunciationLexicon() });
+}
+
+export function handlePersonalSarahReferenceAudio(_req, res) {
+    res.json(getPersonalSarahReferenceAudioCatalog());
+}
+
+export async function handleGetPersonalSarahPronunciationPrefs(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const prefs = await getPronunciationPreferences(uid);
+        res.json({ vox: prefs });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || "Failed", code: err.code || "VOX_PREFS_ERROR" });
+    }
+}
+
+export async function handlePatchPersonalSarahPronunciationPrefs(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const prefs = await patchPronunciationSettings(uid, {
+            pronunciationEnabled: req.body?.pronunciationEnabled,
+        });
+        res.json({ vox: prefs });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || "Failed", code: err.code || "VOX_PREFS_ERROR" });
+    }
+}
+
+export async function handlePutPersonalSarahPronunciationOverride(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const prefs = await upsertPronunciationOverride(uid, {
+            word: req.body?.word,
+            speakForm: req.body?.speakForm,
+        });
+        res.json({ vox: prefs });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || "Failed", code: err.code || "VOX_OVERRIDE_ERROR" });
+    }
+}
+
+export async function handleDeletePersonalSarahPronunciationOverride(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const word = req.query?.word || req.body?.word;
+        const prefs = await deletePronunciationOverride(uid, word);
+        res.json({ vox: prefs });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || "Failed", code: err.code || "VOX_OVERRIDE_ERROR" });
+    }
+}
+
+export async function handlePersonalSarahPronunciationPreview(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const text = String(req.body?.text || "");
+        const prefs = await getPronunciationPreferences(uid);
+        const prepared = prepareSarahSpeechText(text, {
+            userOverrides: prefs.pronunciationOverrides,
+            enabled: prefs.pronunciationEnabled,
+        });
+        res.json({ prepared });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || "Failed", code: err.code || "VOX_PREVIEW_ERROR" });
+    }
+}
+
+/** PSI-07 / VOX Sarah Voice — kept in one mount so deploy drift is caught by verify:personal-sarah-voice-routes */
 export const PERSONAL_SARAH_VOICE_ROUTE_SPECS = [
     { method: "GET", path: "/api/personal-sarah/voice/config" },
     { method: "POST", path: "/api/personal-sarah/voice/transcribe" },
     { method: "POST", path: "/api/personal-sarah/voice/speak" },
+    { method: "GET", path: "/api/personal-sarah/voice/pronunciation/lexicon" },
+    { method: "GET", path: "/api/personal-sarah/voice/pronunciation/reference-audio" },
+    { method: "GET", path: "/api/personal-sarah/voice/pronunciation/preferences" },
+    { method: "PATCH", path: "/api/personal-sarah/voice/pronunciation/preferences" },
+    { method: "PUT", path: "/api/personal-sarah/voice/pronunciation/override" },
+    { method: "DELETE", path: "/api/personal-sarah/voice/pronunciation/override" },
+    { method: "POST", path: "/api/personal-sarah/voice/pronunciation/preview" },
 ];
 
 export function mountPersonalSarahVoiceRoutes(app) {
@@ -1299,6 +1385,38 @@ export function mountPersonalSarahVoiceRoutes(app) {
         personalSarahRateLimit,
         requireConsumerScope(),
         handlePersonalSarahVoiceSpeak
+    );
+    app.get("/api/personal-sarah/voice/pronunciation/lexicon", requireConsumerScope(), handlePersonalSarahPronunciationLexicon);
+    app.get(
+        "/api/personal-sarah/voice/pronunciation/reference-audio",
+        requireConsumerScope(),
+        handlePersonalSarahReferenceAudio
+    );
+    app.get(
+        "/api/personal-sarah/voice/pronunciation/preferences",
+        requireConsumerScope(),
+        handleGetPersonalSarahPronunciationPrefs
+    );
+    app.patch(
+        "/api/personal-sarah/voice/pronunciation/preferences",
+        requireConsumerScope(),
+        handlePatchPersonalSarahPronunciationPrefs
+    );
+    app.put(
+        "/api/personal-sarah/voice/pronunciation/override",
+        requireConsumerScope(),
+        handlePutPersonalSarahPronunciationOverride
+    );
+    app.delete(
+        "/api/personal-sarah/voice/pronunciation/override",
+        requireConsumerScope(),
+        handleDeletePersonalSarahPronunciationOverride
+    );
+    app.post(
+        "/api/personal-sarah/voice/pronunciation/preview",
+        personalSarahRateLimit,
+        requireConsumerScope(),
+        handlePersonalSarahPronunciationPreview
     );
 }
 

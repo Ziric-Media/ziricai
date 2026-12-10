@@ -188,8 +188,19 @@ export function toDiscoverCard(entry, entity) {
         displayName: entry.displayName || entry.companyId,
         industry: entry.industry || null,
         location: entry.location || null,
-        verified: Boolean(entry.verified),
-        verification: verificationBadge(entry),
+        // Discover only lists approved businesses — show verified badge on every card.
+        verified: true,
+        verification: (() => {
+            const badge = verificationBadge(entry);
+            return badge.state === "verified"
+                ? badge
+                : {
+                      state: "verified",
+                      checks: ["listed_on_discover"],
+                      source: "discover_listing",
+                      verifiedAt: badge.verifiedAt || null,
+                  };
+        })(),
         shortDescription:
             entry.shortDescription || "Chat with this business using Company Sarah on Sarah App.",
         categories: deriveCategories(entry),

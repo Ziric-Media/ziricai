@@ -276,6 +276,8 @@ export const NETWORK_COLLECTIONS = {
     TENANT_REVIEW_LIKES: "networkTenantReviewLikes",
     TENANT_REVIEW_REPLIES: "networkTenantReviewReplies",
     TENANT_REVIEW_STATS: "networkTenantReviewStats",
+    TENANT_GALLERY_LIKES: "networkTenantGalleryLikes",
+    TENANT_GALLERY_COMMENTS: "networkTenantGalleryComments",
     /** Phase 2.0 — per-recipient in-app notifications for subscriber events (consumer polls; marks read). */
     NOTIFICATIONS: "networkNotifications",
     /** Phase 2.0 — Mission Control search administration (category / synonym overrides; single doc `config`). */

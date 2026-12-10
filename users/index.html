@@ -55,29 +55,28 @@
   <meta name="apple-mobile-web-app-title" content="Sarah" />
   <title>Sarah</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="assets/favicon.png?v=f1974c4cf4cc-e1b0a77b" type="image/png" />
+  <link rel="icon" href="assets/favicon.png" type="image/png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/design-system.css?v=f1974c4cf4cc-e1b0a77b" />
-  <link rel="stylesheet" href="css/icons.css?v=f1974c4cf4cc-e1b0a77b" />
-  <link rel="stylesheet" href="css/app.css?v=f1974c4cf4cc-e1b0a77b" />
+  <link rel="stylesheet" href="css/design-system.css" />
+  <link rel="stylesheet" href="css/icons.css" />
+  <link rel="stylesheet" href="css/app.css" />
   <link rel="stylesheet" href="css/sc-call.css" />
   <link rel="stylesheet" href="css/st-tasks.css" />
-  <script src="js/boot-inline.js?v=f1974c4cf4cc-e1b0a77b"></script>
-<script src="js/site-config.js?v=f1974c4cf4cc-e1b0a77b"></script>
+  <script src="js/boot-inline.js"></script>
 </head>
 <body>
   <div id="appBootSplash" class="app-boot-splash" role="status" aria-live="polite" aria-busy="true" aria-label="Loading Sarah">
-    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="Sarah" width="104" height="104" decoding="async" />
+    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg" alt="Sarah" width="104" height="104" decoding="async" />
     <p class="app-boot-splash__brand">Powered by ZiricAI</p>
   </div>
   <div class="app-frame">
     <!-- Welcome -->
     <section class="view" data-view="welcome">
       <div class="welcome-hero">
-        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="Sarah" width="72" height="72" /></div>
+        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg" alt="Sarah" width="72" height="72" /></div>
         <h1>Sarah</h1>
         <p>Your personal AI world — discover businesses, stay in control.</p>
         <div class="welcome-features">
@@ -182,7 +181,7 @@
               <div class="snews-loading-visual" aria-hidden="true">
                 <div class="snews-loading-ring"></div>
                 <div class="snews-loading-ring snews-loading-ring--pulse"></div>
-                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="" width="40" height="40" />
+                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
               </div>
               <p class="snews-loading-title">Preparing Sarah News…</p>
               <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
@@ -341,7 +340,7 @@
               <span class="ms-ring ms-ring--outer" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--mid" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--inner" aria-hidden="true"></span>
-              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="Personal Sarah" width="120" height="120" />
+              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg" alt="Personal Sarah" width="120" height="120" />
             </div>
             <p class="ms-greeting-bubble"></p>
             <button type="button" class="st-home-entry st-home-entry--learning" id="msHomeSarahLearningCard" aria-label="Sarah Learning">
@@ -393,7 +392,7 @@
           <p class="st-tasks-learning-link"><button type="button" class="ms-link-btn" data-ms-drawer-panel="learning">Tutoring and study programmes live under Sarah Learning →</button></p>
           <div id="stWorkSurface" class="st-surface-panel" data-st-surface-panel="work">
             <article class="st-tasks-tip st-tasks-tip--module">
-              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="" width="36" height="36" />
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
               <p><strong>Sarah Tasks.</strong> General responsibilities Sarah manages for you — reminders, preparation and follow-ups.</p>
             </article>
             <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden aria-hidden="true"></p>
@@ -724,7 +723,7 @@
 
         <div class="ms-panel" data-ms-panel="billing" role="tabpanel" hidden>
           <h5 class="ms-headline">Sarah subscription</h5>
-          <p class="ms-billing-lead">Your plan, monthly AI credits, and upgrades. Usage metering is in preview — limits are not enforced yet.</p>
+          <p class="ms-billing-lead" id="msBillingLead">Your plan, monthly AI credits, and upgrades.</p>
           <div class="ms-billing-usage" id="msBillingUsage" aria-live="polite"></div>
           <h6 class="ms-billing-subhead">Change plan</h6>
           <div class="ms-billing-tiers" id="msBillingTiers"></div>
@@ -946,11 +945,11 @@
                   data-profile-avatar
                   data-user-avatar
                   data-profile-kind="persona"
-                  src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b"
+                  src="assets/sarah-avatar.svg"
                   alt=""
                   width="96"
                   height="96"
-                  onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b';}"
+                  onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg';}"
                 />
                 <span class="profile-prefs-avatar-edit" aria-hidden="true">
                   <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -1130,6 +1129,22 @@
       </div>
     </div>
 
+    <div class="proto-sheet hidden" id="profileAccountDetailSheet" role="dialog" aria-labelledby="profileAccountDetailTitle" aria-hidden="true">
+      <div class="proto-sheet-backdrop" data-proto-sheet-close="profile-account"></div>
+      <div class="proto-sheet-panel">
+        <header class="proto-sheet-head">
+          <h2 id="profileAccountDetailTitle">Settings</h2>
+          <button type="button" class="ui-back-btn ui-back-btn--plain" data-proto-sheet-close="profile-account" aria-label="Close">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="sna-prefs-body profile-account-detail-body" id="profileAccountDetailBody"></div>
+        <div class="profile-account-detail-actions">
+          <button type="button" class="btn btn-primary hidden" id="profileAccountDetailPrimary">Open</button>
+        </div>
+      </div>
+    </div>
+
     <div class="proto-sheet hidden" id="protoNotifSheet" role="dialog" aria-labelledby="protoNotifTitle" aria-hidden="true">
       <div class="proto-sheet-backdrop" data-proto-sheet-close="notif"></div>
       <div class="proto-sheet-panel">
@@ -1205,7 +1220,7 @@
           <span class="nav-sarah-app-ring nav-sarah-app-ring--outer"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--mid"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--inner"></span>
-          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="" width="26" height="26" decoding="async" />
+          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="26" height="26" decoding="async" />
         </span>
       </span>
       My Sarah
@@ -1238,15 +1253,16 @@
       }
     }
     </script>
-  <script src="js/ziricai-config.js?v=f1974c4cf4cc-e1b0a77b"></script>
-  <script type="module" src="js/live-bridge.mjs?v=f1974c4cf4cc-e1b0a77b"></script>
+  <script src="js/ziricai-config.js"></script>
+  <script type="module" src="js/live-bridge.mjs"></script>
   <!-- Classic scripts (mock UI works on file://; live Sarah needs http + API) -->
-  <script src="js/icons.js?v=f1974c4cf4cc-e1b0a77b"></script>
-  <script src="js/mock-data.js?v=f1974c4cf4cc-e1b0a77b"></script>
-  <script src="js/thread-rich-text.js?v=f1974c4cf4cc-e1b0a77b"></script>
-  <script src="js/sarah-behavior-options.js?v=f1974c4cf4cc-e1b0a77b"></script>
-  <script src="js/sarah-news.js?v=f1974c4cf4cc-e1b0a77b"></script>
-  <script src="js/app.js?v=f1974c4cf4cc-e1b0a77b"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/mock-data.js"></script>
+  <script src="js/thread-rich-text.js"></script>
+  <script src="js/sarah-behavior-options.js"></script>
+  <script src="js/sarah-news.js"></script>
+  <script src="js/vox-pronunciation.js"></script>
+  <script src="js/app.js"></script>
   <script defer>
     (function () {
       if (!('serviceWorker' in navigator)) return;
@@ -1271,6 +1287,37 @@
     })();
   </script>
   <div id="sc-call-root" class="hidden" aria-live="polite"></div>
+  <div class="proto-sheet hidden" id="voxPronunciationSheet" role="dialog" aria-labelledby="voxPronunciationTitle" aria-hidden="true">
+    <div class="proto-sheet-backdrop" id="voxPronunciationBackdrop" aria-hidden="true"></div>
+    <div class="proto-sheet-panel vox-sheet-panel">
+      <label class="vox-sheet-grab" aria-hidden="true"><span></span></label>
+      <header class="proto-sheet-head vox-sheet-head">
+        <div class="vox-sheet-head-text">
+          <h2 id="voxPronunciationTitle">Fix pronunciation</h2>
+          <p class="vox-sheet-lead">Teach Sarah how <strong>you</strong> say a name or word. Saved only to your account.</p>
+        </div>
+        <button type="button" class="ui-back-btn ui-back-btn--plain vox-sheet-close" id="voxPronunciationClose" aria-label="Close">
+          <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="vox-sheet-body">
+        <div class="vox-sheet-field">
+          <label class="vox-sheet-label" for="voxPronunciationWord">Written form</label>
+          <input type="text" id="voxPronunciationWord" class="vox-sheet-input" placeholder="e.g. Tatenda or Owen" maxlength="80" autocomplete="off" />
+        </div>
+        <div class="vox-sheet-field">
+          <label class="vox-sheet-label" for="voxPronunciationSpeak">How Sarah should say it</label>
+          <input type="text" id="voxPronunciationSpeak" class="vox-sheet-input" placeholder="e.g. Tah-TEN-dah" maxlength="120" autocomplete="off" />
+          <p class="vox-sheet-tip">Use syllables and stress — hyphens help, like <em>Mah-veh-TEH-rah</em>.</p>
+        </div>
+        <p class="vox-sheet-preview" id="voxPronunciationPreview" hidden></p>
+      </div>
+      <div class="vox-sheet-actions">
+        <button type="button" class="btn btn-primary vox-sheet-save" id="voxPronunciationSave">Save pronunciation</button>
+      </div>
+    </div>
+  </div>
+
   <div id="psiNarrationOverlay" class="psi-narration-overlay hidden" aria-hidden="true" role="dialog" aria-label="Sarah is speaking">
     <div class="psi-narration-card">
       <button type="button" class="psi-narration-close" id="psiNarrationClose" aria-label="Close">×</button>
@@ -1282,7 +1329,7 @@
       <div class="psi-narration-avatar-stage" id="psiNarrationAvatarStage">
         <span class="psi-narration-ring psi-narration-ring--a" aria-hidden="true"></span>
         <span class="psi-narration-ring psi-narration-ring--b" aria-hidden="true"></span>
-        <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=f1974c4cf4cc-e1b0a77b" alt="" width="120" height="120" decoding="async" />
+        <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="120" height="120" decoding="async" />
       </div>
       <div class="psi-narration-preparing hidden" id="psiNarrationLoading" role="status" aria-live="polite">
         <div class="psi-narration-preparing-eq" aria-hidden="true">
@@ -1296,6 +1343,7 @@
         <span id="psiNarrationDuration">0:00</span>
       </div>
       <button type="button" class="psi-narration-play" id="psiNarrationPlayPause" aria-label="Play">▶</button>
+      <button type="button" class="psi-narration-pronunciation btn btn-ghost btn-sm" id="psiNarrationFixPronunciation">Fix a name</button>
       <audio id="psiNarrationAudio" preload="auto" playsinline></audio>
     </div>
   </div>

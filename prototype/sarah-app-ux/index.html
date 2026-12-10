@@ -723,7 +723,7 @@
 
         <div class="ms-panel" data-ms-panel="billing" role="tabpanel" hidden>
           <h5 class="ms-headline">Sarah subscription</h5>
-          <p class="ms-billing-lead">Your plan, monthly AI credits, and upgrades. Usage metering is in preview — limits are not enforced yet.</p>
+          <p class="ms-billing-lead" id="msBillingLead">Your plan, monthly AI credits, and upgrades.</p>
           <div class="ms-billing-usage" id="msBillingUsage" aria-live="polite"></div>
           <h6 class="ms-billing-subhead">Change plan</h6>
           <div class="ms-billing-tiers" id="msBillingTiers"></div>
@@ -1129,6 +1129,22 @@
       </div>
     </div>
 
+    <div class="proto-sheet hidden" id="profileAccountDetailSheet" role="dialog" aria-labelledby="profileAccountDetailTitle" aria-hidden="true">
+      <div class="proto-sheet-backdrop" data-proto-sheet-close="profile-account"></div>
+      <div class="proto-sheet-panel">
+        <header class="proto-sheet-head">
+          <h2 id="profileAccountDetailTitle">Settings</h2>
+          <button type="button" class="ui-back-btn ui-back-btn--plain" data-proto-sheet-close="profile-account" aria-label="Close">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="sna-prefs-body profile-account-detail-body" id="profileAccountDetailBody"></div>
+        <div class="profile-account-detail-actions">
+          <button type="button" class="btn btn-primary hidden" id="profileAccountDetailPrimary">Open</button>
+        </div>
+      </div>
+    </div>
+
     <div class="proto-sheet hidden" id="protoNotifSheet" role="dialog" aria-labelledby="protoNotifTitle" aria-hidden="true">
       <div class="proto-sheet-backdrop" data-proto-sheet-close="notif"></div>
       <div class="proto-sheet-panel">
@@ -1245,6 +1261,7 @@
   <script src="js/thread-rich-text.js"></script>
   <script src="js/sarah-behavior-options.js"></script>
   <script src="js/sarah-news.js"></script>
+  <script src="js/vox-pronunciation.js"></script>
   <script src="js/app.js"></script>
   <script defer>
     (function () {
@@ -1270,6 +1287,37 @@
     })();
   </script>
   <div id="sc-call-root" class="hidden" aria-live="polite"></div>
+  <div class="proto-sheet hidden" id="voxPronunciationSheet" role="dialog" aria-labelledby="voxPronunciationTitle" aria-hidden="true">
+    <div class="proto-sheet-backdrop" id="voxPronunciationBackdrop" aria-hidden="true"></div>
+    <div class="proto-sheet-panel vox-sheet-panel">
+      <label class="vox-sheet-grab" aria-hidden="true"><span></span></label>
+      <header class="proto-sheet-head vox-sheet-head">
+        <div class="vox-sheet-head-text">
+          <h2 id="voxPronunciationTitle">Fix pronunciation</h2>
+          <p class="vox-sheet-lead">Teach Sarah how <strong>you</strong> say a name or word. Saved only to your account.</p>
+        </div>
+        <button type="button" class="ui-back-btn ui-back-btn--plain vox-sheet-close" id="voxPronunciationClose" aria-label="Close">
+          <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="vox-sheet-body">
+        <div class="vox-sheet-field">
+          <label class="vox-sheet-label" for="voxPronunciationWord">Written form</label>
+          <input type="text" id="voxPronunciationWord" class="vox-sheet-input" placeholder="e.g. Tatenda or Owen" maxlength="80" autocomplete="off" />
+        </div>
+        <div class="vox-sheet-field">
+          <label class="vox-sheet-label" for="voxPronunciationSpeak">How Sarah should say it</label>
+          <input type="text" id="voxPronunciationSpeak" class="vox-sheet-input" placeholder="e.g. Tah-TEN-dah" maxlength="120" autocomplete="off" />
+          <p class="vox-sheet-tip">Use syllables and stress — hyphens help, like <em>Mah-veh-TEH-rah</em>.</p>
+        </div>
+        <p class="vox-sheet-preview" id="voxPronunciationPreview" hidden></p>
+      </div>
+      <div class="vox-sheet-actions">
+        <button type="button" class="btn btn-primary vox-sheet-save" id="voxPronunciationSave">Save pronunciation</button>
+      </div>
+    </div>
+  </div>
+
   <div id="psiNarrationOverlay" class="psi-narration-overlay hidden" aria-hidden="true" role="dialog" aria-label="Sarah is speaking">
     <div class="psi-narration-card">
       <button type="button" class="psi-narration-close" id="psiNarrationClose" aria-label="Close">×</button>
@@ -1295,6 +1343,7 @@
         <span id="psiNarrationDuration">0:00</span>
       </div>
       <button type="button" class="psi-narration-play" id="psiNarrationPlayPause" aria-label="Play">▶</button>
+      <button type="button" class="psi-narration-pronunciation btn btn-ghost btn-sm" id="psiNarrationFixPronunciation">Fix a name</button>
       <audio id="psiNarrationAudio" preload="auto" playsinline></audio>
     </div>
   </div>

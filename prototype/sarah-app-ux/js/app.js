@@ -1652,6 +1652,44 @@ function closeSnaPrefsSheet() {
   document.getElementById('snaPrefsSheet')?.setAttribute('aria-hidden', 'true');
 }
 
+function closeProfileAccountDetailSheet() {
+  const sheet = document.getElementById('profileAccountDetailSheet');
+  sheet?.classList.add('hidden');
+  sheet?.setAttribute('aria-hidden', 'true');
+  const primary = document.getElementById('profileAccountDetailPrimary');
+  if (primary) {
+    primary.classList.add('hidden');
+    primary.onclick = null;
+  }
+}
+
+/** Opens a lightweight settings detail sheet (profile account rows). */
+function openProfileAccountDetailSheet(title, bodyHtml, { primaryLabel, onPrimary } = {}) {
+  const sheet = document.getElementById('profileAccountDetailSheet');
+  const titleEl = document.getElementById('profileAccountDetailTitle');
+  const bodyEl = document.getElementById('profileAccountDetailBody');
+  const primary = document.getElementById('profileAccountDetailPrimary');
+  if (!sheet || !titleEl || !bodyEl) {
+    showProtoToast(String(title || 'Settings'));
+    return;
+  }
+  titleEl.textContent = title || 'Settings';
+  bodyEl.innerHTML = bodyHtml || '<p>Details for this section.</p>';
+  if (primary && primaryLabel && typeof onPrimary === 'function') {
+    primary.textContent = primaryLabel;
+    primary.classList.remove('hidden');
+    primary.onclick = () => {
+      onPrimary();
+      closeProfileAccountDetailSheet();
+    };
+  } else if (primary) {
+    primary.classList.add('hidden');
+    primary.onclick = null;
+  }
+  sheet.classList.remove('hidden');
+  sheet.setAttribute('aria-hidden', 'false');
+}
+
 function bindSnaPrefsUi() {
   if (window.__snaPrefsBound) return;
   window.__snaPrefsBound = true;
@@ -1660,6 +1698,9 @@ function bindSnaPrefsUi() {
       saveSnaGlobalPrefs(readSnaPrefsForm());
       closeSnaPrefsSheet();
     });
+  });
+  document.querySelectorAll('[data-proto-sheet-close="profile-account"]').forEach((el) => {
+    el.addEventListener('click', () => closeProfileAccountDetailSheet());
   });
   ['snaPrefOrgNotif', 'snaPrefAnnounce', 'snaPrefWork', 'snaPrefReminders', 'snaPrefUsage', 'snaPrefQuiet'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => saveSnaGlobalPrefs(readSnaPrefsForm()));
@@ -1883,6 +1924,7 @@ function bindProtoSearchAndNotif() {
         document.getElementById('workReportSheet')?.classList.add('hidden');
         document.getElementById('workReportSheet')?.setAttribute('aria-hidden', 'true');
       }
+      if (which === 'profile-account') closeProfileAccountDetailSheet();
     });
   });
 
@@ -2038,11 +2080,20 @@ const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
 const SARAH_HAD_SESSION_KEY = 'sarah.consumer.hadSession';
 const MK_LOCAL_REV_PREFIX = 'mk.localRev.';
 const MK_LOCKED_PREFIX = 'mk.locked.';
-const PSI_TTS_CACHE_MAX = 12;
+const PSI_TTS_CACHE_MAX = 32;
 const psiTtsCache = new Map();
 const psiTtsInflight = new Map();
 let psiNarrationBound = false;
 let psiNarrationObjectUrl = '';
+/** Cancels in-flight chunked TTS when the user closes or starts another Listen. */
+let psiNarrationSession = 0;
+let psiNarrationSegmentUrls = [];
+let psiNarrationUrls = [];
+let psiNarrationUrlIndex = 0;
+let psiNarrationLastPlainText = '';
+let voxPronunciationBound = false;
+/** @type {Promise<{ audioBase64?: string, mimeType?: string, error?: string }>|null} */
+let psiNarrationPendingRest = null;
 const SARAH_PENDING_TASK_DEEPLINK_KEY = 'sarah.pending-task-deeplink.v1';
 
 const MW01_DEMO_STORAGE_KEY = 'sarah.prototype.myWallet.demo.v1';
@@ -2267,8 +2318,13 @@ function loadSub01SubscribedIds() {
 function sub01RefreshSurfaces() {
   const { route, msPanel } = parseLocationHash();
   if (route === 'discover') renderDiscover();
-  const companyId = route === 'discover-company' ? parseLocationHash().companyId : null;
-  if (route === 'discover-company' && companyId) renderCompanyDetail(companyId);
+  if (route === 'discover-company') {
+    const { companyId, companySub, reviewId } = parseLocationHash();
+    if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
+    else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
+    else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+    else if (companyId) renderCompanyDetail(companyId);
+  }
   if (route === 'home' && msPanel === 'organisations') renderMyOrganisationsPanel();
   if (route === 'home' && msPanel === 'wallet') renderMyWalletPanel();
   if (route === 'home' && msPanel === 'pay') renderSarahPayPanel();
@@ -2501,9 +2557,25 @@ function parseLocationHash() {
     return { route: 'home', msPanel: 'notifications' };
   }
   if (raw.startsWith('discover/')) {
-    const companyId = raw.slice('discover/'.length);
+    const parts = raw.slice('discover/'.length).split('/').filter(Boolean);
+    const companyId = parts[0] ? decodeURIComponent(parts[0]) : '';
     if (companyId) {
-      return { route: 'discover-company', msPanel: 'home', companyId };
+      const sub = parts[1] || '';
+      let companySub = 'profile';
+      let reviewId = null;
+      if (sub === 'reviews') {
+        companySub = parts[2] ? 'review' : 'reviews';
+        reviewId = parts[2] ? decodeURIComponent(parts[2]) : null;
+      } else if (sub === 'gallery') {
+        companySub = 'gallery';
+      }
+      return {
+        route: 'discover-company',
+        msPanel: 'home',
+        companyId,
+        companySub,
+        reviewId,
+      };
     }
   }
   if (raw === 'profile/account') {
@@ -2555,6 +2627,12 @@ function escapeHtml(s) {
 }
 
 const PSI_TTS_SPEAK_MAX_CHARS = 2200;
+/** Only split long replies — shorter text uses one round-trip. */
+const PSI_TTS_CHUNK_WHEN_LONGER = 280;
+/** Prefer ending the lead on a sentence break after at least this many chars. */
+const PSI_TTS_LEAD_MIN_CHARS = 72;
+/** Smaller lead = faster first audio (second chunk covers the rest). */
+const PSI_TTS_LEAD_MAX_CHARS = 360;
 
 function psiTtsSpeakText(text) {
   return String(text || '').trim().slice(0, PSI_TTS_SPEAK_MAX_CHARS);
@@ -2562,6 +2640,41 @@ function psiTtsSpeakText(text) {
 
 function psiTtsCacheKey(text) {
   return psiTtsSpeakText(text).slice(0, 512);
+}
+
+/**
+ * First chunk is sized for a fast TTS response; remainder plays when ready (queued).
+ * @returns {string[]}
+ */
+function psiTtsSplitChunks(text) {
+  const clean = psiTtsSpeakText(text);
+  if (clean.length <= PSI_TTS_CHUNK_WHEN_LONGER) return [clean];
+
+  const breakpoints = [];
+  const re = /[.!?…]["')\]]*\s+|\n{2,}/g;
+  let m;
+  while ((m = re.exec(clean)) !== null) {
+    const end = m.index + m[0].length;
+    if (end >= PSI_TTS_LEAD_MIN_CHARS) breakpoints.push(end);
+    if (end >= PSI_TTS_LEAD_MAX_CHARS) break;
+  }
+
+  let splitAt = -1;
+  for (const bp of breakpoints) {
+    if (bp <= PSI_TTS_LEAD_MAX_CHARS) splitAt = bp;
+    else break;
+  }
+  if (splitAt < 0) {
+    const slice = clean.slice(0, PSI_TTS_LEAD_MAX_CHARS);
+    const lastSpace = slice.lastIndexOf(' ');
+    splitAt =
+      lastSpace >= PSI_TTS_LEAD_MIN_CHARS ? lastSpace + 1 : Math.min(PSI_TTS_LEAD_MAX_CHARS, clean.length);
+  }
+
+  const lead = clean.slice(0, splitAt).trim();
+  const rest = clean.slice(splitAt).trim();
+  if (!rest || lead.length < 40) return [clean];
+  return [lead, rest];
 }
 
 function rememberPsiTtsCache(key, payload) {
@@ -2598,16 +2711,118 @@ async function fetchPersonalSarahSpeech(text, { useCache = true } = {}) {
   }
 }
 
-function applyPsiNarrationAudioPayload(res) {
-  const audio = document.getElementById('psiNarrationAudio');
-  if (!audio || !res?.audioBase64) return false;
-  if (psiNarrationObjectUrl) URL.revokeObjectURL(psiNarrationObjectUrl);
+function psiTtsAudioObjectUrl(res) {
+  if (!res?.audioBase64) return '';
   const mime = res.mimeType || 'audio/mpeg';
   const bin = atob(res.audioBase64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  psiNarrationObjectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  audio.src = psiNarrationObjectUrl;
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
+function psiNarrationReleaseAudioUrls() {
+  for (const url of psiNarrationSegmentUrls) URL.revokeObjectURL(url);
+  psiNarrationSegmentUrls = [];
+  psiNarrationUrls = [];
+  psiNarrationUrlIndex = 0;
+  psiNarrationPendingRest = null;
+  if (psiNarrationObjectUrl) {
+    URL.revokeObjectURL(psiNarrationObjectUrl);
+    psiNarrationObjectUrl = '';
+  }
+}
+
+function psiNarrationHideOverlay() {
+  const overlay = document.getElementById('psiNarrationOverlay');
+  const audio = document.getElementById('psiNarrationAudio');
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute('src');
+  }
+  psiNarrationReleaseAudioUrls();
+  overlay?.classList.remove('is-speaking');
+  document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
+  setPsiNarrationPreparing(false);
+  overlay?.classList.add('hidden');
+  overlay?.setAttribute('aria-hidden', 'true');
+  document.getElementById('psiNarrationLoading')?.classList.add('hidden');
+}
+
+function psiNarrationAbort() {
+  psiNarrationSession += 1;
+  psiNarrationPendingRest = null;
+  psiNarrationHideOverlay();
+}
+
+function psiNarrationPlaySegmentAt(index) {
+  const audio = document.getElementById('psiNarrationAudio');
+  if (!audio) return Promise.resolve();
+  const url = psiNarrationUrls[index];
+  if (!url) return Promise.resolve();
+  psiNarrationUrlIndex = index;
+  if (index === 0) {
+    const fill = document.getElementById('psiNarrationProgress');
+    const elapsedEl = document.getElementById('psiNarrationElapsed');
+    if (fill) fill.style.width = '0%';
+    if (elapsedEl) elapsedEl.textContent = '0:00';
+  }
+  audio.src = url;
+  audio.load();
+  return audio.play();
+}
+
+async function psiNarrationAdvanceOrWait(sessionId) {
+  if (sessionId !== psiNarrationSession) return;
+  const next = psiNarrationUrlIndex + 1;
+  if (next < psiNarrationUrls.length) {
+    try {
+      await psiNarrationPlaySegmentAt(next);
+    } catch {
+      showProtoToast('Tap play to continue listening.');
+    }
+    return;
+  }
+  if (psiNarrationPendingRest) {
+    setPsiNarrationPreparing(true);
+    const restRes = await psiNarrationPendingRest;
+    setPsiNarrationPreparing(false);
+    if (sessionId !== psiNarrationSession) return;
+    if (restRes?.audioBase64) {
+      const restUrl = psiTtsAudioObjectUrl(restRes);
+      psiNarrationSegmentUrls.push(restUrl);
+      psiNarrationUrls.push(restUrl);
+      psiNarrationPendingRest = null;
+      try {
+        await psiNarrationPlaySegmentAt(next);
+      } catch {
+        showProtoToast('Tap play to continue listening.');
+      }
+      return;
+    }
+  }
+  psiNarrationHideOverlay();
+}
+
+function beginPsiNarrationPlayback(urls) {
+  psiNarrationReleaseAudioUrls();
+  psiNarrationUrls = urls.filter(Boolean);
+  psiNarrationSegmentUrls = [...psiNarrationUrls];
+  psiNarrationUrlIndex = 0;
+  document.getElementById('psiNarrationLoading')?.classList.add('hidden');
+  setPsiNarrationPreparing(false);
+  return psiNarrationPlaySegmentAt(0);
+}
+
+function applyPsiNarrationAudioPayload(res) {
+  const audio = document.getElementById('psiNarrationAudio');
+  if (!audio || !res?.audioBase64) return false;
+  psiNarrationReleaseAudioUrls();
+  const url = psiTtsAudioObjectUrl(res);
+  psiNarrationObjectUrl = url;
+  psiNarrationSegmentUrls.push(url);
+  psiNarrationUrls = [url];
+  psiNarrationUrlIndex = 0;
+  audio.src = url;
   audio.load();
   return true;
 }
@@ -2625,6 +2840,71 @@ function setPsiNarrationPreparing(preparing) {
   document.getElementById('psiNarrationAvatarStage')?.classList.toggle('is-preparing', on);
 }
 
+function closeVoxPronunciationSheet() {
+  const sheet = document.getElementById('voxPronunciationSheet');
+  if (!sheet) return;
+  sheet.classList.add('hidden');
+  sheet.setAttribute('aria-hidden', 'true');
+}
+
+function guessVoxWordFromText(text) {
+  const m = String(text || '').match(/\b[A-Z][a-z]{3,}\b/);
+  return m ? m[0] : '';
+}
+
+async function openVoxPronunciationSheet(contextText = '') {
+  bindVoxPronunciationSheetOnce();
+  const sheet = document.getElementById('voxPronunciationSheet');
+  const wordEl = document.getElementById('voxPronunciationWord');
+  const speakEl = document.getElementById('voxPronunciationSpeak');
+  if (!sheet || !wordEl || !speakEl) return;
+  const guess = guessVoxWordFromText(contextText || psiNarrationLastPlainText);
+  if (guess && !wordEl.value.trim()) wordEl.value = guess;
+  sheet.classList.remove('hidden');
+  sheet.setAttribute('aria-hidden', 'false');
+  if (window.VoxPronunciation?.loadPrefs) {
+    await window.VoxPronunciation.loadPrefs();
+  }
+}
+
+function bindVoxPronunciationSheetOnce() {
+  if (voxPronunciationBound) return;
+  voxPronunciationBound = true;
+  document.getElementById('voxPronunciationClose')?.addEventListener('click', closeVoxPronunciationSheet);
+  document.getElementById('voxPronunciationBackdrop')?.addEventListener('click', closeVoxPronunciationSheet);
+  document.getElementById('voxPronunciationSave')?.addEventListener('click', async () => {
+    const word = document.getElementById('voxPronunciationWord')?.value?.trim();
+    const speakForm = document.getElementById('voxPronunciationSpeak')?.value?.trim();
+    if (!word || !speakForm) {
+      showProtoToast('Enter the word and how to say it.');
+      return;
+    }
+    const save = window.VoxPronunciation?.saveOverride
+      ? () => window.VoxPronunciation.saveOverride(word, speakForm)
+      : () => window.SarahLive?.saveVoxPronunciationOverride?.({ word, speakForm });
+    const res = await save();
+    if (res?.error) {
+      showProtoToast(res.error);
+      return;
+    }
+    psiTtsCache.clear();
+    window.VoxPronunciation?.invalidateCache?.();
+    showProtoToast('Saved — tap Listen again to hear it.');
+    closeVoxPronunciationSheet();
+  });
+  const preview = async () => {
+    const text = document.getElementById('voxPronunciationWord')?.value?.trim();
+    const el = document.getElementById('voxPronunciationPreview');
+    if (!text || !el || !window.SarahLive?.previewVoxSpeechText) return;
+    const res = await window.SarahLive.previewVoxSpeechText(`Hello ${text}.`);
+    if (res?.prepared?.speak) {
+      el.hidden = false;
+      el.textContent = res.prepared.speak;
+    }
+  };
+  document.getElementById('voxPronunciationWord')?.addEventListener('blur', () => void preview());
+}
+
 function bindPsiNarrationOverlayOnce() {
   if (psiNarrationBound) return;
   psiNarrationBound = true;
@@ -2636,24 +2916,9 @@ function bindPsiNarrationOverlayOnce() {
   const elapsedEl = document.getElementById('psiNarrationElapsed');
   const durationEl = document.getElementById('psiNarrationDuration');
   const loadingEl = document.getElementById('psiNarrationLoading');
-  const close = () => {
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-    }
-    if (psiNarrationObjectUrl) {
-      URL.revokeObjectURL(psiNarrationObjectUrl);
-      psiNarrationObjectUrl = '';
-    }
-    overlay?.classList.remove('is-speaking');
-    document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
-    setPsiNarrationPreparing(false);
-    overlay?.classList.add('hidden');
-    overlay?.setAttribute('aria-hidden', 'true');
-  };
-  closeBtn?.addEventListener('click', close);
+  closeBtn?.addEventListener('click', () => psiNarrationAbort());
   overlay?.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+    if (e.target === overlay) psiNarrationAbort();
   });
   playBtn?.addEventListener('click', () => {
     if (!audio?.src) return;
@@ -2681,11 +2946,17 @@ function bindPsiNarrationOverlayOnce() {
     loadingEl?.classList.add('hidden');
     setPsiNarrationPreparing(false);
   });
-  audio?.addEventListener('ended', close);
+  audio?.addEventListener('ended', () => {
+    void psiNarrationAdvanceOrWait(psiNarrationSession);
+  });
+  document.getElementById('psiNarrationFixPronunciation')?.addEventListener('click', () => {
+    void openVoxPronunciationSheet(psiNarrationLastPlainText);
+  });
 }
 
 async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
   bindPsiNarrationOverlayOnce();
+  psiNarrationLastPlainText = String(text || '').trim();
   const overlay = document.getElementById('psiNarrationOverlay');
   const audio = document.getElementById('psiNarrationAudio');
   const loadingEl = document.getElementById('psiNarrationLoading');
@@ -2694,29 +2965,101 @@ async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
   const durationEl = document.getElementById('psiNarrationDuration');
   const elapsedEl = document.getElementById('psiNarrationElapsed');
   if (!overlay || !audio) return { error: 'Player unavailable' };
-  const key = psiTtsCacheKey(String(text || '').trim().slice(0, 3800));
-  let res = psiTtsCache.get(key);
-  if (!prefetchOnly) {
+
+  const clean = psiTtsSpeakText(text);
+  const fullKey = psiTtsCacheKey(clean);
+  const chunks = psiTtsSplitChunks(text);
+  const chunksCached =
+    chunks.length > 1 && chunks.every((c) => psiTtsCache.has(psiTtsCacheKey(c)));
+
+  const showPlayer = () => {
     overlay.classList.remove('hidden');
     overlay.setAttribute('aria-hidden', 'false');
     if (fill) fill.style.width = '0%';
     if (elapsedEl) elapsedEl.textContent = '0:00';
     if (durationEl) durationEl.textContent = '0:00';
     if (playBtn) playBtn.textContent = '▶';
+  };
+
+  const playOrToast = async () => {
+    try {
+      await audio.play();
+    } catch {
+      showProtoToast('Tap play to start listening.');
+    }
+  };
+
+  let res = psiTtsCache.get(fullKey);
+
+  if (!prefetchOnly) {
+    psiNarrationSession += 1;
+    const sessionId = psiNarrationSession;
+    showPlayer();
+
     if (res?.audioBase64) {
       loadingEl?.classList.add('hidden');
       setPsiNarrationPreparing(false);
       applyPsiNarrationAudioPayload(res);
+      await playOrToast();
+      return res;
+    }
+
+    if (chunksCached) {
+      const urls = chunks.map((c) => psiTtsAudioObjectUrl(psiTtsCache.get(psiTtsCacheKey(c))));
       try {
-        await audio.play();
+        await beginPsiNarrationPlayback(urls);
       } catch {
         showProtoToast('Tap play to start listening.');
       }
-      return res;
+      return { chunked: true, cached: true };
     }
+
+    if (chunks.length > 1) {
+      loadingEl?.classList.remove('hidden');
+      setPsiNarrationPreparing(true);
+
+      const leadRes = await fetchPersonalSarahSpeech(chunks[0]);
+      if (sessionId !== psiNarrationSession) return leadRes;
+      if (leadRes.error) {
+        setPsiNarrationPreparing(false);
+        overlay.classList.add('hidden');
+        showProtoToast(leadRes.error);
+        return leadRes;
+      }
+
+      const restFetch = fetchPersonalSarahSpeech(chunks[1]);
+      psiNarrationPendingRest = restFetch;
+      void restFetch.then((restRes) => {
+        if (sessionId !== psiNarrationSession) return;
+        if (restRes?.audioBase64 && psiNarrationUrls.length === 1) {
+          const restUrl = psiTtsAudioObjectUrl(restRes);
+          psiNarrationSegmentUrls.push(restUrl);
+          psiNarrationUrls.push(restUrl);
+        }
+        if (psiNarrationPendingRest === restFetch) psiNarrationPendingRest = null;
+      });
+
+      const leadUrl = psiTtsAudioObjectUrl(leadRes);
+      psiNarrationReleaseAudioUrls();
+      psiNarrationUrls = [leadUrl];
+      psiNarrationSegmentUrls = [leadUrl];
+      psiNarrationUrlIndex = 0;
+      audio.src = leadUrl;
+      audio.load();
+      loadingEl?.classList.add('hidden');
+      setPsiNarrationPreparing(false);
+      await playOrToast();
+      return leadRes;
+    }
+
     loadingEl?.classList.remove('hidden');
     setPsiNarrationPreparing(true);
+  } else if (chunks.length > 1) {
+    void fetchPersonalSarahSpeech(chunks[0], { useCache: true });
+    void fetchPersonalSarahSpeech(chunks[1], { useCache: true });
+    return { prefetch: true, chunked: true };
   }
+
   res = await fetchPersonalSarahSpeech(text);
   if (res.error) {
     if (!prefetchOnly) {
@@ -2730,17 +3073,13 @@ async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
   if (!prefetchOnly) {
     loadingEl?.classList.add('hidden');
     setPsiNarrationPreparing(false);
-    try {
-      await audio.play();
-    } catch {
-      showProtoToast('Tap play to start listening.');
-    }
+    await playOrToast();
   }
   return res;
 }
 
 function prefetchPersonalSarahSpeech(text) {
-  void fetchPersonalSarahSpeech(text, { useCache: true });
+  void openPsiNarrationPlayer(text, { prefetchOnly: true });
 }
 
 function flagLatestAssistantVoiceDelivery(messages) {
@@ -7582,21 +7921,54 @@ function finalizePrototypeWorkTask(threadId) {
   appendSarahWorkInboxNotification({ threadId, taskTitle, reportLines: report });
 }
 
-const GALLERY_SIZE = 6;
+const GALLERY_PREVIEW_SIZE = 6;
+
+function normalizeCompanyGalleryItem(g, fallbackImage) {
+  if (typeof g === 'string') {
+    const imageUrl = String(g || '').trim() || fallbackImage || '';
+    return imageUrl ? { imageUrl, caption: null, id: null } : null;
+  }
+  if (g && typeof g === 'object') {
+    const imageUrl = String(g.imageUrl || g.src || '').trim() || fallbackImage || '';
+    if (!imageUrl) return null;
+    return {
+      imageUrl,
+      caption: g.caption ? String(g.caption).trim().slice(0, 160) : null,
+      id: g.id ? String(g.id) : null,
+    };
+  }
+  return fallbackImage ? { imageUrl: fallbackImage, caption: null, id: null } : null;
+}
+
+function getCompanyGalleryItems(company) {
+  const raw = company.gallery && company.gallery.length ? company.gallery : [];
+  const seen = new Set();
+  const items = [];
+  for (const g of raw) {
+    const row = normalizeCompanyGalleryItem(g);
+    if (!row || seen.has(row.imageUrl)) continue;
+    seen.add(row.imageUrl);
+    items.push(row);
+  }
+  if (!items.length && company.image) {
+    items.push({ imageUrl: company.image, caption: null, id: null });
+  }
+  return items;
+}
+
+function getCompanyGalleryAll(company) {
+  return getCompanyGalleryItems(company).map((r) => r.imageUrl);
+}
 
 function getCompanyGallery(company) {
-  const raw = company.gallery && company.gallery.length ? company.gallery : [];
-  let items = raw
-    .map((g) => (typeof g === 'string' ? g : g?.imageUrl || g?.src || ''))
-    .map((u) => String(u || '').trim())
-    .filter(Boolean);
-  if (!items.length && company.image) items = [company.image];
-  if (!items.length) return [];
-  if (company.live) return items.slice(0, GALLERY_SIZE);
-  while (items.length < GALLERY_SIZE) {
+  const all = getCompanyGalleryAll(company);
+  if (!all.length) return [];
+  if (company.live) return all.slice(0, GALLERY_PREVIEW_SIZE);
+  let items = [...all];
+  while (items.length < GALLERY_PREVIEW_SIZE) {
     items.push(items[items.length % items.length]);
   }
-  return items.slice(0, GALLERY_SIZE);
+  return items.slice(0, GALLERY_PREVIEW_SIZE);
 }
 
 function getCompanyProducts(company) {
@@ -14950,19 +15322,90 @@ function labelSarahUsageEvent(ev = {}) {
   return archetype || 'AI activity';
 }
 
+const SARAH_USAGE_SURFACE_FILTERS = ['all', 'chat', 'work', 'voice', 'research', 'documents'];
+
 function sarahUsageEventSurfaceKind(ev = {}) {
   const archetype = String(ev.archetype || '').trim().toUpperCase();
+  if (archetype.startsWith('DOC')) return 'documents';
   if (archetype.startsWith('WORK')) return 'work';
   const surface = String(ev.surface || '').toLowerCase();
+  const interaction = String(ev.interaction || '').toLowerCase();
   if (surface.includes('work')) return 'work';
+  if (surface.includes('voice') || surface.includes('tts') || surface.includes('listen')) return 'voice';
+  if (
+    surface.includes('research') ||
+    surface.includes('openweb') ||
+    surface.includes('open_web') ||
+    interaction.includes('searchopenweb') ||
+    interaction.includes('readopenweb')
+  ) {
+    return 'research';
+  }
+  if (surface.includes('document') || surface.includes('sdp') || surface.includes('deliverable')) return 'documents';
   return 'chat';
 }
 
 function filterSarahUsageEvents(rows, filter = 'all') {
   const list = Array.isArray(rows) ? rows : [];
-  if (filter === 'work') return list.filter((ev) => sarahUsageEventSurfaceKind(ev) === 'work');
-  if (filter === 'chat') return list.filter((ev) => sarahUsageEventSurfaceKind(ev) === 'chat');
-  return list;
+  if (filter === 'all') return list;
+  return list.filter((ev) => sarahUsageEventSurfaceKind(ev) === filter);
+}
+
+function sarahUsageEnforcementLive(snap = {}) {
+  return snap.enforcementMode === 'enforce' || snap.meteringMode === 'enforce';
+}
+
+function buildSarahBillingLeadText(snap = {}) {
+  const base = 'Your plan, monthly AI credits, and upgrades.';
+  if (!snap.live) return `${base} Sign in to see live usage for this billing period.`;
+  if (sarahUsageEnforcementLive(snap)) {
+    return `${base} Usage limits are enforced — Sarah pauses when your plan allowance and top-ups are used up.`;
+  }
+  if (snap.meteringMode === 'shadow') {
+    return `${base} Usage is recorded in preview mode; limits are not enforced yet.`;
+  }
+  return `${base} Live usage for this billing period.`;
+}
+
+function updateSarahBillingPanelLead(snap) {
+  const el = document.getElementById('msBillingLead');
+  if (el) el.textContent = buildSarahBillingLeadText(snap);
+}
+
+function sarahUsageMeteringBadgeLabel(snap = {}) {
+  if (sarahUsageEnforcementLive(snap)) return { text: 'Live enforcement', mod: 'is-enforce' };
+  if (snap.meteringMode === 'shadow') return { text: 'Preview metering', mod: 'is-preview' };
+  return { text: 'Metered usage', mod: '' };
+}
+
+function sarahUsageAvailableCredits(snap = {}) {
+  if (snap.live && Number.isFinite(Number(snap.availableCredits))) return Number(snap.availableCredits);
+  return (Number(snap.monthlyRemaining) || 0) + (Number(snap.topUp) || 0);
+}
+
+function sarahUsageEmptyActivityCopy(filter = 'all') {
+  const map = {
+    work: 'No Sarah Work credit usage this period yet.',
+    chat: 'No chat credit usage this period yet.',
+    voice: 'No voice or Listen credit usage this period yet.',
+    research: 'No web research credit usage this period yet.',
+    documents: 'No document credit usage this period yet.',
+  };
+  return map[filter] || 'No credit usage recorded this period yet. Chat with Sarah to see activity here.';
+}
+
+function buildSarahUsageCreditsGuideMarkup() {
+  return `<details class="sarah-plan-usage-guide">
+    <summary class="sarah-plan-usage-guide-summary">What uses credits?</summary>
+    <ul class="sarah-plan-usage-guide-list">
+      <li><span class="sarah-plan-usage-guide-term">Chat</span> — messages and tools in Personal Sarah</li>
+      <li><span class="sarah-plan-usage-guide-term">Voice</span> — Listen playback and voice features</li>
+      <li><span class="sarah-plan-usage-guide-term">Sarah Work</span> — multi-step tasks and submissions</li>
+      <li><span class="sarah-plan-usage-guide-term">Web research</span> — open-web search and page reads</li>
+      <li><span class="sarah-plan-usage-guide-term">Documents</span> — Document Studio drafts and PDFs</li>
+    </ul>
+    <p class="sarah-plan-usage-meta">Debit sizes depend on length, tools, and model — your activity log shows the actual amount for each item.</p>
+  </details>`;
 }
 
 function formatSarahUsageWhen(iso) {
@@ -14989,24 +15432,23 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
           <p class="sarah-plan-usage-meta">Sign in to see credit usage for this billing period.</p>
         </section>`;
   }
+  const filterBtn = (id, label) =>
+    `<button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === id ? ' is-active' : ''}" data-sarah-usage-filter="${id}">${label}</button>`;
   const filterBar = compact
     ? ''
     : `<div class="sarah-usage-surface-filter" role="tablist" aria-label="Filter activity">
-        <button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === 'all' ? ' is-active' : ''}" data-sarah-usage-filter="all">All</button>
-        <button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === 'chat' ? ' is-active' : ''}" data-sarah-usage-filter="chat">Chat</button>
-        <button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === 'work' ? ' is-active' : ''}" data-sarah-usage-filter="work">Sarah Work</button>
+        ${filterBtn('all', 'All')}
+        ${filterBtn('chat', 'Chat')}
+        ${filterBtn('work', 'Work')}
+        ${filterBtn('voice', 'Voice')}
+        ${filterBtn('research', 'Research')}
+        ${filterBtn('documents', 'Docs')}
       </div>`;
   if (!rows.length) {
     return `<section class="sarah-plan-usage-history" aria-labelledby="sarahUsageHistoryTitle">
       <h3 class="sarah-plan-usage-history-title" id="sarahUsageHistoryTitle">Recent activity</h3>
       ${filterBar}
-      <p class="sarah-plan-usage-meta">${
-        surfaceFilter === 'work'
-          ? 'No Sarah Work credit usage this period yet.'
-          : surfaceFilter === 'chat'
-            ? 'No chat credit usage this period yet.'
-            : 'No credit usage recorded this period yet. Chat with Sarah to see activity here.'
-      }</p>
+      <p class="sarah-plan-usage-meta">${escapeHtml(sarahUsageEmptyActivityCopy(surfaceFilter))}</p>
     </section>`;
   }
   const list = rows
@@ -15026,8 +15468,10 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
           ${preview ? `<span class="sarah-plan-usage-history-preview">${escapeHtml(preview)}</span>` : ''}
           <span class="sarah-plan-usage-history-when">${escapeHtml(when)}</span>
         </span>
-        <span class="sarah-plan-usage-history-credits">−${escapeHtml(credits)}</span>
-        ${sessionBtn}
+        <span class="sarah-plan-usage-history-aside">
+          <span class="sarah-plan-usage-history-credits">−${escapeHtml(credits)}</span>
+          ${sessionBtn}
+        </span>
       </li>`;
     })
     .join('');
@@ -15133,8 +15577,10 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       ? ` Renews ${new Date(snap.renewalDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}.`
       : '';
   const periodLabel = snap.periodKey ? snap.periodKey.replace(/^(month_|period_)/, '').replace('_', ' → ') : 'This period';
+  const badge = sarahUsageMeteringBadgeLabel(snap);
+  const available = sarahUsageAvailableCredits(snap);
   const modeHint =
-    snap.enforcementMode === 'enforce' || snap.meteringMode === 'enforce'
+    sarahUsageEnforcementLive(snap)
       ? 'Live enforcement — Sarah pauses when monthly allowance and top-ups are used up.'
       : snap.meteringMode === 'shadow'
         ? 'Preview metering — limits are recorded but not enforced. Unused monthly credits expire each billing period.'
@@ -15153,27 +15599,15 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
           ? 'You have used 95%+ of your monthly allowance.'
           : snap.usageAlert === 'approaching_80'
             ? 'You have used 80%+ of your monthly allowance.'
-            : '';
-
-  const rows = `
-    <div class="sarah-plan-usage-rows">
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Monthly allowance</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyAllowance))}</span>
-      </div>
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Used this period</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
-      </div>
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Remaining</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyRemaining))}</span>
-      </div>
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Top-up balance</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.topUp))}</span>
-      </div>
-    </div>`;
+            : snap.usageAlert === 'approaching_50'
+              ? 'You have used about half of your monthly allowance.'
+              : '';
+  const alertClass =
+    snap.usageAlert === 'exhausted' || snap.creditsBlocked
+      ? ' is-critical'
+      : snap.usageAlert === 'approaching_50'
+        ? ' is-soft'
+        : '';
 
   const meter = `
     <div class="sarah-plan-usage-meter" role="presentation">
@@ -15182,13 +15616,60 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       </div>
     </div>
     <p class="sarah-plan-usage-meta">${escapeHtml(String(pct))}% of monthly allowance · ${escapeHtml(periodLabel)}${escapeHtml(renewalBit)}${shadowNote ? ` — ${escapeHtml(shadowNote.trim())}` : ''}</p>
-    ${alertCopy ? `<p class="sarah-plan-usage-alert${snap.usageAlert === 'exhausted' || snap.creditsBlocked ? ' is-critical' : ''}">${escapeHtml(alertCopy)}</p>` : ''}`;
+    ${alertCopy ? `<p class="sarah-plan-usage-alert${alertClass}">${escapeHtml(alertCopy)}</p>` : ''}`;
+
+  const secondaryRows = `
+    <div class="sarah-plan-usage-rows sarah-plan-usage-rows--secondary">
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Used this period</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Monthly allowance</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyAllowance))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Plan credits left</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyRemaining))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Top-up balance</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.topUp))}</span>
+      </div>
+    </div>`;
+
+  const compactRows = `
+    <div class="sarah-plan-usage-rows">
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Available</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(available))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Used this period</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
+      </div>
+    </div>`;
+
+  const hero =
+    compact
+      ? ''
+      : `<header class="sarah-plan-usage-hero">
+      <span class="sarah-plan-usage-badge ${badge.mod}">${escapeHtml(badge.text)}</span>
+      <p class="sarah-plan-usage-tier"><strong>${escapeHtml(snap.tierName || 'Sarah Free')}</strong></p>
+      <div class="sarah-plan-usage-hero-stat">
+        <span class="sarah-plan-usage-hero-value">${escapeHtml(formatSarahCredits(available))}</span>
+        <span class="sarah-plan-usage-hero-caption">AI credits available now</span>
+        <span class="sarah-plan-usage-hero-sub">Plan remainder plus any top-up balance</span>
+      </div>
+      ${meter}
+    </header>`;
 
   const history = buildSarahPlanUsageHistoryMarkup(snap, {
     limit: compact ? 5 : 30,
     compact,
     surfaceFilter: compact ? 'all' : sarahUsageSurfaceFilter,
   });
+  const guide = compact ? '' : buildSarahUsageCreditsGuideMarkup();
   const actions = compact
     ? ''
     : `<div class="sarah-plan-usage-actions">
@@ -15197,12 +15678,22 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       </div>
       <p class="sarah-plan-usage-meta sarah-plan-usage-topup-note">Top-up credits stay on your account separately from your monthly plan allowance. Non-refundable once used (preview terms).</p>`;
 
-  return `
-    <article class="sarah-plan-usage-card${compact ? ' sarah-plan-usage-card--compact' : ''}">
-      ${compact ? '' : `<span class="sarah-plan-usage-badge">${snap.enforcementMode === 'enforce' ? 'Live enforcement' : 'Metered usage'}</span>`}
+  if (compact) {
+    return `
+    <article class="sarah-plan-usage-card sarah-plan-usage-card--compact">
       <p class="sarah-plan-usage-tier"><strong>${escapeHtml(snap.tierName || 'Sarah Free')}</strong></p>
       ${meter}
-      ${rows}
+      ${compactRows}
+      ${history}
+      <p class="sarah-plan-usage-meta">${escapeHtml(modeHint)}</p>
+    </article>`;
+  }
+
+  return `
+    <article class="sarah-plan-usage-card">
+      ${hero}
+      ${secondaryRows}
+      ${guide}
       ${history}
       <p class="sarah-plan-usage-meta">${escapeHtml(modeHint)}</p>
       ${actions}
@@ -15309,7 +15800,7 @@ function bindSarahPlanUsageActions(host) {
   host?.querySelectorAll('[data-sarah-usage-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.getAttribute('data-sarah-usage-filter') || 'all';
-      if (!['all', 'chat', 'work'].includes(next)) return;
+      if (!SARAH_USAGE_SURFACE_FILTERS.includes(next)) return;
       sarahUsageSurfaceFilter = next;
       void refreshSarahPlanUsageUi(['billing']);
     });
@@ -15343,6 +15834,7 @@ async function refreshSarahPlanUsageUi(surfaces) {
   }
 
   if (want.has('billing')) {
+    updateSarahBillingPanelLead(snap);
     const el = document.getElementById('msBillingUsage');
     if (el) {
       el.innerHTML = buildSarahPlanUsageMarkup(snap, { variant: 'full' });
@@ -15712,8 +16204,11 @@ function activateView() {
       stopDiscoverHeroAutoplay();
     }
     if (route === 'discover-company') {
-      const { companyId } = parseLocationHash();
-      renderCompanyDetail(companyId);
+      const { companyId, companySub, reviewId } = parseLocationHash();
+      if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
+      else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
+      else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+      else renderCompanyDetail(companyId);
     }
     if (route === 'profile') {
       const { profilePanel, profileKind } = parseLocationHash();
@@ -15757,6 +16252,24 @@ function bumpCompanyFollowerCount(companyId, delta) {
   const company = discoverFind(companyId);
   if (!company) return;
   setCompanyFollowerCount(companyId, (Number(company.followerCount) || 0) + delta);
+}
+
+/** Follower label on cards/profiles — never below 1 when the signed-in user follows (server counts can lag). */
+function resolveCompanyFollowerCount(companyId) {
+  const company = discoverFind(companyId);
+  let n = Math.max(0, Number(company?.followerCount) || 0);
+  if (discoverLiveActive() && isCompanyFollowed(companyId)) n = Math.max(n, 1);
+  return n;
+}
+
+async function refreshCompanyFollowerCountFromServer(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id || !discoverLiveActive() || !window.SarahLive?.fetchDiscoverCompany) return;
+  const res = await window.SarahLive.fetchDiscoverCompany(id);
+  const fc = res.data?.company?.followerCount;
+  if (res.error || fc == null) return;
+  setCompanyFollowerCount(id, fc);
+  if (isCompanyFollowed(id) && Number(fc) < 1) setCompanyFollowerCount(id, 1);
 }
 
 function profileHashFor(kind, panel) {
@@ -16011,19 +16524,41 @@ function renderProfileBusinessAccountSections() {
   host.querySelectorAll('[data-profile-biz-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const action = btn.getAttribute('data-profile-biz-action');
-      if (!action || action === 'none' || action === 'disabled' || action === 'mock') return;
+      if (!action || action === 'none' || action === 'disabled') return;
       handleProfileAccountAction(action);
     });
   });
 }
 
 async function handleProfileAccountAction(action) {
+  const goHomePanel = (panel) => {
+    setRoute('home');
+    setMySarahPanel(panel);
+    closeMsDrawer();
+  };
   switch (action) {
     case 'knowledge':
-      setMySarahPanel('knowledge');
+    case 'personalisation':
+    case 'activity-perms':
+      goHomePanel('knowledge');
+      break;
+    case 'organisations':
+    case 'bookings':
+    case 'connections':
+      goHomePanel('organisations');
+      if (action === 'bookings') {
+        showProtoToast('Bookings appear here when a business confirms them.');
+      }
       break;
     case 'billing':
-      setMySarahPanel('billing');
+    case 'payment-methods':
+    case 'billing-history':
+      goHomePanel('billing');
+      if (action === 'payment-methods') {
+        showProtoToast('Add a payment method when you upgrade your plan.');
+      } else if (action === 'billing-history') {
+        showProtoToast('Invoices will appear here after your first paid plan.');
+      }
       break;
     case 'notif-prefs':
       openSnaPrefsSheet();
@@ -16035,7 +16570,73 @@ async function handleProfileAccountAction(action) {
       setRoute('chats');
       break;
     case 'discover':
+    case 'reviews':
       setRoute('discover');
+      if (action === 'reviews') showProtoToast('Open a business on Discover to leave a review.');
+      break;
+    case 'personal-info':
+      setRoute('register-details');
+      break;
+    case 'security':
+      openProfileAccountDetailSheet('Login & security', `
+        <p>Sign-in is managed with your Sarah account. Use <strong>Forgot password</strong> on the sign-in screen to reset your password.</p>
+        <p>For extra protection, use a unique password and keep this device signed out on shared computers.</p>`, {
+        primaryLabel: 'Go to sign-in',
+        onPrimary: () => setRoute('auth'),
+      });
+      break;
+    case 'privacy':
+      openProfileAccountDetailSheet('Privacy controls', `
+        <p>Your <strong>Status</strong> posts use the audience you pick when you create them (public, connections, or only you).</p>
+        <p>Business subscriptions never share your details until you approve a consent prompt.</p>`);
+      break;
+    case 'blocked':
+      openProfileAccountDetailSheet('Blocked accounts', `
+        <p>You have not blocked anyone on Sarah App yet.</p>
+        <p>Blocked accounts cannot message you or see your status updates.</p>`);
+      break;
+    case 'data-access':
+      openProfileAccountDetailSheet('Data access & deletion', `
+        <p>To export your Sarah data or request account deletion, email <strong>support@ziricai.com</strong> from the address on your account.</p>
+        <p>We will confirm your identity before processing the request.</p>`);
+      break;
+    case 'sarah-status':
+      void refreshSarahPlanUsageUi(['account']);
+      openProfileAccountDetailSheet('Personal Sarah status', `
+        <p>Personal Sarah is active on your account. Plan usage is shown at the top of this Account screen.</p>
+        <p>Use <strong>My Knowledge</strong> to control what Sarah remembers, and <strong>Notification preferences</strong> for alerts.</p>`, {
+        primaryLabel: 'Open My Knowledge',
+        onPrimary: () => goHomePanel('knowledge'),
+      });
+      break;
+    case 'biz-sarah-status':
+      openProfileAccountDetailSheet('Business Sarah status', `
+        <p>Business Sarah is your professional assistant — separate from Personal Sarah.</p>
+        <p>Connect organisations from Discover or My Organisations to unlock business workflows.</p>`, {
+        primaryLabel: 'My Organisations',
+        onPrimary: () => goHomePanel('organisations'),
+      });
+      break;
+    case 'biz-knowledge':
+      openProfileAccountDetailSheet('Business My Knowledge', `
+        <p>Professional knowledge helps Business Sarah answer on your behalf.</p>
+        <p>Use My Knowledge on your personal account today; business-specific editors ship with Business Profile (BP-01).</p>`, {
+        primaryLabel: 'Personal My Knowledge',
+        onPrimary: () => goHomePanel('knowledge'),
+      });
+      break;
+    case 'biz-verification':
+      openProfileAccountDetailSheet('Verification', `
+        <p>Verify your email and phone on your personal account first.</p>
+        <p>Professional verification for public Business Profiles is reviewed by Ziricai.</p>`, {
+        primaryLabel: 'Personal information',
+        onPrimary: () => setRoute('register-details'),
+      });
+      break;
+    case 'biz-visibility':
+      openProfileAccountDetailSheet('Profile visibility', `
+        <p>Your public Business Profile shows the headline, bio, and updates you publish here.</p>
+        <p>Private billing and Business Sarah settings stay on this Account tab only.</p>`);
       break;
     case 'sign-out':
       if (window.SarahLive?.signOut) {
@@ -16047,6 +16648,7 @@ async function handleProfileAccountAction(action) {
       }
       break;
     default:
+      openProfileAccountDetailSheet('Settings', '<p>This section is not available yet.</p>');
       break;
   }
 }
@@ -16081,7 +16683,7 @@ function renderProfileAccountSections() {
   host.querySelectorAll('[data-profile-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const action = btn.getAttribute('data-profile-action');
-      if (!action || action === 'none' || action === 'disabled' || action === 'mock') return;
+      if (!action || action === 'none' || action === 'disabled') return;
       handleProfileAccountAction(action);
     });
   });
@@ -16413,10 +17015,31 @@ const DISCOVER_SVG = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-4.2-8.8-7.4C1.5 11 2.6 7.5 5.8 6.4c1.8-.7 3.7-.2 5 1.3 1.3-1.5 3.2-2 5-1.3 3.2 1.1 4.3 4.6 2.6 7.2C18.5 16.8 12 21 12 21z"/></svg>',
 };
 
+function companyDiscoverHash(companyId, sub = 'profile', reviewId = '') {
+  const base = `discover/${encodeURIComponent(String(companyId || '').trim())}`;
+  if (sub === 'reviews') return `${base}/reviews`;
+  if (sub === 'review' && reviewId) return `${base}/reviews/${encodeURIComponent(reviewId)}`;
+  if (sub === 'gallery') return `${base}/gallery`;
+  return base;
+}
+
 function openDiscoverCompany(id) {
   if (!id) return;
-  location.hash = `discover/${id}`;
+  location.hash = companyDiscoverHash(id, 'profile');
 }
+
+function openCompanyReviewsPage(companyId, reviewId) {
+  if (!companyId) return;
+  location.hash = reviewId
+    ? companyDiscoverHash(companyId, 'review', reviewId)
+    : companyDiscoverHash(companyId, 'reviews');
+}
+
+function openCompanyGalleryPage(companyId) {
+  if (!companyId) return;
+  location.hash = companyDiscoverHash(companyId, 'gallery');
+}
+
 globalThis.openDiscoverCompany = openDiscoverCompany;
 
 /**
@@ -16432,7 +17055,21 @@ function discoverLiveActive() {
 const LIVE_FOLLOWING_STATES = new Set(['following', 'subscribed', 'connect_requested', 'connected']);
 
 /** snId → { state, grantId } for the signed-in user (empty when signed out). */
-const liveConnections = { loaded: false, loading: false, bySnId: new Map() };
+const liveConnections = { loaded: false, loading: false, bySnId: new Map(), _promise: null };
+
+function paintFollowButton(btn, following) {
+  if (!btn) return;
+  btn.classList.toggle('is-active', Boolean(following));
+  btn.textContent = following ? 'Following' : 'Follow';
+}
+
+function syncDiscoverFollowButtons() {
+  document.querySelectorAll('[data-follow-company]').forEach((btn) => {
+    const id = btn.getAttribute('data-follow-company');
+    if (!id) return;
+    paintFollowButton(btn, isCompanyFollowed(id));
+  });
+}
 
 function liveSnIdForCompany(companyId) {
   if (!discoverLiveActive()) return null;
@@ -16629,24 +17266,37 @@ function applyLiveConnection(connection) {
 }
 
 async function refreshLiveConnections() {
-  if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.() || liveConnections.loading) return;
+  if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.()) return;
+  if (liveConnections._promise) return liveConnections._promise;
   liveConnections.loading = true;
-  const res = await window.SarahLive.fetchConnections();
-  liveConnections.loading = false;
-  liveConnections.loaded = true;
-  if (res.error) return;
-  liveConnections.bySnId.clear();
-  const myOrgsFresh = liveMyOrgs.loaded; // a bulk reload is not a relationship change
-  (res.connections || []).forEach(applyLiveConnection);
-  liveMyOrgs.loaded = myOrgsFresh;
-  sub01RefreshSurfaces();
+  liveConnections._promise = (async () => {
+    try {
+      const res = await window.SarahLive.fetchConnections();
+      liveConnections.loaded = true;
+      if (res.error) return;
+      liveConnections.bySnId.clear();
+      const myOrgsFresh = liveMyOrgs.loaded;
+      (res.connections || []).forEach(applyLiveConnection);
+      liveMyOrgs.loaded = myOrgsFresh;
+      sub01RefreshSurfaces();
+      syncDiscoverFollowButtons();
+    } finally {
+      liveConnections.loading = false;
+      liveConnections._promise = null;
+    }
+  })();
+  return liveConnections._promise;
 }
 
 /** Load relationships once per sign-in (kicked from Discover / detail / My Organisations renders). */
 function ensureLiveConnectionsFresh() {
-  if (liveConnections.loaded || liveConnections.loading) return;
+  void ensureLiveConnectionsLoaded();
+}
+
+async function ensureLiveConnectionsLoaded() {
   if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.()) return;
-  void refreshLiveConnections();
+  if (liveConnections.loaded) return;
+  await refreshLiveConnections();
 }
 
 function resetLiveConnections() {
@@ -16654,6 +17304,7 @@ function resetLiveConnections() {
   liveConnections.loaded = false;
   liveConnections.loading = false;
   liveConnections.bySnId.clear();
+  liveConnections._promise = null;
 }
 
 function requireLiveSignIn(actionLabel) {
@@ -16682,27 +17333,52 @@ async function handleFollowToggle(btn, companyId) {
   if (!requireLiveSignIn('follow businesses')) return;
   const wasFollowing = isCompanyFollowed(companyId);
   const wasSubscribed = liveRelationState(companyId) === 'subscribed';
-  btn.disabled = true;
+  let rollback = null;
+  if (!wasSubscribed) {
+    rollback = liveConnections.bySnId.get(company.snId) || null;
+    const optimisticFollowing = !wasFollowing;
+    if (optimisticFollowing) {
+      liveConnections.bySnId.set(company.snId, {
+        state: 'following',
+        grantId: rollback?.grantId || null,
+      });
+    } else {
+      liveConnections.bySnId.delete(company.snId);
+    }
+    paintFollowButton(btn, optimisticFollowing);
+    if (optimisticFollowing && !wasFollowing) bumpCompanyFollowerCount(companyId, 1);
+    else if (!optimisticFollowing && wasFollowing) bumpCompanyFollowerCount(companyId, -1);
+    syncDiscoverFollowButtons();
+  }
   let res;
   if (wasSubscribed) {
-    // Unfollowing a subscription first ends the subscription (consent is revoked), then the follow.
+    btn.disabled = true;
     const prev = liveConnections.bySnId.get(company.snId);
     res = await window.SarahLive.unsubscribeFromEntity(company.snId, prev?.grantId || null);
     if (!res.error) res = await window.SarahLive.setEntityRelationship(company.snId, 'unfollow');
+    btn.disabled = false;
   } else {
     res = await window.SarahLive.setEntityRelationship(company.snId, wasFollowing ? 'unfollow' : 'follow');
   }
-  btn.disabled = false;
   if (res.error) {
+    if (rollback !== null) {
+      if (rollback) liveConnections.bySnId.set(company.snId, rollback);
+      else liveConnections.bySnId.delete(company.snId);
+      paintFollowButton(btn, wasFollowing);
+      const nowFollowing = isCompanyFollowed(companyId);
+      if (nowFollowing !== wasFollowing) bumpCompanyFollowerCount(companyId, wasFollowing ? 1 : -1);
+      syncDiscoverFollowButtons();
+    }
     showProtoToast(res.error);
     return;
   }
   applyLiveConnection(res.connection);
   if (!res.connection?.state || res.connection.state === 'discovered') liveConnections.bySnId.delete(company.snId);
   const isNowFollowing = isCompanyFollowed(companyId);
-  if (isNowFollowing && !wasFollowing) bumpCompanyFollowerCount(companyId, 1);
-  else if (!isNowFollowing && wasFollowing) bumpCompanyFollowerCount(companyId, -1);
+  paintFollowButton(btn, isNowFollowing);
+  syncDiscoverFollowButtons();
   showProtoToast(wasFollowing ? `Unfollowed ${company.name}` : `Following ${company.name}`);
+  void refreshCompanyFollowerCountFromServer(companyId);
   sub01RefreshSurfaces();
 }
 
@@ -16758,12 +17434,24 @@ function mapLiveDiscoverCard(card) {
     description: card.shortDescription || '',
     address: card.address || card.location || '',
     locationLabel: card.location || '',
-    verified: Boolean(card.verified),
+    verified: true,
     image: cover,
     imageFallback: listingFallback,
     avatar: logo,
     gallery: (card.gallery || [])
-      .map((g) => resolveListingMediaUrl(typeof g === 'string' ? g : g.imageUrl))
+      .map((g) => {
+        if (typeof g === 'string') {
+          const imageUrl = resolveListingMediaUrl(g);
+          return imageUrl ? { imageUrl, caption: null, id: null } : null;
+        }
+        const imageUrl = resolveListingMediaUrl(g.imageUrl || g.src);
+        if (!imageUrl) return null;
+        return {
+          imageUrl,
+          caption: g.caption ? String(g.caption).trim().slice(0, 160) : null,
+          id: g.id ? String(g.id) : null,
+        };
+      })
       .filter(Boolean),
     products: (card.products || []).map((p) => ({
       id: p.id || p.name,
@@ -16906,7 +17594,13 @@ async function refreshLiveDiscover() {
   }
   const route = parseLocationHash().route;
   if (route === 'discover') renderDiscover();
-  else if (route === 'discover-company') renderCompanyDetail(parseLocationHash().companyId);
+  else if (route === 'discover-company') {
+    const { companyId, companySub, reviewId } = parseLocationHash();
+    if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
+    else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
+    else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+    else renderCompanyDetail(companyId);
+  }
   if (liveDiscover.pendingRefetch || liveDiscoverFetchStale()) {
     liveDiscover.pendingRefetch = false;
     void refreshLiveDiscover();
@@ -17391,7 +18085,16 @@ function renderDiscover() {
 
   const live = discoverLiveActive();
   ensureLiveDiscoverFresh();
-  ensureLiveConnectionsFresh();
+  const signedInLive = live && window.SarahLive?.isSignedIn?.();
+  if (signedInLive && !liveConnections.loaded) {
+    gridHost.innerHTML = buildDiscoverGridSkeletonHtml();
+    gridHost.classList.add('is-loading');
+    void ensureLiveConnectionsLoaded().then(() => {
+      if (parseLocationHash().route === 'discover') renderDiscover();
+    });
+    startDiscoverHeroAutoplay();
+    return;
+  }
 
   catsHost.innerHTML = discoverCategoriesSource().map(
     (cat) => `
@@ -17443,12 +18146,12 @@ function renderDiscover() {
         <button type="button" class="discover-card-fav" data-fav-toggle aria-label="Save">${DISCOVER_SVG.heart}</button>
       </div>
       <div class="discover-card-body">
-        <h2 class="discover-card-title">${escapeHtml(c.name)}${c.verified ? ` ${verifiedBadge}` : ''}</h2>
+        <h2 class="discover-card-title"><span class="discover-card-name">${escapeHtml(c.name)}</span>${c.verified ? verifiedBadge : ''}</h2>
         <p class="discover-card-meta">
           ${DISCOVER_SVG.star}
           <span>${escapeHtml(String(c.rating ?? '—'))}(${escapeHtml(String(c.reviewCount ?? 0))})</span>
           <span class="discover-card-meta-sep" aria-hidden="true">|</span>
-          <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(c.id)}">${escapeHtml(formatFollowerLabel(c.followerCount ?? 0))}</span>
+          <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(c.id)}">${escapeHtml(formatFollowerLabel(resolveCompanyFollowerCount(c.id)))}</span>
         </p>
       </div>
       <div class="discover-card-actions">
@@ -17514,7 +18217,19 @@ function renderDiscover() {
   });
 }
 
-const tenantReviewsUi = { draftRating: 0 };
+const tenantReviewsUi = { draftRating: 0, companyId: '' };
+
+function readTenantReviewDraftRating(mount) {
+  if (!mount) return tenantReviewsUi.draftRating || 0;
+  const picker = mount.querySelector('#tenantReviewStarPicker');
+  const fromAttr = Number(picker?.getAttribute('data-draft-rating'));
+  if (Number.isFinite(fromAttr) && fromAttr >= 1) return fromAttr;
+  let max = 0;
+  picker?.querySelectorAll('.tenant-review-star.is-on').forEach((btn) => {
+    max = Math.max(max, Number(btn.getAttribute('data-star-value')) || 0);
+  });
+  return max || tenantReviewsUi.draftRating || 0;
+}
 
 function formatTenantReviewTime(iso) {
   if (!iso) return '';
@@ -17560,11 +18275,15 @@ function renderTenantReviewReplyLine(reply) {
   </div>`;
 }
 
-function renderTenantReviewCard(review) {
+function renderTenantReviewCard(review, { feed = false, companyId = '' } = {}) {
   const avatar = escapeHtml(review.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()));
   const likeLabel = review.likeCount ? `Like · ${review.likeCount}` : 'Like';
   const repliesHtml = (review.replies || []).map((r) => renderTenantReviewReplyLine(r)).join('');
-  return `<article class="tenant-review-card" data-review-id="${escapeHtml(review.reviewId)}">
+  const threadLink =
+    feed && companyId
+      ? `<button type="button" class="tenant-review-thread-link" data-open-review-thread="${escapeHtml(review.reviewId)}">View this review</button>`
+      : '';
+  return `<article class="tenant-review-card${feed ? ' tenant-review-card--feed' : ''}" data-review-id="${escapeHtml(review.reviewId)}">
     <div class="feed-comment">
       <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="32" height="32" loading="lazy" />
       <div class="feed-comment-main">
@@ -17580,11 +18299,12 @@ function renderTenantReviewCard(review) {
           <button type="button" class="feed-comment-action" data-tenant-review-reply="${escapeHtml(review.reviewId)}">Reply</button>
           <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(review.createdAt))}</span>
         </div>
-        ${repliesHtml}
-        <div class="tenant-review-reply-compose is-hidden" data-reply-compose-for="${escapeHtml(review.reviewId)}">
+        ${feed ? '' : repliesHtml}
+        ${!feed ? `<div class="tenant-review-reply-compose is-hidden" data-reply-compose-for="${escapeHtml(review.reviewId)}">
           <input type="text" class="tenant-review-reply-input" placeholder="Write a reply…" maxlength="800" aria-label="Reply to review" />
           <button type="button" class="btn btn-secondary btn-sm" data-tenant-review-reply-send="${escapeHtml(review.reviewId)}">Post</button>
-        </div>
+        </div>` : ''}
+        ${threadLink}
       </div>
     </div>
   </article>`;
@@ -17600,44 +18320,56 @@ function applyTenantReviewStatsToCompany(companyId, stats) {
 
 function bindTenantReviewInteractions(mount, companyId) {
   if (!mount) return;
+  tenantReviewsUi.companyId = String(companyId || '');
   mount.querySelectorAll('.tenant-review-stars--interactive [data-star-value]').forEach((btn) => {
     btn.addEventListener('click', () => {
       tenantReviewsUi.draftRating = Number(btn.getAttribute('data-star-value')) || 0;
       const host = mount.querySelector('#tenantReviewStarPicker');
-      if (host) host.innerHTML = renderTenantStarIcons(tenantReviewsUi.draftRating, { interactive: true });
+      if (host) {
+        host.setAttribute('data-draft-rating', String(tenantReviewsUi.draftRating));
+        host.innerHTML = renderTenantStarIcons(tenantReviewsUi.draftRating, { interactive: true });
+      }
       bindTenantReviewInteractions(mount, companyId);
     });
   });
 
-  mount.querySelector('#tenantReviewSubmit')?.addEventListener('click', async () => {
-    if (!window.SarahLive?.submitTenantReview) {
-      showProtoToast?.('Sign in on production to post reviews.');
-      return;
-    }
-    if (!window.SarahLive.isSignedIn?.()) {
-      showProtoToast?.('Sign in to post a review.');
-      return;
-    }
-    const rating = tenantReviewsUi.draftRating;
-    const body = mount.querySelector('#tenantReviewBody')?.value?.trim() || '';
-    if (rating < 1) {
-      showProtoToast?.('Tap a star rating first.');
-      return;
-    }
-    if (!body) {
-      showProtoToast?.('Write a short comment for your review.');
-      return;
-    }
-    const res = await window.SarahLive.submitTenantReview(companyId, { rating, body });
-    if (res.error) {
-      showProtoToast?.(res.error);
-      return;
-    }
-    tenantReviewsUi.draftRating = 0;
-    showProtoToast?.('Review posted. Thank you!');
-    applyTenantReviewStatsToCompany(companyId, res.data?.stats || res.stats);
-    void paintCompanyReviews(companyId);
-  });
+  const submitBtn = mount.querySelector('#tenantReviewSubmit');
+  if (submitBtn && submitBtn.dataset.reviewSubmitBound !== '1') {
+    submitBtn.dataset.reviewSubmitBound = '1';
+    submitBtn.addEventListener('click', async () => {
+      if (!window.SarahLive?.submitTenantReview) {
+        showProtoToast?.('Sign in on production to post reviews.');
+        return;
+      }
+      if (!window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to post a review.');
+        return;
+      }
+      const rating = readTenantReviewDraftRating(mount);
+      const body = mount.querySelector('#tenantReviewBody')?.value?.trim() || '';
+      if (rating < 1) {
+        showProtoToast?.('Tap a star rating first.');
+        return;
+      }
+      if (!body) {
+        showProtoToast?.('Write a short comment for your review.');
+        return;
+      }
+      submitBtn.disabled = true;
+      const res = await window.SarahLive.submitTenantReview(companyId, { rating, body });
+      submitBtn.disabled = false;
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      tenantReviewsUi.draftRating = 0;
+      mount.querySelector('#tenantReviewStarPicker')?.setAttribute('data-draft-rating', '0');
+      showProtoToast?.('Review posted. Thank you!');
+      const stats = res.data?.stats || res.stats;
+      applyTenantReviewStatsToCompany(companyId, stats);
+      void paintCompanyReviews(companyId);
+    });
+  }
 
   mount.querySelectorAll('[data-tenant-review-like]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -17712,7 +18444,7 @@ async function paintCompanyReviews(companyId) {
   mount.innerHTML = '<p class="company-reviews-loading">Loading reviews…</p>';
   let pack = null;
   if (liveReviews) {
-    const res = await window.SarahLive.fetchTenantReviews(companyId);
+    const res = await window.SarahLive.fetchTenantReviews(companyId, { limit: 1 });
     if (res.error) {
       mount.innerHTML = `<p class="company-reviews-empty">${escapeHtml(String(res.error))}</p>`;
       return;
@@ -17723,25 +18455,382 @@ async function paintCompanyReviews(companyId) {
   }
   const stats = pack.stats || { avgRating: null, reviewCount: 0 };
   const reviews = Array.isArray(pack.reviews) ? pack.reviews : [];
+  const latest = reviews[0] || null;
   applyTenantReviewStatsToCompany(companyId, stats);
   const signedIn = Boolean(window.SarahLive?.isSignedIn?.());
+  const totalReviews = Number(pack.total ?? stats.reviewCount ?? reviews.length) || 0;
   const composeBlock = signedIn
     ? `<div class="tenant-review-compose-card">
         <p class="company-section-lead">Rate this business and share your experience.</p>
         <div id="tenantReviewStarPicker">${renderTenantStarIcons(tenantReviewsUi.draftRating || 0, { interactive: true })}</div>
         <textarea id="tenantReviewBody" class="tenant-review-body-input" rows="3" placeholder="What was great? What could be better?" maxlength="2000"></textarea>
-        <button type="button" class="btn btn-primary" id="tenantReviewSubmit">Post review</button>
+        <div class="tenant-review-compose-actions">
+          <button type="button" class="btn btn-primary" id="tenantReviewSubmit">Post review</button>
+          <button type="button" class="btn btn-secondary" id="tenantReviewViewAll">View reviews</button>
+        </div>
       </div>`
-    : '<p class="company-section-lead">Sign in to leave a star rating and comment.</p>';
+    : `<p class="company-section-lead">Sign in to leave a star rating and comment.</p>
+       <button type="button" class="btn btn-secondary tenant-review-view-all-standalone" id="tenantReviewViewAll">View reviews</button>`;
   mount.innerHTML = `
     <h2>Reviews</h2>
     <div class="company-reviews-summary">
       ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : '<span class="company-reviews-score">—</span>'}
-      <span class="company-reviews-count">${escapeHtml(String(stats.reviewCount || 0))} review${stats.reviewCount === 1 ? '' : 's'}</span>
+      <span class="company-reviews-count">${escapeHtml(String(totalReviews))} review${totalReviews === 1 ? '' : 's'}</span>
     </div>
     ${composeBlock}
-    <div class="tenant-review-list">${reviews.length ? reviews.map((r) => renderTenantReviewCard(r)).join('') : '<p class="company-reviews-empty">No reviews yet — be the first to share your experience.</p>'}</div>`;
+    <div class="tenant-review-list tenant-review-list--preview">
+      ${latest ? renderTenantReviewCard(latest, { companyId }) : '<p class="company-reviews-empty">No reviews yet — be the first to share your experience.</p>'}
+      ${totalReviews > 1 ? `<p class="company-reviews-more-hint"><button type="button" class="profile-link-btn" data-open-company-reviews="${escapeHtml(companyId)}">See all ${escapeHtml(String(totalReviews))} reviews</button></p>` : ''}
+    </div>`;
   bindTenantReviewInteractions(mount, companyId);
+  mount.querySelectorAll('#tenantReviewViewAll, [data-open-company-reviews]').forEach((btn) => {
+    btn.addEventListener('click', () => openCompanyReviewsPage(companyId));
+  });
+}
+
+async function ensureCompanyForDiscoverPage(companyId) {
+  let company = discoverFind(companyId);
+  if (discoverLiveActive() && companyId) {
+    if (!company) await fetchLiveDiscoverCompanyDetail(companyId);
+    company = discoverFind(companyId);
+  }
+  return company;
+}
+
+function renderDiscoverSubpageHeader(company, { title, backHash }) {
+  const name = escapeHtml(company?.name || 'Business');
+  return `<header class="company-subpage-head">
+    <button type="button" class="ui-back-btn ui-back-btn--plain company-subpage-back" data-company-sub-back="${escapeHtml(backHash || '')}" aria-label="Back">
+      <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <div class="company-subpage-head-text">
+      <h1>${name}</h1>
+      <p>${escapeHtml(title)}</p>
+    </div>
+  </header>`;
+}
+
+async function renderCompanyReviewsFeedPage(companyId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId) return;
+  root.innerHTML = '<div class="company-detail-body"><p>Loading reviews…</p></div>';
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  if (!company) {
+    root.innerHTML = '<div class="company-detail-body"><p>Company not found.</p></div>';
+    return;
+  }
+  const backHash = companyDiscoverHash(companyId, 'profile');
+  const res = window.SarahLive?.fetchTenantReviews
+    ? await window.SarahLive.fetchTenantReviews(companyId, { limit: 12, offset: 0 })
+    : { data: { reviews: [], stats: {}, total: 0, nextOffset: null } };
+  const pack = res.error ? { reviews: [], stats: {}, total: 0, nextOffset: null } : res.data || res;
+  const stats = pack.stats || {};
+  applyTenantReviewStatsToCompany(companyId, stats);
+  const reviews = Array.isArray(pack.reviews) ? pack.reviews : [];
+  root.innerHTML = `<div class="company-detail-body company-subpage company-subpage--reviews">
+    ${renderDiscoverSubpageHeader(company, { title: 'Reviews', backHash })}
+    <div class="company-reviews-summary company-reviews-summary--feed">
+      ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : ''}
+      <span class="company-reviews-count">${escapeHtml(String(pack.total ?? reviews.length))} reviews</span>
+    </div>
+    <div class="tenant-review-feed" id="tenantReviewFeed" data-review-offset="${escapeHtml(String(pack.nextOffset ?? ''))}" data-company-id="${escapeHtml(companyId)}" data-review-exhausted="${pack.nextOffset == null ? '1' : '0'}">
+      ${reviews.length ? reviews.map((r) => renderTenantReviewCard(r, { feed: true, companyId })).join('') : '<p class="company-reviews-empty">No reviews yet.</p>'}
+    </div>
+    <div id="tenantReviewFeedSentinel" class="tenant-review-feed-sentinel" aria-hidden="true"></div>
+    <p class="tenant-review-feed-loading hidden" id="tenantReviewFeedLoading" role="status">Loading more reviews…</p>
+  </div>`;
+  root.querySelector('[data-company-sub-back]')?.addEventListener('click', () => {
+    location.hash = backHash;
+  });
+  bindTenantReviewInteractions(root, companyId);
+  bindReviewThreadLinks(root, companyId);
+  bindTenantReviewFeedInfinite(root, companyId);
+}
+
+function bindReviewThreadLinks(root, companyId) {
+  if (!root) return;
+  root.querySelectorAll('[data-open-review-thread]').forEach((btn) => {
+    if (btn.dataset.threadBound === '1') return;
+    btn.dataset.threadBound = '1';
+    btn.addEventListener('click', () => {
+      openCompanyReviewsPage(companyId, btn.getAttribute('data-open-review-thread'));
+    });
+  });
+}
+
+async function appendTenantReviewFeedBatch(root, companyId) {
+  const feed = root.querySelector('#tenantReviewFeed');
+  if (!feed || feed.dataset.reviewExhausted === '1' || feed.dataset.loading === '1') return false;
+  const offsetRaw = feed.getAttribute('data-review-offset');
+  const offset = Number(offsetRaw);
+  if (!Number.isFinite(offset) || !window.SarahLive?.fetchTenantReviews) return false;
+  feed.dataset.loading = '1';
+  root.querySelector('#tenantReviewFeedLoading')?.classList.remove('hidden');
+  const more = await window.SarahLive.fetchTenantReviews(companyId, { limit: 12, offset });
+  feed.dataset.loading = '0';
+  root.querySelector('#tenantReviewFeedLoading')?.classList.add('hidden');
+  if (more.error) return false;
+  const p = more.data || more;
+  const batch = p.reviews || [];
+  if (batch.length) {
+    feed.querySelector('.company-reviews-empty')?.remove();
+    batch.forEach((r) => {
+      feed.insertAdjacentHTML('beforeend', renderTenantReviewCard(r, { feed: true, companyId }));
+    });
+  }
+  if (p.nextOffset != null) {
+    feed.setAttribute('data-review-offset', String(p.nextOffset));
+    feed.dataset.reviewExhausted = '0';
+  } else {
+    feed.dataset.reviewExhausted = '1';
+  }
+  bindTenantReviewInteractions(root, companyId);
+  bindReviewThreadLinks(root, companyId);
+  return batch.length > 0;
+}
+
+function bindTenantReviewFeedInfinite(root, companyId) {
+  const feed = root.querySelector('#tenantReviewFeed');
+  const sentinel = root.querySelector('#tenantReviewFeedSentinel');
+  if (!feed || !sentinel) return;
+  if (feed.dataset.infiniteBound === '1') return;
+  feed.dataset.infiniteBound = '1';
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      void appendTenantReviewFeedBatch(root, companyId);
+    },
+    { root: null, rootMargin: '280px 0px' }
+  );
+  io.observe(sentinel);
+}
+
+async function renderCompanyReviewThreadPage(companyId, reviewId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId || !reviewId) {
+    openCompanyReviewsPage(companyId);
+    return;
+  }
+  root.innerHTML = '<div class="company-detail-body"><p>Loading review…</p></div>';
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  const res = window.SarahLive?.fetchTenantReviews
+    ? await window.SarahLive.fetchTenantReviews(companyId, { reviewId })
+    : null;
+  const pack = res?.error ? null : res?.data || res;
+  const review = pack?.reviews?.[0];
+  if (!company || !review) {
+    root.innerHTML = '<div class="company-detail-body"><p>Review not found.</p></div>';
+    return;
+  }
+  const backHash = companyDiscoverHash(companyId, 'reviews');
+  root.innerHTML = `<div class="company-detail-body company-subpage company-subpage--review-thread">
+    ${renderDiscoverSubpageHeader(company, { title: 'Review', backHash })}
+    <div class="tenant-review-thread">
+      ${renderTenantReviewCard(review, { companyId })}
+    </div>
+    <button type="button" class="btn btn-ghost company-subpage-back-list" data-company-sub-back="${escapeHtml(backHash)}">← All reviews</button>
+  </div>`;
+  root.querySelectorAll('[data-company-sub-back]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      location.hash = btn.getAttribute('data-company-sub-back') || backHash;
+    });
+  });
+  bindTenantReviewInteractions(root, companyId);
+}
+
+async function renderCompanyGalleryFeedPage(companyId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId) return;
+  root.innerHTML = '<div class="company-detail-body"><p>Loading gallery…</p></div>';
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  if (!company) {
+    root.innerHTML = '<div class="company-detail-body"><p>Company not found.</p></div>';
+    return;
+  }
+  const backHash = companyDiscoverHash(companyId, 'profile');
+  const fallbackPosts = getCompanyGalleryItems(company).map((row, i) => ({
+    postId: `local_${i}`,
+    imageUrl: row.imageUrl,
+    caption: row.caption || null,
+    likeCount: 0,
+    commentCount: 0,
+    viewerLiked: false,
+  }));
+  let posts = fallbackPosts;
+  let nextOffset = fallbackPosts.length;
+  if (window.SarahLive?.fetchCompanyGalleryPosts) {
+    const res = await window.SarahLive.fetchCompanyGalleryPosts(companyId, { offset: 0, limit: 8 });
+    if (!res.error && (res.data?.posts || res.posts)) {
+      const p = res.data || res;
+      posts = p.posts || [];
+      nextOffset = p.nextOffset ?? posts.length;
+    }
+  }
+  const companyName = escapeHtml(company.name || 'Business');
+  root.innerHTML = `<div class="company-detail-body company-subpage company-subpage--gallery">
+    ${renderDiscoverSubpageHeader(company, { title: 'Photos', backHash })}
+    <div class="company-gallery-feed" id="companyGalleryFeed" data-gallery-offset="${escapeHtml(String(nextOffset))}" data-company-id="${escapeHtml(companyId)}">
+      ${posts.length ? posts.map((post) => renderGalleryFeedCard(post, companyName)).join('') : '<p class="company-reviews-empty">No photos yet.</p>'}
+    </div>
+    <div id="companyGalleryFeedSentinel" class="company-gallery-feed-sentinel" aria-hidden="true"></div>
+  </div>`;
+  root.querySelector('[data-company-sub-back]')?.addEventListener('click', () => {
+    location.hash = backHash;
+  });
+  bindGalleryFeedInteractions(root, companyId);
+  bindGalleryFeedInfinite(root, companyId);
+}
+
+function renderGalleryFeedCard(post, companyName) {
+  const img = escapeHtml(post.imageUrl || '');
+  const likes = Number(post.likeCount) || 0;
+  const comments = Number(post.commentCount) || 0;
+  const caption = post.caption ? String(post.caption).trim() : '';
+  const captionHtml = caption
+    ? `<p class="ig-feed-caption"><strong>${companyName}</strong> ${escapeHtml(caption)}</p>`
+    : '';
+  return `<article class="ig-feed-card" data-gallery-post="${escapeHtml(post.postId)}" data-gallery-img="${img}">
+    <header class="ig-feed-card-head">
+      <span class="ig-feed-card-brand">${companyName}</span>
+    </header>
+    <div class="ig-feed-card-media">
+      <img src="${img}" alt="" loading="lazy" decoding="async" />
+    </div>
+    <div class="ig-feed-card-actions">
+      <button type="button" class="ig-feed-like${post.viewerLiked ? ' is-active' : ''}" data-gallery-like="${escapeHtml(post.postId)}" aria-label="Like">${DISCOVER_SVG.heart}</button>
+      <button type="button" class="ig-feed-comment-btn" data-gallery-comment-toggle="${escapeHtml(post.postId)}" aria-label="Comment">💬</button>
+      <span class="ig-feed-counts">${likes ? `${likes} like${likes === 1 ? '' : 's'}` : ''}${likes && comments ? ' · ' : ''}${comments ? `${comments} comment${comments === 1 ? '' : 's'}` : ''}</span>
+    </div>
+    ${captionHtml}
+    <section class="ig-feed-comments hidden" data-gallery-comments-for="${escapeHtml(post.postId)}">
+      <div class="ig-feed-comment-list" data-gallery-comment-list="${escapeHtml(post.postId)}"></div>
+      <div class="ig-feed-comment-compose">
+        <input type="text" class="ig-feed-comment-input" placeholder="Add a comment…" maxlength="600" data-gallery-comment-input="${escapeHtml(post.postId)}" />
+        <button type="button" class="btn btn-secondary btn-sm" data-gallery-comment-send="${escapeHtml(post.postId)}">Post</button>
+      </div>
+    </section>
+  </article>`;
+}
+
+function bindGalleryFeedInteractions(root, companyId) {
+  if (!root) return;
+  root.querySelectorAll('[data-gallery-like]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      const postId = btn.getAttribute('data-gallery-like');
+      if (!window.SarahLive?.likeGalleryPost) {
+        btn.classList.toggle('is-active');
+        return;
+      }
+      if (!window.SarahLive.isSignedIn?.()) {
+        showProtoToast('Sign in to like photos.');
+        return;
+      }
+      const res = await window.SarahLive.likeGalleryPost(postId);
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      const p = res.data || res;
+      btn.classList.toggle('is-active', Boolean(p.liked));
+      const card = btn.closest('.ig-feed-card');
+      const counts = card?.querySelector('.ig-feed-counts');
+      if (counts && p.likeCount != null) {
+        const parts = String(counts.textContent || '').split('·');
+        const commentPart = parts[1] ? parts[1].trim() : '';
+        counts.textContent = `${p.likeCount} like${p.likeCount === 1 ? '' : 's'}${commentPart ? ` · ${commentPart}` : ''}`;
+      }
+    });
+  });
+  root.querySelectorAll('[data-gallery-comment-toggle]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      const postId = btn.getAttribute('data-gallery-comment-toggle');
+      const panel = root.querySelector(`[data-gallery-comments-for="${postId}"]`);
+      panel?.classList.toggle('hidden');
+      if (panel && !panel.classList.contains('hidden') && window.SarahLive?.fetchGalleryComments) {
+        const list = panel.querySelector(`[data-gallery-comment-list="${postId}"]`);
+        if (list && !list.dataset.loaded) {
+          list.dataset.loaded = '1';
+          const res = await window.SarahLive.fetchGalleryComments(postId, { limit: 30 });
+          const rows = res.error ? [] : res.data?.comments || res.comments || [];
+          list.innerHTML = rows.length
+            ? rows
+                .map(
+                  (c) =>
+                    `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${escapeHtml(c.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()))}" alt="" width="24" height="24" /><div><strong>${escapeHtml(c.authorName || 'Member')}</strong> <span>${escapeHtml(c.body || '')}</span></div></div>`
+                )
+                .join('')
+            : '<p class="ig-feed-comment-empty">No comments yet.</p>';
+        }
+      }
+    });
+  });
+  root.querySelectorAll('[data-gallery-comment-send]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      const postId = btn.getAttribute('data-gallery-comment-send');
+      const input = root.querySelector(`[data-gallery-comment-input="${postId}"]`);
+      const body = input?.value?.trim() || '';
+      if (!body) return;
+      if (!window.SarahLive?.addGalleryComment || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast('Sign in to comment.');
+        return;
+      }
+      const res = await window.SarahLive.addGalleryComment(postId, body);
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      input.value = '';
+      const comment = res.data?.comment || res.comment;
+      const list = root.querySelector(`[data-gallery-comment-list="${postId}"]`);
+      if (list && comment) {
+        list.querySelector('.ig-feed-comment-empty')?.remove();
+        list.insertAdjacentHTML(
+          'beforeend',
+          `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${escapeHtml(comment.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()))}" alt="" width="24" height="24" /><div><strong>${escapeHtml(comment.authorName || 'Member')}</strong> <span>${escapeHtml(comment.body || '')}</span></div></div>`
+        );
+      }
+      showProtoToast('Comment posted');
+    });
+  });
+}
+
+function bindGalleryFeedInfinite(root, companyId) {
+  const host = root.querySelector('#companyGalleryFeed');
+  const sentinel = root.querySelector('#companyGalleryFeedSentinel');
+  if (!host || !sentinel || !window.SarahLive?.fetchCompanyGalleryPosts) return;
+  if (host.dataset.infiniteBound === '1') return;
+  host.dataset.infiniteBound = '1';
+  const scroller = root.closest('.discover-company-view') || root;
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting) || host.dataset.loading === '1') return;
+      void (async () => {
+        host.dataset.loading = '1';
+        const offset = Number(host.getAttribute('data-gallery-offset')) || 0;
+        const res = await window.SarahLive.fetchCompanyGalleryPosts(companyId, { offset, limit: 6 });
+        host.dataset.loading = '0';
+        if (res.error) return;
+        const p = res.data || res;
+        const posts = p.posts || [];
+        if (!posts.length) return;
+        const company = discoverFind(companyId);
+        const name = escapeHtml(company?.name || 'Business');
+        posts.forEach((post) => {
+          host.insertAdjacentHTML('beforeend', renderGalleryFeedCard(post, name));
+        });
+        host.setAttribute('data-gallery-offset', String(p.nextOffset ?? offset + posts.length));
+        bindGalleryFeedInteractions(root, companyId);
+      })();
+    },
+    { root: scroller.parentElement?.classList?.contains('app-shell') ? null : scroller, rootMargin: '240px' }
+  );
+  io.observe(sentinel);
 }
 
 async function renderCompanyDetail(companyId) {
@@ -17836,7 +18925,10 @@ async function renderCompanyDetail(companyId) {
     })
     .join('');
 
-  ensureLiveConnectionsFresh();
+  if (discoverLiveActive() && window.SarahLive?.isSignedIn?.()) {
+    await ensureLiveConnectionsLoaded();
+    void refreshCompanyFollowerCountFromServer(company.id);
+  }
   const following = isCompanyFollowed(company.id);
   const subbed = isOrgSubscribedSub01(company.id);
 
@@ -17850,13 +18942,13 @@ async function renderCompanyDetail(companyId) {
     <div class="company-detail-body">
       <header class="company-head">
         <div class="company-head-text">
-          <h1>${escapeHtml(company.name)}${company.verified ? ` ${verifiedBadge}` : ''}</h1>
+          <h1><span class="company-name-inline">${escapeHtml(company.name)}</span>${company.verified ? verifiedBadge : ''}</h1>
           <p class="company-tags">${escapeHtml(company.categoryLabel)}</p>
           <p class="company-meta company-meta--stats">
             ${DISCOVER_SVG.star}
             <span>${escapeHtml(String(company.rating ?? '—'))} (${escapeHtml(String(company.reviewCount ?? 0))})</span>
             <span class="discover-card-meta-sep" aria-hidden="true">|</span>
-            <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(company.id)}">${escapeHtml(formatFollowerLabel(company.followerCount ?? 0))}</span>
+            <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(company.id)}">${escapeHtml(formatFollowerLabel(resolveCompanyFollowerCount(company.id)))}</span>
           </p>
           ${company.live && company.snId ? `<p class="company-meta company-snid" title="Sarah Network ID">${escapeHtml(company.snId)}</p>` : ''}
         </div>
@@ -17887,7 +18979,10 @@ async function renderCompanyDetail(companyId) {
           ? `<section class="company-block company-section company-gallery-block">
         <h2>Gallery</h2>
         <div class="company-gallery-grid company-gallery-grid--six">${galleryHtml}</div>
-        <p class="company-gallery-hint">Tap a photo to view, like, or swipe through the gallery.</p>
+        <div class="company-gallery-actions">
+          <button type="button" class="btn btn-secondary" id="companyGalleryViewMore" data-company-gallery-more="${escapeHtml(company.id)}">View more</button>
+        </div>
+        <p class="company-gallery-hint">Preview photos here — open <strong>View more</strong> for the full feed with likes and comments.</p>
       </section>`
           : ''
       }
@@ -17955,6 +19050,10 @@ async function renderCompanyDetail(companyId) {
     btn.addEventListener('click', () => {
       openGalleryViewer(company.id, Number(btn.getAttribute('data-gallery-open')) || 0);
     });
+  });
+
+  root.querySelector('#companyGalleryViewMore')?.addEventListener('click', () => {
+    openCompanyGalleryPage(company.id);
   });
 
   document.getElementById('companyDescToggle')?.addEventListener('click', (e) => {
@@ -18216,8 +19315,13 @@ function bindSarahLiveAuth() {
       resetChatsListForAuthChange();
     }
     resetLiveConnections();
-    if (user) ensureLiveConnectionsFresh();
-    else sub01RefreshSurfaces();
+    if (user) {
+      void window.SarahLive?.fetchPersonalVoiceConfig?.();
+      void ensureLiveConnectionsLoaded().then(() => {
+        sub01RefreshSurfaces();
+        if (parseLocationHash().route === 'discover') renderDiscover();
+      });
+    } else sub01RefreshSurfaces();
     updatePersonalSarahLiveUi();
     if (user) void bindSarahCallUi();
     if (user) {

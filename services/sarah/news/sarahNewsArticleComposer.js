@@ -76,11 +76,16 @@ export function composeSarahArticleBody(story) {
  * Full in-app article (story room) — uses the complete feed detail, not the home briefing cap.
  * @param {{ headline?: string, summary?: string, description?: string, region?: string|null }} story
  */
+export function storySourceDetail(story) {
+    return decodeEntities(story.sourceDetail ?? story.summary ?? story.description ?? "");
+}
+
 export function composeSarahArticleBodyFull(story) {
-    if (!storyHasPublishableDetail(story)) return null;
+    const fullDetail = storySourceDetail(story);
+    if (!storyHasPublishableDetail({ ...story, summary: fullDetail })) return null;
 
     const headline = decodeEntities(story.headline || "Today's story");
-    let summary = decodeEntities(story.summary ?? story.description ?? "");
+    let summary = fullDetail;
     if (summary.length > MAX_DETAIL_FOR_READER) {
         summary = `${summary.slice(0, MAX_DETAIL_FOR_READER).replace(/\s+\S*$/, "").trim()}…`;
     }

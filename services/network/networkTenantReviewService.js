@@ -70,11 +70,20 @@ export async function getTenantReviewStats(companyId) {
 export async function listTenantReviews(companyId, opts = {}) {
     const id = await assertListedCompany(companyId);
     const max = Math.min(Math.max(Number(opts.limit) || 40, 1), 80);
+    const offset = Math.max(0, Number(opts.offset) || 0);
+    const focusReviewId = opts.reviewId ? String(opts.reviewId).trim() : "";
     const viewerUid = opts.viewerUid || null;
-    const rows = (await reviewsCol.list({ limit: 2000 }))
+    const allRows = (await reviewsCol.list({ limit: 2000 }))
         .filter((r) => r?.companyId === id && r.status !== "hidden")
-        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
-        .slice(0, max);
+        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    const total = allRows.length;
+    let rows = allRows;
+    if (focusReviewId) {
+        const focus = allRows.find((r) => r.reviewId === focusReviewId);
+        rows = focus ? [focus] : [];
+    } else {
+        rows = allRows.slice(offset, offset + max);
+    }
 
     const reviewIds = rows.map((r) => r.reviewId);
     const allReplies = (await repliesCol.list({ limit: 3000 })).filter((r) => reviewIds.includes(r.reviewId));
@@ -145,7 +154,8 @@ export async function listTenantReviews(companyId, opts = {}) {
         });
     }
 
-    return { companyId: id, stats, reviews };
+    const nextOffset = focusReviewId ? null : offset + rows.length < total ? offset + max : null;
+    return { companyId: id, stats, reviews, total, nextOffset, focusReviewId: focusReviewId || null };
 }
 
 /**

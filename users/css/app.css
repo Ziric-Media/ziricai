@@ -1616,10 +1616,12 @@ body.is-feed-comment-open {
   margin: 0 0 4px;
   font-size: 22px;
   font-weight: 800;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  line-height: 1.3;
+}
+
+.company-head h1 .company-name-inline {
+  display: inline;
+  vertical-align: middle;
 }
 
 .company-tags {
@@ -3137,6 +3139,206 @@ body.is-feed-comment-open {
   opacity: 0.5;
   pointer-events: none;
 }
+.psi-narration-pronunciation {
+  margin-top: 0.75rem;
+  width: 100%;
+  max-width: 14rem;
+}
+
+/* VOX — Fix pronunciation sheet */
+#voxPronunciationSheet:not(.hidden) {
+  animation: vox-sheet-fade-in 0.22s ease-out;
+}
+
+@keyframes vox-sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+#voxPronunciationSheet .proto-sheet-backdrop {
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(6px);
+}
+
+.vox-sheet-panel {
+  border-radius: 24px 24px 0 0;
+  padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0));
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  box-shadow: 0 -20px 50px rgba(15, 23, 42, 0.18);
+  animation: vox-sheet-slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes vox-sheet-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.vox-sheet-grab {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 4px;
+  margin: 0;
+  cursor: default;
+}
+
+.vox-sheet-grab span {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.14);
+}
+
+.vox-sheet-head {
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding-top: 4px;
+}
+
+.vox-sheet-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.vox-sheet-head h2 {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  margin: 0 0 6px;
+}
+
+.vox-sheet-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.vox-sheet-lead strong {
+  color: #334155;
+  font-weight: 700;
+}
+
+.vox-sheet-close {
+  flex-shrink: 0;
+  margin-top: 2px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.vox-sheet-close:active {
+  transform: scale(0.96);
+}
+
+.vox-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 0 4px;
+}
+
+.vox-sheet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vox-sheet-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.vox-sheet-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  font-size: 16px;
+  font-weight: 500;
+  color: #0f172a;
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vox-sheet-input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.vox-sheet-input:focus {
+  outline: none;
+  border-color: rgba(98, 41, 173, 0.45);
+  box-shadow: 0 0 0 3px rgba(98, 41, 173, 0.12);
+}
+
+.vox-sheet-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+
+.vox-sheet-tip em {
+  font-style: normal;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.vox-sheet-preview {
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #334155;
+  background: rgba(98, 41, 173, 0.06);
+  border: 1px solid rgba(98, 41, 173, 0.12);
+  border-radius: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.vox-sheet-preview:not([hidden])::before {
+  content: "Preview · ";
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6229ad;
+}
+
+.vox-sheet-actions {
+  padding-top: 12px;
+}
+
+.vox-sheet-save {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 8px 24px rgba(98, 41, 173, 0.28);
+}
+
+.vox-sheet-save:active {
+  transform: scale(0.99);
+}
 .psi-narration-close {
   position: absolute;
   top: 12px;
@@ -3950,6 +4152,116 @@ body.is-feed-comment-open {
   padding: 4px 8px;
   border-radius: 999px;
   width: fit-content;
+}
+
+.sarah-plan-usage-badge.is-enforce {
+  color: #9a3412;
+  background: #ffedd5;
+}
+
+.sarah-plan-usage-badge.is-preview {
+  color: #5b21b6;
+  background: #ede9fe;
+}
+
+.sarah-plan-usage-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.sarah-plan-usage-hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0 4px;
+}
+
+.sarah-plan-usage-hero-value {
+  font-size: clamp(2rem, 8vw, 2.5rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #5b21b6;
+  font-variant-numeric: tabular-nums;
+}
+
+.sarah-plan-usage-hero-caption {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.sarah-plan-usage-hero-sub {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.sarah-plan-usage-rows--secondary {
+  padding: 8px 0 4px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 70%, #fff);
+}
+
+.sarah-plan-usage-guide {
+  margin: 4px 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-border) 75%, #fff);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: #fafafa;
+}
+
+.sarah-plan-usage-guide-summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text);
+  list-style: none;
+}
+
+.sarah-plan-usage-guide-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sarah-plan-usage-guide-list {
+  margin: 10px 0 6px;
+  padding-left: 1.1rem;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.sarah-plan-usage-guide-term {
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.sarah-usage-surface-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.sarah-usage-filter-btn.is-active {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sarah-plan-usage-history-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sarah-plan-usage-alert.is-soft {
+  color: #5b21b6;
+  background: #ede9fe;
+  font-weight: 600;
 }
 
 .sarah-plan-usage-history {
@@ -11573,3 +11885,145 @@ body.is-feed-comment-open .proto-toast {
 .sl-subject-list { list-style: none; padding: 0; }
 .st-tasks-learning-link { padding: 0.5rem 1rem 0; font-size: 0.88rem; }
 .st-tasks-learning-link { font-size: 0.86rem; padding: 8px 0 12px; }
+
+/* Discover — reviews & gallery subpages */
+.tenant-review-compose-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.tenant-review-compose-actions .btn { flex: 1 1 140px; }
+.company-subpage-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.company-subpage-head h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+.company-subpage-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+.company-subpage--reviews .tenant-review-feed,
+.company-subpage--review-thread .tenant-review-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tenant-review-card--feed {
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e8e8ef);
+  border-radius: 14px;
+  padding: 4px 0 8px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+.tenant-review-card--feed .feed-comment-bubble-inner {
+  background: #f4f6fb;
+}
+.tenant-review-thread-link {
+  margin: 8px 0 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary, #6d28d9);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.company-reviews-more-hint { margin-top: 10px; font-size: 13px; }
+.tenant-review-feed-sentinel { height: 1px; }
+.tenant-review-feed-loading {
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin: 8px 0 24px;
+}
+.tenant-review-feed-loading.hidden { display: none; }
+.ig-feed-caption {
+  margin: 0;
+  padding: 0 14px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.ig-feed-caption strong { margin-right: 6px; }
+.company-gallery-actions { margin-top: 12px; }
+.company-gallery-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 24px;
+}
+.company-gallery-feed-sentinel { height: 1px; }
+.ig-feed-card {
+  border: 1px solid var(--color-border, #e8e8ef);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+.ig-feed-card-head {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ig-feed-card-media img {
+  display: block;
+  width: 100%;
+  max-height: 72vh;
+  object-fit: cover;
+  background: #f1f5f9;
+}
+.ig-feed-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 6px;
+  font-size: 13px;
+}
+.ig-feed-like,
+.ig-feed-comment-btn {
+  border: 0;
+  background: none;
+  padding: 4px;
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+.ig-feed-like.is-active { color: #e11d48; }
+.ig-feed-like svg { width: 22px; height: 22px; }
+.ig-feed-counts { flex: 1; font-size: 12px; color: var(--color-text-secondary); }
+.ig-feed-comments {
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--color-border, #eee);
+}
+.ig-feed-comments.hidden { display: none; }
+.ig-feed-comment-list { max-height: 200px; overflow-y: auto; margin: 10px 0; }
+.ig-feed-comment-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ig-feed-comment-row strong { margin-right: 4px; }
+.ig-feed-comment-compose {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ig-feed-comment-input {
+  flex: 1;
+  border: 1px solid var(--color-border, #ddd);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.discover-company-view.is-active {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}

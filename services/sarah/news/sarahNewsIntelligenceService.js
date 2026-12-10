@@ -12,7 +12,11 @@ function storyPayloadFromEdition(edition, storyId) {
     const base = edition?.storiesById?.[storyId];
     if (!base) return null;
     const room = buildSarahNewsStoryRoom(base, edition);
-    const articleBodyFull = composeSarahArticleBodyFull(base) || base.articleBody;
+    const articleBodyFull =
+        composeSarahArticleBodyFull({
+            ...base,
+            sourceDetail: base.sourceDetail || base.summary,
+        }) || base.articleBody;
     return {
         ...base,
         ...room,

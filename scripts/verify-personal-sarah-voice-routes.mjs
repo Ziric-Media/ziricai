@@ -20,6 +20,7 @@ for (const spec of PERSONAL_SARAH_VOICE_ROUTE_SPECS) {
 const liveBridge = fs.readFileSync(path.join(ROOT, "users/js/live-bridge.mjs"), "utf8");
 assert.match(liveBridge, /isPersonalSarahVoiceApiPath/, "users/js/live-bridge must route voice to Railway API");
 assert.match(liveBridge, /\/api\/personal-sarah\/voice\/speak/, "speakPersonalSarahText path");
+assert.match(liveBridge, /voice\/pronunciation/, "VOX pronunciation API paths");
 
 const routesSrc = fs.readFileSync(path.join(ROOT, "services/api/personalSarahRoutes.js"), "utf8");
 assert.match(routesSrc, /mountPersonalSarahVoiceRoutes\(app\)/, "voice routes mounted from mountPersonalSarahRoutes");

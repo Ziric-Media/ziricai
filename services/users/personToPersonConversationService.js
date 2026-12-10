@@ -197,6 +197,7 @@ export function normalizeAttachments(attachments) {
             const name = a.name ? String(a.name).slice(0, 200) : null;
             if (!url && !name) return null;
             const kind = a.kind ? String(a.kind).slice(0, 32) : null;
+            const transcript = a.transcript ? String(a.transcript).trim().slice(0, 8000) : "";
             const alternateUrls = Array.isArray(a.alternateUrls)
                 ? a.alternateUrls.map((u) => String(u || "").slice(0, 2048)).filter(Boolean).slice(0, 5)
                 : undefined;
@@ -206,6 +207,7 @@ export function normalizeAttachments(attachments) {
                 name,
                 size: Number(a.size) || null,
                 ...(kind ? { kind } : {}),
+                ...(transcript ? { transcript } : {}),
                 ...(alternateUrls?.length ? { alternateUrls } : {}),
             };
         })

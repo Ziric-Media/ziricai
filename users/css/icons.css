@@ -76,15 +76,29 @@
   max-height: 21px;
 }
 
+.company-head h1 .badge-check,
+.company-head-text h1 .badge-check {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 0.28em;
+  white-space: nowrap;
+}
+
 .company-head h1 .badge-check-img,
 .company-head-text h1 .badge-check-img {
-  width: 0.52em;
-  height: 0.52em;
-  min-width: 30px;
-  min-height: 30px;
-  max-width: 42px;
-  max-height: 42px;
+  width: 1.05em;
+  height: 1.05em;
+  min-width: 0;
+  min-height: 0;
+  max-width: 26px;
+  max-height: 26px;
   vertical-align: middle;
+}
+
+.discover-card-title .badge-check {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 0.22em;
 }
 
 .profile-verified .badge-check-img {
