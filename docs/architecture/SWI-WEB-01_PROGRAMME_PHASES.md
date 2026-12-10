@@ -10,6 +10,7 @@
 | 2 | **SWI-WEB-02** | Multi-query search + server-side fallback loop | 01 |
 | 3 | **SWI-WEB-03** | Evidence extraction (passages, prices, dates) + verification flags | 02 |
 | 4 | **SWI-WEB-04** | Local business / service / pricing providers (Places, bookings, directories) | 02 |
+| — | **[SWI-WEB-EXA-01](./SWI-WEB-EXA-01_PROVIDER_INTEGRATION.md)** | Exa search + contents (deep retrieval behind `searchOpenWeb` / `readOpenWebPage`) | 02, 03 — **parallel to phase 4; does not replace SWI-WEB-04** |
 | 5 | **SWI-WEB-05** | News, specialist, and official-source routers | 01 |
 | 6 | **SWI-WEB-06** | Citation UX + research-quality gates (incl. research vs intimate voice) | 03 |
 | 7 | **SWI-WEB-07** | Sarah Tasks + SDP PDF research integration on new engine | 03, 06 |

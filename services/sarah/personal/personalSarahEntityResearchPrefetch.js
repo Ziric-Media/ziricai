@@ -37,6 +37,8 @@ export async function buildEntityResearchPrefetchBlock(ctx, message) {
                 maxResults: 8,
                 localeHint: locale,
                 includeGoogleNews: true,
+                preferDeepRetrieval: true,
+                researchIntent: "entity",
             }).catch(() => ({ results: [], resultCount: 0, query: q }))
         )
     );

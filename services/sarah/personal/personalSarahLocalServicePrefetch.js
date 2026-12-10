@@ -49,6 +49,8 @@ export async function buildLocalServicePrefetchBlock(ctx, message, history = [])
                 maxResults: 8,
                 localeHint: locale,
                 includeGoogleNews: false,
+                preferDeepRetrieval: true,
+                researchIntent: "local_service",
             }).catch(() => ({ results: [], resultCount: 0, query: q }))
         )
     );

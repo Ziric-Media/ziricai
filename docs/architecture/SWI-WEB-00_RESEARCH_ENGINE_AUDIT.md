@@ -48,7 +48,8 @@ Personal Sarah’s failure on real-world, local pricing questions is primarily a
 
 | Provider | Env / gate | What it returns |
 |----------|------------|-----------------|
-| **Brave Web Search** | `BRAVE_SEARCH_API_KEY` | Up to 5 web results (title, URL, description) — **only general web index in stack** |
+| **Brave Web Search** | `BRAVE_SEARCH_API_KEY` | Up to 5 web results (title, URL, description) — **primary general web index** |
+| **Exa Search + Contents** | `EXA_API_KEY` | Selective supplement + page extraction — see [SWI-WEB-EXA-01](./SWI-WEB-EXA-01_PROVIDER_INTEGRATION.md) |
 | **Wikipedia** | Always (if API up) | Up to 3 article intros — poor fit for local service prices |
 | **DuckDuckGo** | Always | **Instant Answer** JSON only — not full web SERP; often empty for commercial/local queries |
 | **Google News RSS** | When `includeGoogleNews` or query matches `news|election|today|…` | Headlines — wrong modality for salon menus unless query accidentally triggers news |

@@ -1,8 +1,10 @@
 /**
- * Personal Sarah — open web search (Wikipedia, DuckDuckGo instant answers, optional Brave).
+ * Personal Sarah — open web search (Wikipedia, DuckDuckGo instant answers, optional Brave, optional Exa).
  */
 import { htmlToPlainText, safeFetchText } from "./openWebSafeFetch.js";
 import { fetchRssFeed } from "../news/sarahNewsRss.js";
+import { exaEnabled } from "./exaResearchProvider.js";
+import { readPageViaExa, supplementSearchWithExa } from "./openWebResearchRouter.js";
 
 export function personalSarahOpenWebEnabled() {
     return String(process.env.PERSONAL_SARAH_OPEN_WEB_ENABLED || "true").toLowerCase() !== "false";
@@ -88,9 +90,6 @@ async function searchDuckDuckGoInstant(query) {
 
 /**
  * @param {string} query
- */
-/**
- * @param {string} query
  * @param {{ googleNewsGl?: string, googleNewsHl?: string }} [locale]
  */
 async function searchGoogleNewsRss(query, locale = {}) {
@@ -126,7 +125,7 @@ function filterTopicalResults(results, topicalFilter) {
     });
 }
 
-async function searchBraveWeb(query) {
+export async function searchBraveWeb(query) {
     const key = String(process.env.BRAVE_SEARCH_API_KEY || "").trim();
     if (!key) return [];
     const q = String(query || "").trim();
@@ -156,7 +155,16 @@ async function searchBraveWeb(query) {
 
 /**
  * @param {string} query
- * @param {{ maxResults?: number, localeHint?: object, includeGoogleNews?: boolean, topicalFilter?: string }} [opts]
+ * @param {{
+ *   maxResults?: number,
+ *   localeHint?: object,
+ *   includeGoogleNews?: boolean,
+ *   topicalFilter?: string,
+ *   preferDeepRetrieval?: boolean,
+ *   researchIntent?: 'local_service'|'entity'|string,
+ *   minResults?: number,
+ *   exaNumResults?: number,
+ * }} [opts]
  */
 export async function searchOpenWeb(query, opts = {}) {
     if (!personalSarahOpenWebEnabled()) {
@@ -187,16 +195,50 @@ export async function searchOpenWeb(query, opts = {}) {
     const ddg = settled[2] || [];
     const gnews = wantNews ? settled[3] || [] : [];
 
-    let merged = [];
+    let primary = [];
     const seen = new Set();
+    const resultKey = (row) => {
+        const url = String(row.url || "")
+            .trim()
+            .toLowerCase()
+            .replace(/\/$/, "");
+        return url || `${row.title}|${row.snippet}`.toLowerCase();
+    };
     for (const row of [...gnews, ...brave, ...wiki, ...ddg]) {
-        const key = `${row.title}|${row.url}`;
+        const key = resultKey(row);
         if (seen.has(key)) continue;
         seen.add(key);
-        merged.push(row);
-        if (merged.length >= maxResults) break;
+        primary.push(row);
     }
-    merged = filterTopicalResults(merged, opts.topicalFilter);
+    primary = filterTopicalResults(primary, opts.topicalFilter);
+
+    const userLocation =
+        locale.country === "Zimbabwe" || locale.country === "ZW"
+            ? "ZW"
+            : locale.country === "South Africa" || locale.country === "ZA"
+              ? "ZA"
+              : undefined;
+
+    const exaSupplement = await supplementSearchWithExa(q, primary, {
+        ...opts,
+        userLocation,
+        exaNumResults: opts.exaNumResults,
+    });
+
+    let merged = primary;
+    if (exaSupplement.results?.length) {
+        merged = [];
+        seen.clear();
+        for (const row of [...primary, ...exaSupplement.results]) {
+            const key = resultKey(row);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(row);
+            if (merged.length >= maxResults) break;
+        }
+    } else {
+        merged = merged.slice(0, maxResults);
+    }
 
     return {
         ok: true,
@@ -209,7 +251,22 @@ export async function searchOpenWeb(query, opts = {}) {
             brave: brave.length > 0,
             wikipedia: wiki.length > 0,
             duckduckgo: ddg.length > 0,
+            exa: exaSupplement.invoked && (exaSupplement.exaOk || exaSupplement.results.length > 0),
+            exaInvoked: exaSupplement.invoked,
+            exaReason: exaSupplement.reason,
+            exaError: exaSupplement.exaError || undefined,
         },
+        providerUsage:
+            exaSupplement.invoked && exaSupplement.requestId
+                ? [
+                      {
+                          provider: "exa",
+                          requestId: exaSupplement.requestId,
+                          costDollars: exaSupplement.costDollars,
+                          reason: exaSupplement.reason,
+                      },
+                  ]
+                : [],
     };
 }
 
@@ -225,6 +282,7 @@ export function formatOpenWebSearchForModel(payload) {
     }
     const lines = [
         `Open web search for "${payload.query}" (summarise in your own words; cite source titles/URLs; note results may be incomplete):`,
+        "Third-party retrieval (Brave/Exa/etc.) is **not** independent verification.",
         "",
     ];
     for (const r of payload.results) {
@@ -243,6 +301,15 @@ export async function readOpenWebPage(url) {
     if (!personalSarahOpenWebEnabled()) {
         return { ok: false, active: false, error: "Open web is disabled on this server." };
     }
+
+    const exaPage = await readPageViaExa(url);
+    if (exaPage?.ok && exaPage.excerpt) {
+        return {
+            ...exaPage,
+            status: 200,
+        };
+    }
+
     const { text, truncated, url: finalUrl, status } = await safeFetchText(url, { maxBytes: 400_000 });
     const { title, text: plain } = htmlToPlainText(text, 5000);
     return {
@@ -253,6 +320,8 @@ export async function readOpenWebPage(url) {
         title,
         excerpt: plain,
         truncated,
+        retrieval: "safe_fetch",
+        verified: false,
     };
 }
 
@@ -261,8 +330,9 @@ export async function readOpenWebPage(url) {
  */
 export function formatOpenWebPageForModel(payload) {
     if (!payload?.ok) return payload?.error || "Could not read page.";
+    const via = payload.retrieval === "exa" ? " (via Exa — unverified web content)" : "";
     const lines = [
-        `Page: ${payload.title || "(no title)"}`,
+        `Page: ${payload.title || "(no title)"}${via}`,
         payload.url,
         "",
         String(payload.excerpt || "").slice(0, 4500),
