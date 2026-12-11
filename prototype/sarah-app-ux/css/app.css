@@ -3964,6 +3964,39 @@ body.is-feed-comment-open {
   box-shadow: 0 4px 16px rgba(91, 33, 182, 0.12);
 }
 
+.ms-tier-card--proposed {
+  border-style: dashed;
+  border-color: #c4b5fd;
+  background: linear-gradient(180deg, #faf5ff 0%, #fff 48%);
+}
+
+.ms-tier-badge--proposed {
+  color: #5b21b6;
+  background: #ede9fe;
+}
+
+.ms-tier-lead {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ms-text-muted, #6b7280);
+}
+
+.ms-tier-price-sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ms-text-muted, #6b7280);
+  margin-top: 4px;
+}
+
+.ms-tier-proposed-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ms-text-muted, #6b7280);
+}
+
 .ms-tier-head {
   display: flex;
   align-items: center;

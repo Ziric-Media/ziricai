@@ -15926,34 +15926,50 @@ async function renderMySarahBilling() {
     if (sub?.subscription?.skuId) currentSku = sub.subscription.skuId;
   }
   host.innerHTML = MOCK_SARAH_BILLING_TIERS.map((tier) => {
-    const sku = SARAH_TIER_SKU[tier.id] || SARAH_TIER_SKU.free;
-    const isCurrent = currentSku === sku || (!personalSarahLiveActive() && tier.current);
-    const cta =
-      isCurrent
-        ? 'Active'
-        : checkoutEnabled && (tier.price === 0 || paidCheckoutAvailable)
-          ? tier.price === 0
-            ? 'Switch to Free'
-            : 'Upgrade'
-          : tier.price === 0
-            ? 'Downgrade (mock)'
-            : 'Upgrade (unavailable)';
-    return `
-    <article class="ms-tier-card ${isCurrent ? 'is-current' : ''}" data-tier-id="${escapeHtml(tier.id)}">
-      <header class="ms-tier-head">
-        <h3>${escapeHtml(tier.name)}</h3>
-        ${isCurrent ? '<span class="ms-tier-badge">Current plan</span>' : ''}
-      </header>
-      <p class="ms-tier-price">${tier.price === 0 ? 'Free' : `R ${tier.price}<span>/mo</span>`}</p>
-      <ul class="ms-tier-features">
-        <li>${escapeHtml(String(SARAH_MONTHLY_CREDITS_BY_TIER_ID[tier.id] || 250))} AI credits / month (draft allowance)</li>
+    const sku = SARAH_TIER_SKU[tier.id] || null;
+    const isProposed = Boolean(tier.proposed || tier.comingSoon);
+    const isCurrent = sku && currentSku === sku && !isProposed;
+    const isCurrentMock = !personalSarahLiveActive() && tier.current && !isProposed;
+    const showCurrent = isCurrent || isCurrentMock;
+    let cta = 'Upgrade (unavailable)';
+    if (showCurrent) cta = 'Active';
+    else if (isProposed) cta = 'Coming soon';
+    else if (checkoutEnabled && (tier.price === 0 || paidCheckoutAvailable)) {
+      cta = tier.price === 0 ? 'Switch to Free' : 'Upgrade';
+    } else if (tier.price === 0) cta = 'Downgrade (mock)';
+
+    const priceHtml =
+      tier.priceLabel && tier.price == null
+        ? `${escapeHtml(tier.priceLabel)}${tier.priceSub ? `<span class="ms-tier-price-sub">${escapeHtml(tier.priceSub)}</span>` : ''}`
+        : tier.price === 0
+          ? 'Free'
+          : `R ${tier.price}<span>/mo</span>`;
+
+    const featureLis = Array.isArray(tier.featureBullets)
+      ? tier.featureBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')
+      : `<li>${escapeHtml(String(SARAH_MONTHLY_CREDITS_BY_TIER_ID[tier.id] || 250))} AI credits / month (draft allowance)</li>
         <li>${escapeHtml(String(tier.dailyChats))} Personal Sarah chats / day (legacy cap)</li>
         <li>${Number(tier.workTasksPerDay) > 0 ? `${escapeHtml(String(tier.workTasksPerDay))} Sarah Work tasks / day` : 'No Sarah Work tasks (chat only)'}</li>
-        <li>${escapeHtml(tier.knowledgeLabel)}</li>
+        <li>${escapeHtml(tier.knowledgeLabel || '')}</li>
         <li>${tier.premiumModels ? 'Premium models' : 'Standard models'}</li>
-        <li>Discover &amp; Status access</li>
-      </ul>
-      <button type="button" class="ms-tier-cta" data-tier-sku="${escapeHtml(sku)}" ${isCurrent ? 'disabled' : ''}>
+        <li>Discover &amp; Status access</li>`;
+
+  const proposedNote = isProposed
+      ? '<p class="ms-tier-proposed-note">Proposed plan — not available to purchase yet. Allowances and rates subject to commercial approval.</p>'
+      : '';
+
+    return `
+    <article class="ms-tier-card ${showCurrent ? 'is-current' : ''} ${isProposed ? 'ms-tier-card--proposed' : ''}" data-tier-id="${escapeHtml(tier.id)}">
+      <header class="ms-tier-head">
+        <h3>${escapeHtml(tier.name)}</h3>
+        ${showCurrent ? '<span class="ms-tier-badge">Current plan</span>' : ''}
+        ${isProposed && !showCurrent ? '<span class="ms-tier-badge ms-tier-badge--proposed">Proposed</span>' : ''}
+      </header>
+      ${tier.audience ? `<p class="ms-tier-lead">${escapeHtml(tier.audience)}</p>` : ''}
+      <p class="ms-tier-price">${priceHtml}</p>
+      <ul class="ms-tier-features">${featureLis}</ul>
+      ${proposedNote}
+      <button type="button" class="ms-tier-cta" data-tier-sku="${sku ? escapeHtml(sku) : ''}" ${showCurrent || isProposed ? 'disabled' : ''}>
         ${escapeHtml(cta)}
       </button>
     </article>`;
@@ -15961,7 +15977,11 @@ async function renderMySarahBilling() {
   host.querySelectorAll('.ms-tier-cta:not([disabled])').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const sku = btn.getAttribute('data-tier-sku');
-      if (!sku || !personalSarahLiveActive() || !window.SarahLive?.checkoutConsumerPlan) {
+      if (!sku) {
+        showProtoToast('This plan is not available yet.');
+        return;
+      }
+      if (!personalSarahLiveActive() || !window.SarahLive?.checkoutConsumerPlan) {
         showProtoToast('Billing change (prototype).');
         return;
       }
