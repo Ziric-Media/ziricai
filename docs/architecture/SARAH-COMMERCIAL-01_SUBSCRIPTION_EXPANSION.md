@@ -44,6 +44,47 @@ Lower tiers may hit **limits** (credits exhausted, daily cap, work concurrency);
 
 **Current live source of truth:** `services/revenue/catalogueService.js` (`registerSarahPlans`) — four tiers only.
 
+### 2.1 How we differentiate Professional, Power, and Sarah Flex (PO positioning)
+
+**Design rule:** Professional and Power differ by **measurable capacity** (credits, research depth limits, voice, task execution) — not by withholding core capabilities or making lower-paid plans “less intelligent.” Power should not be “Ultimate with a higher price tag”; it should offer clearly higher research and execution headroom.
+
+#### Professional — R599/month
+
+*For people who depend on Sarah regularly.*
+
+- Generous monthly AI credit allowance.
+- Personal Sarah with stronger model access.
+- Web research and source-backed answers.
+- Document and PDF creation.
+- Sarah Tasks and productivity workflows.
+- Voice usage allowance.
+
+#### Power — R899/month
+
+*For professionals and intensive Sarah users.*
+
+- Higher monthly AI credit allowance.
+- Priority access to advanced models.
+- Deeper research capabilities.
+- More document and project execution.
+- Higher voice allowance.
+- Higher task execution limits.
+
+#### Sarah Flex — usage-based
+
+*For users who don't want a fixed monthly credit cap.*
+
+- No fixed monthly AI credit allowance.
+- Pay for actual measured consumption.
+- Access to the same approved Sarah capabilities.
+- Detailed usage and cost dashboard.
+- Configurable spending limits.
+- Monthly itemised billing.
+
+**Billing shape (engineering direction):** Flex is documented as **hybrid** — modest monthly **access fee** plus metered usage, spend alerts, and optional prepaid wallet — see §6. Marketing remains **uncapped within customer limits**, not “unlimited.”
+
+**Modelling implication:** When filling §5.2, map each bullet above to a **numeric knob** (e.g. Power > Professional > Ultimate on `monthlyCredits`, `dailyCreditSoftCap`, `workTasksPerDay`, `workConcurrentCap`, research budget depth, voice minutes).
+
 ---
 
 ## 3. Deliverable A — Commercial audit (usage & debit paths)
@@ -128,7 +169,7 @@ COST-02–06 reduce waste; **commercial allowances should be set using post-opti
 
 ## 5. Deliverable C — Tier modelling (Professional & Power)
 
-**Goal:** Measurable gap **above Ultimate** — primarily **capacity**, not feature gates.
+**Goal:** Measurable gap **above Ultimate** — primarily **capacity**, not feature gates. Product promises in **§2.1** must translate into distinct numbers in **§5.2** (especially research and execution limits on Power vs Professional).
 
 ### 5.1 Live Ultimate anchor (catalogue)
 
