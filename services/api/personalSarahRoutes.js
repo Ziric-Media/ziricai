@@ -281,9 +281,13 @@ export async function handlePersonalSarahChatRequest(req, res) {
             ? {
                   turnId,
                   inputTokens: result.metering?.inputTokens ?? turnCollector.inputTokens,
+                  outputTokens: result.metering?.outputTokens ?? turnCollector.outputTokens,
                   modelCalls: turnCollector.modelCalls,
+                  toolRounds: turnCollector.toolRoundCount ?? turnCollector.toolRounds,
                   searchCalls: turnCollector.searchCalls,
                   searchCallsCacheHit: turnCollector.searchCallsCacheHit,
+                  pageExtractions: turnCollector.pageExtractions,
+                  researchDepth: turnCollector.researchDepth ?? null,
                   modelTier: result.metering?.modelTier ?? null,
                   modelRouting: result.metering?.modelRouting ?? turnCollector.modelRouting,
               }

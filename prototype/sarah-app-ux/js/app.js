@@ -3236,18 +3236,20 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
     }
   }
   let creditMeta = '';
-  if (
-    isPersonal &&
-    !message.retryable &&
-    Number.isFinite(Number(message.creditsUsed)) &&
-    Number(message.creditsUsed) > 0
-  ) {
+  if (isPersonal && !message.retryable) {
+    const creditsN = Number(message.creditsUsed);
+    const hasCredits = Number.isFinite(creditsN) && creditsN > 0;
     const detail =
       message.creditUsageDetail ||
       formatSarahCreditUsageDetail({}, message.usageTurn || null);
-    creditMeta = `<p class="thread-credit-meta" aria-label="Credits used for this reply">
-      <span class="thread-credit-meta-amount">−${escapeHtml(formatSarahCredits(message.creditsUsed))} credits</span>${detail ? `<span class="thread-credit-meta-detail">${escapeHtml(detail)}</span>` : ''}
+    if (hasCredits || detail) {
+      const amountHtml = hasCredits
+        ? `<span class="thread-credit-meta-amount">−${escapeHtml(formatSarahCredits(creditsN))} credits</span>`
+        : '';
+      creditMeta = `<p class="thread-credit-meta" aria-label="Credits used for this reply">
+      ${amountHtml}${detail ? `<span class="thread-credit-meta-detail">${escapeHtml(detail)}</span>` : ''}
     </p>`;
+    }
   }
   return `<article class="thread-turn thread-turn--assistant">
     <div class="thread-msg thread-msg--assistant">
@@ -15316,7 +15318,57 @@ const SARAH_MONTHLY_CREDITS_BY_TIER_ID = {
   plus: 2800,
   premium: 5500,
   ultimate: 11000,
+  /** Proposed — not in catalogue until SARAH-COMMERCIAL-01 sign-off */
+  professional: 20_000,
+  power: 36_000,
+  flex: null,
 };
+
+/** Draft capacity for proposed tiers (UI only). Token guide ≈ planning estimate, not a hard cap. */
+const SARAH_TIER_PROPOSED_CAPACITY = {
+  professional: {
+    monthlyCredits: 20_000,
+    dailyCreditSoftCap: 2_400,
+    monthlyTokenGuide: 80_000_000,
+    researchLabel: 'Standard & deep research budgets',
+  },
+  power: {
+    monthlyCredits: 36_000,
+    dailyCreditSoftCap: 3_200,
+    monthlyTokenGuide: 140_000_000,
+    researchLabel: 'Highest research & task execution limits',
+  },
+  flex: {
+    monthlyCredits: null,
+    monthlyTokenGuide: null,
+    billingLabel: 'Metered tokens, searches & tools — no monthly credit pool',
+  },
+};
+
+function formatSarahTokenGuide(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  if (v >= 1_000_000_000) return `~${(v / 1_000_000_000).toFixed(1)}B tokens/mo guide`;
+  if (v >= 1_000_000) return `~${Math.round(v / 1_000_000)}M tokens/mo guide`;
+  if (v >= 1_000) return `~${Math.round(v / 1_000)}k tokens/mo guide`;
+  return `~${v.toLocaleString('en-ZA')} tokens/mo guide`;
+}
+
+function buildTierCapacityFeatureLis(tier) {
+  const cap = SARAH_TIER_PROPOSED_CAPACITY[tier.id];
+  if (!cap && tier.id === 'flex') return tier.featureBullets || [];
+  if (tier.id === 'flex' && cap) {
+    return [cap.billingLabel, ...(tier.featureBullets || [])];
+  }
+  if (!cap) return null;
+  const lines = [
+    `${formatSarahCredits(cap.monthlyCredits)} AI credits / month (proposed allowance)`,
+    formatSarahTokenGuide(cap.monthlyTokenGuide),
+    `Daily credit soft cap ${formatSarahCredits(cap.dailyCreditSoftCap)} (proposed)`,
+    cap.researchLabel,
+  ].filter(Boolean);
+  return [...lines, ...(tier.featureBullets || [])];
+}
 
 function tierIdFromSkuId(skuId) {
   const id = String(skuId || '');
@@ -15335,25 +15387,40 @@ function formatSarahCredits(value) {
 function formatSarahCreditUsageDetail(ev = {}, usageTurn = null) {
   const sum = ev.usageSummary || usageTurn || null;
   if (!sum) return '';
-  const parts = [];
-  if (Number.isFinite(Number(sum.inputTokens)) && sum.inputTokens > 0) {
-    parts.push(`${Number(sum.inputTokens).toLocaleString('en-ZA')} input tokens`);
-  }
+  const inTok = Number(sum.inputTokens);
+  const outTok = Number(sum.outputTokens);
+  const tokenBits = [];
+  if (Number.isFinite(inTok) && inTok > 0) tokenBits.push(`${inTok.toLocaleString('en-ZA')} in`);
+  if (Number.isFinite(outTok) && outTok > 0) tokenBits.push(`${outTok.toLocaleString('en-ZA')} out`);
+  const tokenStr = tokenBits.length ? `${tokenBits.join(' · ')} tokens` : '';
+  const display = [];
+  if (tokenStr) display.push(tokenStr);
   if (Number.isFinite(Number(sum.modelCalls)) && sum.modelCalls > 0) {
-    parts.push(`${sum.modelCalls} model call${sum.modelCalls === 1 ? '' : 's'}`);
+    display.push(`${sum.modelCalls} model call${sum.modelCalls === 1 ? '' : 's'}`);
   }
-  if (Number.isFinite(Number(sum.searchCalls)) && sum.searchCalls > 0) {
+  const searches = Number(sum.searchCalls);
+  if (Number.isFinite(searches) && searches > 0) {
     const hit = Number(sum.searchCallsCacheHit) || 0;
-    parts.push(
-      hit > 0
-        ? `${sum.searchCalls} searches (${hit} cached)`
-        : `${sum.searchCalls} search${sum.searchCalls === 1 ? '' : 'es'}`
+    display.push(
+      hit > 0 ? `${searches} searches (${hit} cached)` : `${searches} search${searches === 1 ? '' : 'es'}`
     );
   }
-  if (sum.modelRouting && sum.modelRouting !== 'premium' && sum.modelRouting !== 'default') {
-    parts.push(String(sum.modelRouting).replace(/_/g, ' '));
+  const pages = Number(sum.pageExtractions);
+  if (Number.isFinite(pages) && pages > 0) {
+    display.push(`${pages} page read${pages === 1 ? '' : 's'}`);
   }
-  return parts.length ? parts.join(' · ') : '';
+  const tools = Number(sum.toolRounds);
+  if (Number.isFinite(tools) && tools > 0) {
+    display.push(`${tools} tool round${tools === 1 ? '' : 's'}`);
+  }
+  if (sum.researchDepth && String(sum.researchDepth) !== 'light') {
+    display.push(`${sum.researchDepth} research`);
+  }
+  const routing = sum.modelRouting || sum.modelTier;
+  if (routing && routing !== 'premium' && routing !== 'default') {
+    display.push(String(routing).replace(/_/g, ' '));
+  }
+  return display.join(' · ');
 }
 
 const SARAH_USAGE_ARCHETYPE_LABELS = {
@@ -15456,7 +15523,7 @@ function buildSarahUsageCreditsGuideMarkup() {
       <li><span class="sarah-plan-usage-guide-term">Web research</span> — open-web search and page reads</li>
       <li><span class="sarah-plan-usage-guide-term">Documents</span> — Document Studio drafts and PDFs</li>
     </ul>
-    <p class="sarah-plan-usage-meta">Debit sizes depend on length, tools, and model — your activity log shows the actual amount for each item.</p>
+    <p class="sarah-plan-usage-meta">Each debit shows credits plus a breakdown (input/output tokens, searches, page reads, and tool rounds) when the server has recorded them for that turn.</p>
   </details>`;
 }
 
@@ -15767,12 +15834,39 @@ function downloadTextFile(filename, text, mime = 'text/plain') {
 }
 
 function usageEventsToClientCsv(events = []) {
-  const header = ['at', 'credits', 'archetype', 'surface', 'interaction', 'sessionId', 'messagePreview'];
+  const header = [
+    'at',
+    'credits',
+    'archetype',
+    'surface',
+    'interaction',
+    'sessionId',
+    'messagePreview',
+    'inputTokens',
+    'outputTokens',
+    'searchCalls',
+    'pageExtractions',
+    'modelCalls',
+  ];
   const esc = (v) => {
     const s = String(v ?? '');
     return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return `${[header.join(','), ...events.map((ev) => header.map((k) => esc(ev[k])).join(','))].join('\n')}\n`;
+  return `${[
+    header.join(','),
+    ...events.map((ev) => {
+      const u = ev.usageSummary || {};
+      const row = {
+        ...ev,
+        inputTokens: u.inputTokens ?? '',
+        outputTokens: u.outputTokens ?? '',
+        searchCalls: u.searchCalls ?? '',
+        pageExtractions: u.pageExtractions ?? '',
+        modelCalls: u.modelCalls ?? '',
+      };
+      return header.map((k) => esc(row[k])).join(',');
+    }),
+  ].join('\n')}\n`;
 }
 
 async function exportMySarahUsageFiles() {
@@ -15945,14 +16039,22 @@ async function renderMySarahBilling() {
           ? 'Free'
           : `R ${tier.price}<span>/mo</span>`;
 
-    const featureLis = Array.isArray(tier.featureBullets)
-      ? tier.featureBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')
-      : `<li>${escapeHtml(String(SARAH_MONTHLY_CREDITS_BY_TIER_ID[tier.id] || 250))} AI credits / month (draft allowance)</li>
+    const capacityBullets = buildTierCapacityFeatureLis(tier);
+    const featureLis = Array.isArray(capacityBullets)
+      ? capacityBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')
+      : Array.isArray(tier.featureBullets)
+        ? tier.featureBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')
+      : (() => {
+          const cr = SARAH_MONTHLY_CREDITS_BY_TIER_ID[tier.id] || 250;
+          const tokGuide = formatSarahTokenGuide(cr * 4000);
+          return `<li>${escapeHtml(String(cr))} AI credits / month (draft allowance)</li>
+        ${tokGuide ? `<li>${escapeHtml(tokGuide)}</li>` : ''}
         <li>${escapeHtml(String(tier.dailyChats))} Personal Sarah chats / day (legacy cap)</li>
         <li>${Number(tier.workTasksPerDay) > 0 ? `${escapeHtml(String(tier.workTasksPerDay))} Sarah Work tasks / day` : 'No Sarah Work tasks (chat only)'}</li>
         <li>${escapeHtml(tier.knowledgeLabel || '')}</li>
         <li>${tier.premiumModels ? 'Premium models' : 'Standard models'}</li>
         <li>Discover &amp; Status access</li>`;
+        })();
 
   const proposedNote = isProposed
       ? '<p class="ms-tier-proposed-note">Proposed plan — not available to purchase yet. Allowances and rates subject to commercial approval.</p>'

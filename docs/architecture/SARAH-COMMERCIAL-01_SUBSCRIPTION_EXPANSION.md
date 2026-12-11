@@ -188,8 +188,9 @@ From `catalogueService.js`:
 
 | Knob | Professional (R599) | Power (R899) | Modelling note |
 |------|---------------------|--------------|----------------|
-| Monthly credits | TBD | TBD | Target **gross margin %** at p50 and p90 usage |
-| Daily credit soft cap | TBD | TBD | Power > Professional > Ultimate |
+| Monthly credits | **20 000** (UI draft) | **36 000** (UI draft) | Target **gross margin %** at p50 and p90 usage before catalogue commit |
+| Daily credit soft cap | **2 400** (UI draft) | **3 200** (UI draft) | Power > Professional > Ultimate |
+| Token planning guide (UI, not a cap) | **~80M/mo** | **~140M/mo** | Illustrative at ~4k tokens per credit; replace with COST evidence |
 | Daily chats | TBD | TBD | Optional if credits are primary |
 | Work tasks / day | TBD | TBD | |
 | Work concurrent cap | TBD | TBD | Power highest |

@@ -360,9 +360,13 @@ export async function recordShadowSarahCredits(uid, estimateInput = {}) {
         usageSummary: usageSummary
             ? {
                   inputTokens: usageSummary.inputTokens,
+                  outputTokens: usageSummary.outputTokens,
                   modelCalls: usageSummary.modelCalls,
+                  toolRounds: usageSummary.toolRounds,
                   searchCalls: usageSummary.searchCalls,
                   searchCallsCacheHit: usageSummary.searchCallsCacheHit,
+                  pageExtractions: usageSummary.pageExtractions,
+                  researchDepth: usageSummary.researchDepth,
                   modelTier: usageSummary.modelRouting || usageSummary.modelTier,
               }
             : null,
