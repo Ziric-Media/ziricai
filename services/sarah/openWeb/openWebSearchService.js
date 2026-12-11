@@ -5,6 +5,14 @@ import { htmlToPlainText, safeFetchText } from "./openWebSafeFetch.js";
 import { fetchRssFeed } from "../news/sarahNewsRss.js";
 import { exaEnabled } from "./exaResearchProvider.js";
 import { readPageViaExa, supplementSearchWithExa } from "./openWebResearchRouter.js";
+import {
+    getPersonalSarahTurnEvidenceRegistry,
+    recordPersonalSarahPageEvent,
+    recordPersonalSarahSearchEvent,
+} from "../personal/personalSarahTurnUsage.js";
+import { hashOpenWebQuery, hashOpenWebUrl } from "../personal/personalSarahTurnEvidence.js";
+import { openWebUsageOpts } from "../personal/personalSarahOpenWebUsageOpts.js";
+import { getPersonalSarahTurnResearchBudget } from "../personal/personalSarahResearchBudget.js";
 
 export function personalSarahOpenWebEnabled() {
     return String(process.env.PERSONAL_SARAH_OPEN_WEB_ENABLED || "true").toLowerCase() !== "false";
@@ -164,6 +172,8 @@ export async function searchBraveWeb(query) {
  *   researchIntent?: 'local_service'|'entity'|'music_charts'|string,
  *   minResults?: number,
  *   exaNumResults?: number,
+ *   usageOrigin?: 'prefetch'|'tool'|'internal',
+ *   prefetchKind?: string,
  * }} [opts]
  */
 export async function searchOpenWeb(query, opts = {}) {
@@ -173,6 +183,52 @@ export async function searchOpenWeb(query, opts = {}) {
     const q = String(query || "").trim();
     if (!q) {
         return { ok: false, active: true, error: "query is required" };
+    }
+    const { usageOrigin, prefetchKind } = openWebUsageOpts(opts);
+    const queryHash = hashOpenWebQuery(q);
+    const evidence = getPersonalSarahTurnEvidenceRegistry();
+    if (evidence && queryHash) {
+        const cached = evidence.getSearchPayload(queryHash);
+        if (cached) {
+            try {
+                recordPersonalSarahSearchEvent({
+                    origin: usageOrigin,
+                    queryHash,
+                    prefetchKind,
+                    duplicate: true,
+                    cacheHit: true,
+                    network: false,
+                });
+            } catch {
+                /* noop */
+            }
+            return { ...cached, fromTurnCache: true };
+        }
+    }
+    const turnBudget = getPersonalSarahTurnResearchBudget();
+    if (turnBudget && !turnBudget.tryConsumeNetworkSearch()) {
+        try {
+            recordPersonalSarahSearchEvent({
+                origin: usageOrigin,
+                queryHash,
+                prefetchKind,
+                duplicate: false,
+                cacheHit: false,
+                network: false,
+                budgetBlocked: true,
+            });
+        } catch {
+            /* noop */
+        }
+        return {
+            ok: false,
+            active: true,
+            query: q,
+            resultCount: 0,
+            results: [],
+            budgetExhausted: true,
+            error: "Open-web search budget for this turn is exhausted. Synthesise from prefetch and prior evidence.",
+        };
     }
     const maxResults = Math.min(Math.max(Number(opts.maxResults) || 6, 1), 12);
     const locale = opts.localeHint || {};
@@ -240,7 +296,7 @@ export async function searchOpenWeb(query, opts = {}) {
         merged = merged.slice(0, maxResults);
     }
 
-    return {
+    const searchPayload = {
         ok: true,
         active: true,
         query: q,
@@ -268,6 +324,25 @@ export async function searchOpenWeb(query, opts = {}) {
                   ]
                 : [],
     };
+    if (evidence && queryHash && searchPayload.ok) {
+        evidence.storeSearchPayload(queryHash, searchPayload);
+    }
+    try {
+        recordPersonalSarahSearchEvent({
+            origin: usageOrigin,
+            queryHash,
+            prefetchKind,
+            duplicate: false,
+            cacheHit: false,
+            network: true,
+            braveHit: brave.length > 0,
+            exaInvoked: Boolean(exaSupplement.invoked),
+            providerUsage: searchPayload.providerUsage,
+        });
+    } catch {
+        /* usage instrumentation must not break search */
+    }
+    return searchPayload;
 }
 
 /**
@@ -296,23 +371,83 @@ export function formatOpenWebSearchForModel(payload) {
 
 /**
  * @param {string} url
+ * @param {{ usageOrigin?: 'prefetch'|'tool'|'internal', prefetchKind?: string }} [opts]
  */
-export async function readOpenWebPage(url) {
+export async function readOpenWebPage(url, opts = {}) {
     if (!personalSarahOpenWebEnabled()) {
         return { ok: false, active: false, error: "Open web is disabled on this server." };
+    }
+    const { usageOrigin, prefetchKind } = openWebUsageOpts(opts);
+    const urlHash = hashOpenWebUrl(url);
+    const evidence = getPersonalSarahTurnEvidenceRegistry();
+    if (evidence && urlHash) {
+        const cached = evidence.getPagePayload(urlHash);
+        if (cached) {
+            try {
+                recordPersonalSarahPageEvent({
+                    origin: usageOrigin,
+                    urlHash,
+                    duplicate: true,
+                    cacheHit: true,
+                    network: false,
+                    viaExa: Boolean(cached.retrieval === "exa" || cached.viaExa),
+                });
+            } catch {
+                /* noop */
+            }
+            return { ...cached, fromTurnCache: true };
+        }
+    }
+    const turnBudget = getPersonalSarahTurnResearchBudget();
+    if (turnBudget && !turnBudget.tryConsumePageRead()) {
+        try {
+            recordPersonalSarahPageEvent({
+                origin: usageOrigin,
+                urlHash,
+                duplicate: false,
+                cacheHit: false,
+                network: false,
+                budgetBlocked: true,
+            });
+        } catch {
+            /* noop */
+        }
+        return {
+            ok: false,
+            active: true,
+            url,
+            budgetExhausted: true,
+            error: "Page-read budget for this turn is exhausted. Use search snippets already in context.",
+        };
     }
 
     const exaPage = await readPageViaExa(url);
     if (exaPage?.ok && exaPage.excerpt) {
-        return {
+        const pagePayload = {
             ...exaPage,
             status: 200,
+            retrieval: "exa",
         };
+        if (evidence && urlHash) evidence.storePagePayload(urlHash, pagePayload);
+        try {
+            recordPersonalSarahPageEvent({
+                origin: usageOrigin,
+                urlHash,
+                prefetchKind,
+                duplicate: false,
+                cacheHit: false,
+                network: true,
+                viaExa: true,
+            });
+        } catch {
+            /* noop */
+        }
+        return pagePayload;
     }
 
     const { text, truncated, url: finalUrl, status } = await safeFetchText(url, { maxBytes: 400_000 });
     const { title, text: plain } = htmlToPlainText(text, 5000);
-    return {
+    const pagePayload = {
         ok: true,
         active: true,
         url: finalUrl,
@@ -323,6 +458,21 @@ export async function readOpenWebPage(url) {
         retrieval: "safe_fetch",
         verified: false,
     };
+    if (evidence && urlHash) evidence.storePagePayload(urlHash, pagePayload);
+    try {
+        recordPersonalSarahPageEvent({
+            origin: usageOrigin,
+            urlHash,
+            prefetchKind,
+            duplicate: false,
+            cacheHit: false,
+            network: true,
+            viaExa: false,
+        });
+    } catch {
+        /* noop */
+    }
+    return pagePayload;
 }
 
 /**

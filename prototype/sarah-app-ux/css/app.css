@@ -2937,6 +2937,25 @@ body.is-feed-comment-open {
   cursor: wait;
 }
 
+.thread-credit-meta {
+  margin: 0.5rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--ms-text-muted, #6b7280);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+}
+.thread-credit-meta-amount {
+  font-weight: 600;
+  color: #5b21b6;
+}
+.thread-credit-meta-detail::before {
+  content: "·";
+  margin-right: 0.35rem;
+  opacity: 0.65;
+}
+
 .ms-knowledge-form--saved input,
 .ms-knowledge-form--saved textarea,
 .ms-knowledge-form--saved select {

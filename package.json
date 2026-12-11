@@ -11,6 +11,8 @@
         "verify:personal-sarah-voice-routes": "node scripts/verify-personal-sarah-voice-routes.mjs && node test/personal-sarah-voice-routes.test.mjs",
         "test:vox": "node --test test/vox-pronunciation.test.mjs",
         "test:swi": "node --test test/swi-entity-research.test.mjs test/swi-local-service-research.test.mjs test/swi-exa-provider.test.mjs test/swi-music-intelligence.test.mjs",
+        "test:cost-01": "node --test test/sarah-cost-01-turn-usage.test.mjs test/sarah-cost-02-phase1.test.mjs test/sarah-cost-programme.test.mjs",
+        "uat:cost-accept-01": "node scripts/sarah-cost-accept-01-uat.mjs",
         "deploy:app": "node scripts/prepare-sites.js app && cd app && netlify deploy --prod --dir . --no-build",
         "deploy:admin": "node scripts/prepare-sites.js admin && cd admin && netlify deploy --prod --dir . --no-build",
         "verify:twa-assetlinks": "node scripts/verify-twa-assetlinks.mjs",

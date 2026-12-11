@@ -16,6 +16,7 @@ import {
     pickLocalServiceDeepReadUrls,
 } from "../openWeb/localServiceQueryExpansion.js";
 import { messageLooksLikeEntityResearch } from "../openWeb/entityResearchQueryExpansion.js";
+import { prefetchOpenWebOpts } from "./personalSarahOpenWebUsageOpts.js";
 
 /**
  * @param {string} message
@@ -51,6 +52,7 @@ export async function buildLocalServicePrefetchBlock(ctx, message, history = [])
                 includeGoogleNews: false,
                 preferDeepRetrieval: true,
                 researchIntent: "local_service",
+                ...prefetchOpenWebOpts("local_service"),
             }).catch(() => ({ results: [], resultCount: 0, query: q }))
         )
     );
@@ -78,7 +80,7 @@ export async function buildLocalServicePrefetchBlock(ctx, message, history = [])
     const pageExcerpts = [];
     for (const url of deepUrls) {
         try {
-            const page = await readOpenWebPage(url);
+            const page = await readOpenWebPage(url, prefetchOpenWebOpts("local_service"));
             if (page?.ok && page.excerpt) {
                 pageExcerpts.push(formatOpenWebPageForModel(page));
             }

@@ -62,6 +62,22 @@ import {
     recoverDocumentPdfAfterApproval,
 } from "../document/sdpChatDocumentRecovery.js";
 import { LEARNING_INTEGRITY_RULES_BLOCK } from "../learning/learningIntegrityPolicy.js";
+import {
+    getPersonalSarahTurnEvidenceRegistry,
+    getPersonalSarahTurnUsageCollector,
+    recordPersonalSarahModelCall,
+    recordPersonalSarahPrefetchKind,
+    recordPersonalSarahToolInvocation,
+    recordPersonalSarahToolRound,
+} from "./personalSarahTurnUsage.js";
+import { attachTurnResearchBudget, getPersonalSarahTurnResearchBudget } from "./personalSarahResearchBudget.js";
+import {
+    capResearchPrefetchBlock,
+    formatToolResultForModelLoop,
+    historyTurnCapForSystemSize,
+    slimPriorToolMessages,
+} from "./personalSarahContextOptimizer.js";
+import { resolveTurnModelId } from "./personalSarahModelRouting.js";
 
 bootstrapEnv();
 
@@ -188,6 +204,7 @@ export async function handlePersonalSarahChat(auth, input) {
     }
 
     const { turns: history, contextAddon } = buildWindowedChatHistory(session);
+    attachTurnResearchBudget(message, history);
     let systemPrompt = buildPersonalSarahSystemPrompt(ctx);
     systemPrompt += `\n\n${PSI_CONVERSATION_RULES_BLOCK}\n\n${PSI_RESEARCH_RULES_BLOCK}\n\n${SDP_RESEARCH_DOCUMENT_RULES_BLOCK}\n\n${LEARNING_INTEGRITY_RULES_BLOCK}`;
     if (input.learningPromptBlock) {
@@ -215,8 +232,9 @@ export async function handlePersonalSarahChat(auth, input) {
     }
     if (shouldPrefetchLocalAffairs(message, history, ctx)) {
         try {
+            recordPersonalSarahPrefetchKind("local_affairs");
             const prefetch = await buildLocalAffairsPrefetchBlock(ctx, message, history);
-            systemPrompt += `\n\n${prefetch.block}`;
+            systemPrompt += `\n\n${capResearchPrefetchBlock(prefetch.block)}`;
             await recordPersonalSarahAction(session, { tool: "prefetchLocalAffairs", success: true });
         } catch (err) {
             console.warn("[personalSarah] local affairs prefetch failed", err?.message || err);
@@ -224,7 +242,8 @@ export async function handlePersonalSarahChat(auth, input) {
     } else if (shouldPrefetchMusicIntelligence(message, history, ctx)) {
         try {
             const prefetch = await buildMusicIntelligencePrefetchBlock(ctx, message, history);
-            systemPrompt += `\n\n${prefetch.block}`;
+            systemPrompt += `\n\n${capResearchPrefetchBlock(prefetch.block)}`;
+            recordPersonalSarahPrefetchKind("music_intelligence");
             await recordPersonalSarahAction(session, {
                 tool: "prefetchMusicIntelligence",
                 success: true,
@@ -240,8 +259,9 @@ export async function handlePersonalSarahChat(auth, input) {
         }
     } else if (shouldPrefetchLocalServiceDiscovery(message, history, ctx)) {
         try {
+            recordPersonalSarahPrefetchKind("local_service");
             const prefetch = await buildLocalServicePrefetchBlock(ctx, message, history);
-            systemPrompt += `\n\n${prefetch.block}`;
+            systemPrompt += `\n\n${capResearchPrefetchBlock(prefetch.block)}`;
             await recordPersonalSarahAction(session, {
                 tool: "prefetchLocalServiceDiscovery",
                 success: true,
@@ -257,8 +277,9 @@ export async function handlePersonalSarahChat(auth, input) {
         }
     } else if (shouldPrefetchEntityResearch(message, history, ctx)) {
         try {
+            recordPersonalSarahPrefetchKind("entity_research");
             const prefetch = await buildEntityResearchPrefetchBlock(ctx, message);
-            systemPrompt += `\n\n${prefetch.block}`;
+            systemPrompt += `\n\n${capResearchPrefetchBlock(prefetch.block)}`;
             await recordPersonalSarahAction(session, {
                 tool: "prefetchEntityResearch",
                 success: true,
@@ -269,23 +290,33 @@ export async function handlePersonalSarahChat(auth, input) {
         }
     } else if (shouldPrefetchWorldIntelligence(message)) {
         try {
+            recordPersonalSarahPrefetchKind("world_intelligence");
             const prefetch = await buildWorldIntelligencePrefetchBlock(ctx, message);
-            systemPrompt += `\n\n${prefetch.block}`;
+            systemPrompt += `\n\n${capResearchPrefetchBlock(prefetch.block)}`;
             await recordPersonalSarahAction(session, { tool: "prefetchWorldIntelligence", success: true });
         } catch (err) {
             console.warn("[personalSarah] world intel prefetch failed", err?.message || err);
         }
     } else if (shouldPrefetchOpenWeb(message)) {
         try {
+            recordPersonalSarahPrefetchKind("open_web");
             const prefetch = await buildOpenWebPrefetchBlock(message);
-            systemPrompt += `\n\n${prefetch.block}`;
+            systemPrompt += `\n\n${capResearchPrefetchBlock(prefetch.block)}`;
             await recordPersonalSarahAction(session, { tool: "prefetchOpenWeb", success: true });
         } catch (err) {
             console.warn("[personalSarah] open web prefetch failed", err?.message || err);
         }
     }
+    const evidenceRegistry = getPersonalSarahTurnEvidenceRegistry();
+    if (evidenceRegistry?.searchEntryCount > 0) {
+        systemPrompt +=
+            "\n\nTURN RESEARCH NOTE: Open-web prefetch for this turn is already in context below. " +
+            "Reuse that evidence; call searchOpenWeb or readOpenWebPage only for a clearly different missing fact.";
+    }
+    const historyCap = historyTurnCapForSystemSize(systemPrompt.length);
+    const historyTurns = history.length > historyCap ? history.slice(-historyCap) : history;
     const messages = [{ role: "system", content: systemPrompt }];
-    for (const turn of history) {
+    for (const turn of historyTurns) {
         messages.push({ role: turn.role === "assistant" ? "assistant" : "user", content: turn.content });
     }
     messages.push({ role: "user", content: message });
@@ -294,13 +325,19 @@ export async function handlePersonalSarahChat(auth, input) {
     let reply = "";
     let round = 0;
     let currentMessages = [...messages];
-    const modelId = modelPolicy.modelId;
+    const researchDepth = getPersonalSarahTurnUsageCollector()?.researchDepth || null;
+    const turnModel = resolveTurnModelId(modelPolicy, message, historyTurns, { researchDepth });
+    const modelId = turnModel.modelId;
     const maxCompletionTokens = modelPolicy.maxCompletionTokens;
+    const usageCollector = getPersonalSarahTurnUsageCollector();
+    if (usageCollector) usageCollector.modelRouting = turnModel.routing;
     let meteringInputTokens = 0;
     let meteringOutputTokens = 0;
     let meteringToolRounds = 0;
+    const turnBudget = getPersonalSarahTurnResearchBudget();
+    const maxModelRounds = turnBudget?.maxModelRounds || 5;
 
-    while (round < 5) {
+    while (round < maxModelRounds) {
         const response = await openai.chat.completions.create({
             model: modelId,
             messages: currentMessages,
@@ -314,12 +351,25 @@ export async function handlePersonalSarahChat(auth, input) {
             meteringInputTokens += Number(usage.prompt_tokens) || 0;
             meteringOutputTokens += Number(usage.completion_tokens) || 0;
         }
+        recordPersonalSarahModelCall({
+            model: modelId,
+            modelTier: modelPolicy.tier,
+            usage,
+            round,
+        });
 
         const choice = response.choices[0]?.message;
         if (!choice) break;
 
         if (choice.tool_calls?.length) {
+            if (turnBudget && !turnBudget.tryConsumeToolRound()) {
+                reply =
+                    (choice.content || "").trim() ||
+                    "I've gathered what I can from research this turn — here's my best answer from the evidence so far.";
+                break;
+            }
             meteringToolRounds += choice.tool_calls.length;
+            recordPersonalSarahToolRound();
             currentMessages.push(choice);
             for (const call of choice.tool_calls) {
                 let fnArgs = {};
@@ -332,14 +382,16 @@ export async function handlePersonalSarahChat(auth, input) {
                     userMessage: message,
                     sessionId: session?.id,
                 });
+                recordPersonalSarahToolInvocation(call.function.name, { success: result.success });
                 actions.push(result);
                 await recordPersonalSarahAction(session, { tool: call.function.name, success: result.success });
                 currentMessages.push({
                     role: "tool",
                     tool_call_id: call.id,
-                    content: JSON.stringify(result),
+                    content: formatToolResultForModelLoop(call.function.name, result),
                 });
             }
+            currentMessages = slimPriorToolMessages(currentMessages);
             round += 1;
             continue;
         }
@@ -455,12 +507,26 @@ export async function handlePersonalSarahChat(auth, input) {
         sessionSurface,
         learningSessionId: input.learningSessionId || session.context?.learningSessionId || undefined,
         learningUi: input._learningUi || undefined,
-        metering: {
-            inputTokens: meteringInputTokens,
-            outputTokens: meteringOutputTokens,
-            toolRounds: meteringToolRounds,
-            model: modelId,
-            modelTier: modelPolicy.tier,
-        },
+        metering: (() => {
+            const c = getPersonalSarahTurnUsageCollector();
+            if (c && (c.inputTokens > 0 || c.outputTokens > 0)) {
+                return {
+                    inputTokens: c.inputTokens,
+                    outputTokens: c.outputTokens,
+                    toolRounds: meteringToolRounds,
+                    model: modelId,
+                    modelTier: modelPolicy.tier,
+                    modelRouting: c.modelRouting,
+                };
+            }
+            return {
+                inputTokens: meteringInputTokens,
+                outputTokens: meteringOutputTokens,
+                toolRounds: meteringToolRounds,
+                model: modelId,
+                modelTier: modelPolicy.tier,
+                modelRouting: turnModel.routing,
+            };
+        })(),
     };
 }

@@ -15,6 +15,7 @@ import {
     pickDeepReadUrls,
 } from "../openWeb/entityResearchQueryExpansion.js";
 import { shouldPrefetchLocalAffairs } from "./personalSarahLocalAffairsPrefetch.js";
+import { prefetchOpenWebOpts } from "./personalSarahOpenWebUsageOpts.js";
 
 export function shouldPrefetchEntityResearch(message = "", history = [], ctx = {}) {
     if (!personalSarahOpenWebEnabled()) return false;
@@ -39,6 +40,7 @@ export async function buildEntityResearchPrefetchBlock(ctx, message) {
                 includeGoogleNews: true,
                 preferDeepRetrieval: true,
                 researchIntent: "entity",
+                ...prefetchOpenWebOpts("entity_research"),
             }).catch(() => ({ results: [], resultCount: 0, query: q }))
         )
     );
@@ -66,7 +68,7 @@ export async function buildEntityResearchPrefetchBlock(ctx, message) {
     const pageExcerpts = [];
     for (const url of deepUrls) {
         try {
-            const page = await readOpenWebPage(url);
+            const page = await readOpenWebPage(url, prefetchOpenWebOpts("entity_research"));
             if (page?.ok && page.excerpt) {
                 pageExcerpts.push(formatOpenWebPageForModel(page));
             }

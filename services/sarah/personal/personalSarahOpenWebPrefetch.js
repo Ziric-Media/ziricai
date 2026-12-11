@@ -7,6 +7,7 @@ import { shouldPrefetchWorldIntelligence } from "./personalSarahWorldIntelPrefet
 import { shouldPrefetchLocalAffairs } from "./personalSarahLocalAffairsPrefetch.js";
 import { shouldPrefetchEntityResearch } from "./personalSarahEntityResearchPrefetch.js";
 import { shouldPrefetchLocalServiceDiscovery } from "./personalSarahLocalServicePrefetch.js";
+import { prefetchOpenWebOpts } from "./personalSarahOpenWebUsageOpts.js";
 
 const OPEN_WEB_TRIGGERS =
     /\bwhat is\b|\bwho is\b|\bwho was\b|\bhow to\b|\bhow do i\b|\bdefine\b|\bmeaning of\b|\bweather\b|\bpopulation of\b|\bcapital of\b|\bexchange rate\b|\bconvert\b|\bwhen did\b|\bwhere is\b|\bwhere can i\b|\bwhere do i\b|\bhow much\b|\bhow much does\b|\bcost of\b|\bprice of\b|\bpricing\b|\bscore\b|\brecipe for\b|\bwikipedia\b/i;
@@ -35,7 +36,7 @@ export function deriveOpenWebQuery(message = "") {
  */
 export async function buildOpenWebPrefetchBlock(message) {
     const query = deriveOpenWebQuery(message);
-    const payload = await searchOpenWeb(query, { maxResults: 5 });
+    const payload = await searchOpenWeb(query, { maxResults: 5, ...prefetchOpenWebOpts("open_web") });
     return {
         query,
         block: [

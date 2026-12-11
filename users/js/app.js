@@ -3235,6 +3235,20 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
       deliveryUi = `<button type="button" class="thread-listen-btn" data-psi-listen="${encodeURIComponent(plain)}">Listen</button>`;
     }
   }
+  let creditMeta = '';
+  if (
+    isPersonal &&
+    !message.retryable &&
+    Number.isFinite(Number(message.creditsUsed)) &&
+    Number(message.creditsUsed) > 0
+  ) {
+    const detail =
+      message.creditUsageDetail ||
+      formatSarahCreditUsageDetail({}, message.usageTurn || null);
+    creditMeta = `<p class="thread-credit-meta" aria-label="Credits used for this reply">
+      <span class="thread-credit-meta-amount">−${escapeHtml(formatSarahCredits(message.creditsUsed))} credits</span>${detail ? `<span class="thread-credit-meta-detail">${escapeHtml(detail)}</span>` : ''}
+    </p>`;
+  }
   return `<article class="thread-turn thread-turn--assistant">
     <div class="thread-msg thread-msg--assistant">
       ${body ? `<div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>` : ''}
@@ -3242,6 +3256,7 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
       ${recPanel}
       ${sdpPanel}
       ${retry}
+      ${creditMeta}
     </div>
   </article>`;
 }
@@ -5393,7 +5408,14 @@ function pushPersonalUserMessage(threadId, text) {
   return true;
 }
 
-function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendationsUi, documentDeliverables) {
+function pushPersonalAssistantReply(
+  threadId,
+  markdown,
+  creditsMeta,
+  recommendationsUi,
+  documentDeliverables,
+  usageTurn
+) {
   const rt = getSarahRuntime();
   const thread = rt.threads[threadId];
   if (!thread) return;
@@ -5408,6 +5430,11 @@ function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendat
   if (creditsMeta && Number.isFinite(Number(creditsMeta.credits))) {
     msg.creditsUsed = Number(creditsMeta.credits);
     msg.creditArchetype = creditsMeta.archetype || null;
+  }
+  if (usageTurn && typeof usageTurn === 'object') {
+    msg.usageTurn = usageTurn;
+    const detail = formatSarahCreditUsageDetail({}, usageTurn);
+    if (detail) msg.creditUsageDetail = detail;
   }
   if (recommendationsUi && typeof recommendationsUi === 'object') {
     msg.recommendationsUi = recommendationsUi;
@@ -6316,7 +6343,8 @@ async function deliverPersonalSarahMessage(text, opts) {
           res.reply,
           res.creditsLast,
           res.recommendationsUi,
-          res.documentDeliverables
+          res.documentDeliverables,
+          res.usageTurn
         );
         if (res.documentDeliverables?.length) {
           const activePanel = document.querySelector('.my-sarah-view')?.dataset?.msPanel;
@@ -15304,6 +15332,30 @@ function formatSarahCredits(value) {
   return n >= 1000 ? n.toLocaleString('en-ZA') : String(Math.round(n * 10) / 10);
 }
 
+function formatSarahCreditUsageDetail(ev = {}, usageTurn = null) {
+  const sum = ev.usageSummary || usageTurn || null;
+  if (!sum) return '';
+  const parts = [];
+  if (Number.isFinite(Number(sum.inputTokens)) && sum.inputTokens > 0) {
+    parts.push(`${Number(sum.inputTokens).toLocaleString('en-ZA')} input tokens`);
+  }
+  if (Number.isFinite(Number(sum.modelCalls)) && sum.modelCalls > 0) {
+    parts.push(`${sum.modelCalls} model call${sum.modelCalls === 1 ? '' : 's'}`);
+  }
+  if (Number.isFinite(Number(sum.searchCalls)) && sum.searchCalls > 0) {
+    const hit = Number(sum.searchCallsCacheHit) || 0;
+    parts.push(
+      hit > 0
+        ? `${sum.searchCalls} searches (${hit} cached)`
+        : `${sum.searchCalls} search${sum.searchCalls === 1 ? '' : 'es'}`
+    );
+  }
+  if (sum.modelRouting && sum.modelRouting !== 'premium' && sum.modelRouting !== 'default') {
+    parts.push(String(sum.modelRouting).replace(/_/g, ' '));
+  }
+  return parts.length ? parts.join(' · ') : '';
+}
+
 const SARAH_USAGE_ARCHETYPE_LABELS = {
   'CHAT-TURN': 'Chat',
   'CHAT-TOOL': 'Chat (tools)',
@@ -15458,6 +15510,7 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
       const when = formatSarahUsageWhen(ev.at);
       const preview = ev.messagePreview ? String(ev.messagePreview).trim() : '';
       const openLabel = sarahUsageEventSurfaceKind(ev) === 'work' ? 'Open task' : 'Open chat';
+      const usageDetail = formatSarahCreditUsageDetail(ev);
       const sessionBtn =
         ev.sessionId && !compact
           ? `<button type="button" class="ms-link-btn sarah-usage-open-thread" data-session-id="${escapeHtml(String(ev.sessionId))}">${escapeHtml(openLabel)}</button>`
@@ -15466,6 +15519,7 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
         <span class="sarah-plan-usage-history-main">
           <span class="sarah-plan-usage-history-label">${escapeHtml(label)}</span>
           ${preview ? `<span class="sarah-plan-usage-history-preview">${escapeHtml(preview)}</span>` : ''}
+          ${usageDetail ? `<span class="sarah-plan-usage-meta sarah-plan-usage-history-detail">${escapeHtml(usageDetail)}</span>` : ''}
           <span class="sarah-plan-usage-history-when">${escapeHtml(when)}</span>
         </span>
         <span class="sarah-plan-usage-history-aside">

@@ -15,6 +15,7 @@ import {
     messageLooksLikeMusicIntelligence,
     pickMusicChartDeepReadUrls,
 } from "../openWeb/musicIntelligenceQueryExpansion.js";
+import { prefetchOpenWebOpts } from "./personalSarahOpenWebUsageOpts.js";
 
 export function shouldPrefetchMusicIntelligence(message = "", history = [], ctx = {}) {
     if (!personalSarahOpenWebEnabled()) return false;
@@ -42,6 +43,7 @@ export async function buildMusicIntelligencePrefetchBlock(ctx, message, history 
                 includeGoogleNews: true,
                 preferDeepRetrieval: true,
                 researchIntent: "music_charts",
+                ...prefetchOpenWebOpts("music_intelligence"),
             }).catch(() => ({ results: [], resultCount: 0, query: q }))
         )
     );
@@ -62,7 +64,7 @@ export async function buildMusicIntelligencePrefetchBlock(ctx, message, history 
     const pageExcerpts = [];
     for (const url of deepUrls) {
         try {
-            const page = await readOpenWebPage(url);
+            const page = await readOpenWebPage(url, prefetchOpenWebOpts("music_intelligence"));
             if (page?.ok && page.excerpt) {
                 pageExcerpts.push(formatOpenWebPageForModel(page));
             }

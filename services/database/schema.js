@@ -35,6 +35,8 @@ export const PERSONAL_SARAH_COLLECTIONS = {
     ACTIVITY: "activityEvents",
     /** Daily RS02 chat usage counters (personalSarah/{uid}/usage/{dayKey}). */
     USAGE: "usage",
+    /** SARAH-COST-01 — per chat turn metering (doc id: pturn_…). */
+    USAGE_TURNS: "usageTurns",
     /** SC-03 — Sarah Call session metadata and consent-gated transcripts. */
     CALLS: "calls",
     /** SL-04 — learner profile (doc id: current). */

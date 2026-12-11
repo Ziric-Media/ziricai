@@ -2,6 +2,7 @@
  * When the user approves a document but produceDocumentPdf did not succeed, draft + PDF in one server pass.
  */
 import { createPersonalSarahPdfDeliverable } from "../../users/personalSarahDeliverableService.js";
+import { recordPersonalSarahModelCall } from "../personal/personalSarahTurnUsage.js";
 
 /**
  * @param {string} message
@@ -50,6 +51,11 @@ export async function recoverDocumentPdfAfterApproval(input) {
                 content: `Latest user message: ${String(message || "").slice(0, 500)}\n\nConversation:\n${transcript.slice(0, 24_000)}`,
             },
         ],
+    });
+    recordPersonalSarahModelCall({
+        model: modelId,
+        usage: res.usage,
+        round: "document_recovery",
     });
 
     let parsed = {};

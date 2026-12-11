@@ -19,7 +19,7 @@ import {
     serializePersonalSarahSessionDetail,
     archivePersonalSarahSession,
 } from "../sarah/personal/personalSarahSessionStore.js";
-import { reserveConsumerChatTurn } from "../revenue/consumerDailyChatUsage.js";
+import { reserveConsumerChatTurn, releaseConsumerChatTurn } from "../revenue/consumerDailyChatUsage.js";
 import { reserveConsumerWorkTask, getConsumerWorkTaskUsage, releaseConsumerWorkTask } from "../revenue/consumerWorkTaskUsage.js";
 import {
     recordShadowSarahCredits,
@@ -179,6 +179,18 @@ export async function handleGetPersonalSarahDocumentDeliverableWord(req, res) {
 }
 
 export async function handlePersonalSarahChatRequest(req, res) {
+    const {
+        createPersonalSarahTurnId,
+        runWithPersonalSarahTurnUsage,
+        completePersonalSarahTurnUsage,
+        sanitizeTurnUsageForClient,
+    } = await import("../sarah/personal/personalSarahTurnUsage.js");
+    const turnId = createPersonalSarahTurnId();
+    let dailyChatReserved = false;
+    let usageTurnRecord = null;
+    /** @type {import("../sarah/personal/personalSarahTurnUsage.js").PersonalSarahTurnUsageCollector|null} */
+    let turnCollector = null;
+
     try {
         const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
         if (!enriched.modelContext) {
@@ -186,21 +198,46 @@ export async function handlePersonalSarahChatRequest(req, res) {
         }
 
         const uid = req.consumerAuth.uid;
+        const userMessage = enriched.text || req.body?.message || enriched.modelContext;
         const creditGate = await assertConsumerSarahCreditsForRequest(uid, {
             ...(req.body?.preferences?.mode === "work" ? { archetype: "WORK-STEP" } : { archetype: "CHAT-TURN" }),
             surface: "chat",
+            message: userMessage,
+            mode: req.body?.preferences?.mode,
         });
         if (!creditGate.allowed) {
             const creditsShadow = await getConsumerSarahCreditShadowSummary(uid);
+            const code = creditGate.code || "CREDITS_EXHAUSTED";
+            const error =
+                code === "DAILY_CREDIT_SOFT_CAP"
+                    ? "Daily credit limit reached for your plan. Try again tomorrow or upgrade for a higher daily allowance."
+                    : "Your monthly allowance and top-up credits are used up. Buy a top-up or wait for your plan to renew.";
             return res.status(429).json({
-                error: "Your monthly allowance and top-up credits are used up. Buy a top-up or wait for your plan to renew.",
-                code: creditGate.code || "CREDITS_EXHAUSTED",
+                error,
+                code,
                 resumeHint: creditGate.resumeHint || "top_up_or_renewal",
                 creditsShadow,
+                dailySoftCap: creditGate.dailySoftCap,
+                dailyCreditsUsed: creditGate.dailyCreditsUsed,
             });
         }
+
+        const sessionId = req.body?.sessionId || null;
+        if (sessionId) {
+            const owned = await getPersonalSarahSessionForUser(uid, sessionId);
+            if (!owned) {
+                return res.status(404).json({
+                    error: "Conversation not found",
+                    code: "SESSION_NOT_FOUND",
+                });
+            }
+        }
+
         const quota = await reserveConsumerChatTurn(uid);
+        dailyChatReserved = true;
         if (!quota.allowed) {
+            await releaseConsumerChatTurn(uid);
+            dailyChatReserved = false;
             auditLog("personal_sarah_chat_quota", {
                 uid,
                 usage: quota.usage,
@@ -216,36 +253,56 @@ export async function handlePersonalSarahChatRequest(req, res) {
             });
         }
 
-        const sessionId = req.body?.sessionId || null;
-        if (sessionId) {
-            const owned = await getPersonalSarahSessionForUser(uid, sessionId);
-            if (!owned) {
-                return res.status(404).json({
-                    error: "Conversation not found",
-                    code: "SESSION_NOT_FOUND",
-                });
-            }
-        }
-
-        const result = await handlePersonalSarahChat(
+        const wrapped = await runWithPersonalSarahTurnUsage(
             {
+                turnId,
                 uid,
-                consumerProfile: req.consumerAuth.profile,
-                preferences: req.body?.preferences || null,
+                sessionId: sessionId || null,
+                surface: req.body?.preferences?.mode === "work" ? "work" : "chat",
             },
-            {
-                message: enriched.modelContext,
-                displayMessage: enriched.text,
-                attachments: enriched.attachments,
-                sessionId,
-            }
+            () =>
+                handlePersonalSarahChat(
+                    {
+                        uid,
+                        consumerProfile: req.consumerAuth.profile,
+                        preferences: req.body?.preferences || null,
+                    },
+                    {
+                        message: enriched.modelContext,
+                        displayMessage: enriched.text,
+                        attachments: enriched.attachments,
+                        sessionId,
+                    }
+                )
         );
+        turnCollector = wrapped.collector;
+        const result = wrapped.result;
+        const usageTurnSummary = turnCollector
+            ? {
+                  turnId,
+                  inputTokens: result.metering?.inputTokens ?? turnCollector.inputTokens,
+                  modelCalls: turnCollector.modelCalls,
+                  searchCalls: turnCollector.searchCalls,
+                  searchCallsCacheHit: turnCollector.searchCallsCacheHit,
+                  modelTier: result.metering?.modelTier ?? null,
+                  modelRouting: result.metering?.modelRouting ?? turnCollector.modelRouting,
+              }
+            : null;
         const creditsShadow = await recordShadowSarahCredits(uid, {
             ...(result.metering || {}),
             surface: result.sessionSurface || "chat",
             sessionId: result.sessionId || sessionId || null,
             messagePreview: enriched.text || req.body?.message || "",
             interaction: result.sessionSurface === "work" ? "work_message" : "chat_message",
+            turnId,
+            usageTurnSummary,
+        });
+        usageTurnRecord = await completePersonalSarahTurnUsage({
+            collector: turnCollector,
+            outcome: "success",
+            meteringFromOrchestrator: result.metering || null,
+            creditsRecorded: creditsShadow,
+            dailyChatReserved,
         });
         auditLog("personal_sarah_chat", {
             uid,
@@ -253,6 +310,17 @@ export async function handlePersonalSarahChatRequest(req, res) {
             mode: result.mode,
             quotaUsage: quota.usage,
             creditsShadow,
+            usageTurnId: turnId,
+            usageTurnMetrics: usageTurnRecord
+                ? {
+                      modelCalls: usageTurnRecord.modelCalls,
+                      inputTokens: usageTurnRecord.inputTokens,
+                      outputTokens: usageTurnRecord.outputTokens,
+                      toolRounds: usageTurnRecord.toolRounds,
+                      searchCalls: usageTurnRecord.searchCalls,
+                      creditsCalculated: usageTurnRecord.creditsCalculated,
+                  }
+                : null,
         });
         const creditSummary = await getConsumerSarahCreditShadowSummary(uid);
         res.json({
@@ -264,10 +332,46 @@ export async function handlePersonalSarahChatRequest(req, res) {
             },
             creditsShadow: creditSummary,
             creditsLast: creditsShadow,
+            usageTurn: sanitizeTurnUsageForClient(usageTurnRecord),
         });
     } catch (err) {
+        if (dailyChatReserved) {
+            try {
+                await releaseConsumerChatTurn(req.consumerAuth?.uid);
+            } catch (releaseErr) {
+                console.warn("[api/personal-sarah/chat] release daily turn:", releaseErr?.message || releaseErr);
+            }
+        }
+        try {
+            usageTurnRecord = await completePersonalSarahTurnUsage({
+                collector: turnCollector,
+                outcome: "error",
+                errorCode: err.code || "PERSONAL_SARAH_ERROR",
+                creditsRecorded: null,
+                dailyChatReserved,
+            });
+            auditLog("personal_sarah_chat_failed", {
+                uid: req.consumerAuth?.uid,
+                usageTurnId: turnId,
+                errorCode: err.code || "PERSONAL_SARAH_ERROR",
+                dailyChatReserved,
+                usageTurnMetrics: usageTurnRecord
+                    ? {
+                          modelCalls: usageTurnRecord.modelCalls,
+                          searchCalls: usageTurnRecord.searchCalls,
+                          creditsRecorded: usageTurnRecord.creditsRecorded,
+                      }
+                    : null,
+            });
+        } catch (usageErr) {
+            console.warn("[api/personal-sarah/chat] usage finalize:", usageErr?.message || usageErr);
+        }
         console.error("[api/personal-sarah/chat]", err.message);
-        res.status(500).json({ error: err.message || "Personal Sarah failed", code: "PERSONAL_SARAH_ERROR" });
+        res.status(500).json({
+            error: err.message || "Personal Sarah failed",
+            code: "PERSONAL_SARAH_ERROR",
+            usageTurn: sanitizeTurnUsageForClient(usageTurnRecord),
+        });
     }
 }
 
@@ -1210,6 +1314,25 @@ function usageEventsToCsv(exportPayload) {
     return `${lines.join("\n")}\n`;
 }
 
+export async function handleGetPersonalSarahUsageTurn(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const turnId = String(req.params?.turnId || "").trim();
+        if (!turnId) {
+            return res.status(400).json({ error: "turnId required", code: "TURN_ID_REQUIRED" });
+        }
+        const { getPersonalSarahTurnUsage } = await import("../sarah/personal/personalSarahTurnUsageStore.js");
+        const { sanitizeTurnUsageForClient } = await import("../sarah/personal/personalSarahTurnUsage.js");
+        const row = await getPersonalSarahTurnUsage(uid, turnId);
+        if (!row) {
+            return res.status(404).json({ error: "Usage turn not found", code: "USAGE_TURN_NOT_FOUND" });
+        }
+        res.json({ usageTurn: sanitizeTurnUsageForClient(row) });
+    } catch (err) {
+        res.status(500).json({ error: err.message || "Usage turn unavailable", code: "USAGE_TURN_ERROR" });
+    }
+}
+
 export async function handlePersonalSarahUsageExport(req, res) {
     try {
         const uid = req.consumerAuth.uid;
@@ -1452,6 +1575,7 @@ export function mountPersonalSarahRoutes(app) {
     app.get("/api/personal-sarah/quota", requireConsumerScope(), handlePersonalSarahQuota);
 
     app.get("/api/personal-sarah/usage/export", requireConsumerScope(), handlePersonalSarahUsageExport);
+    app.get("/api/personal-sarah/usage/turns/:turnId", requireConsumerScope(), handleGetPersonalSarahUsageTurn);
 
     app.post("/api/personal-sarah/reminders", requireConsumerScope(), handleCreatePersonalSarahReminder);
     app.get("/api/personal-sarah/reminders", requireConsumerScope(), handleListPersonalSarahReminders);
