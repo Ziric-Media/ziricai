@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#5b21b6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <style>
     html,
@@ -55,28 +56,29 @@
   <meta name="apple-mobile-web-app-title" content="Sarah" />
   <title>Sarah</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="assets/favicon.png" type="image/png" />
+  <link rel="icon" href="assets/favicon.png?v=a18af41bcf3d-653ae0d5" type="image/png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/design-system.css" />
-  <link rel="stylesheet" href="css/icons.css" />
-  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/design-system.css?v=a18af41bcf3d-edd2f3a5" />
+  <link rel="stylesheet" href="css/icons.css?v=a18af41bcf3d-edd2f3a5" />
+  <link rel="stylesheet" href="css/app.css?v=a18af41bcf3d-edd2f3a5" />
   <link rel="stylesheet" href="css/sc-call.css" />
   <link rel="stylesheet" href="css/st-tasks.css" />
-  <script src="js/boot-inline.js"></script>
+  <script src="js/boot-inline.js?v=a18af41bcf3d-edd2f3a5"></script>
+<script src="js/site-config.js?v=a18af41bcf3d-edd2f3a5"></script>
 </head>
 <body>
   <div id="appBootSplash" class="app-boot-splash" role="status" aria-live="polite" aria-busy="true" aria-label="Loading Sarah">
-    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg" alt="Sarah" width="104" height="104" decoding="async" />
+    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="Sarah" width="104" height="104" decoding="async" />
     <p class="app-boot-splash__brand">Powered by ZiricAI</p>
   </div>
   <div class="app-frame">
     <!-- Welcome -->
     <section class="view" data-view="welcome">
       <div class="welcome-hero">
-        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg" alt="Sarah" width="72" height="72" /></div>
+        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="Sarah" width="72" height="72" /></div>
         <h1>Sarah</h1>
         <p>Your personal AI world — discover businesses, stay in control.</p>
         <div class="welcome-features">
@@ -181,7 +183,7 @@
               <div class="snews-loading-visual" aria-hidden="true">
                 <div class="snews-loading-ring"></div>
                 <div class="snews-loading-ring snews-loading-ring--pulse"></div>
-                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
+                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="40" height="40" />
               </div>
               <p class="snews-loading-title">Preparing Sarah News…</p>
               <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
@@ -226,6 +228,27 @@
 
     <section class="view discover-company-view" data-view="discover-company">
       <div id="companyDetailRoot"></div>
+    </section>
+
+    <section class="view view--status" data-view="status">
+      <header class="home-header home-header--status">
+        <div class="home-brand">
+          <div class="home-brand-stack">
+            <span class="home-brand-text">Status</span>
+          </div>
+        </div>
+        <div class="home-header-actions">
+          <button type="button" class="status-search-btn home-tool-btn" id="statusSearchOpen" aria-label="Search Status">
+            <svg class="icon-svg status-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="feed-tabs-wrap status-feed-tabs">
+        <div class="feed-tabs" id="feedTabs" role="tablist" aria-label="Status filters"></div>
+      </div>
+      <div class="feed-list" id="feedList" role="feed" aria-busy="false"></div>
+      <div id="statusFeedSentinel" class="status-feed-sentinel" aria-hidden="true"></div>
+      <p class="status-feed-loading hidden" id="statusFeedLoadingMore" role="status">Loading more…</p>
     </section>
 
     <!-- My Sarah -->
@@ -340,7 +363,7 @@
               <span class="ms-ring ms-ring--outer" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--mid" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--inner" aria-hidden="true"></span>
-              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg" alt="Personal Sarah" width="120" height="120" />
+              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="Personal Sarah" width="120" height="120" />
             </div>
             <p class="ms-greeting-bubble"></p>
             <button type="button" class="st-home-entry st-home-entry--learning" id="msHomeSarahLearningCard" aria-label="Sarah Learning">
@@ -392,7 +415,7 @@
           <p class="st-tasks-learning-link"><button type="button" class="ms-link-btn" data-ms-drawer-panel="learning">Tutoring and study programmes live under Sarah Learning →</button></p>
           <div id="stWorkSurface" class="st-surface-panel" data-st-surface-panel="work">
             <article class="st-tasks-tip st-tasks-tip--module">
-              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="36" height="36" />
               <p><strong>Sarah Tasks.</strong> General responsibilities Sarah manages for you — reminders, preparation and follow-ups.</p>
             </article>
             <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden aria-hidden="true"></p>
@@ -931,13 +954,32 @@
     <section class="view profile-view" data-view="profile" data-profile-panel="public" data-profile-kind="persona">
       <div class="profile-persona-panels" id="profilePersonaPanels">
         <div class="profile-panel profile-panel--prefs" id="profilePersonaPublicPanel">
-          <header class="profile-prefs-top">
-            <h1 class="profile-prefs-title">Your profile</h1>
-            <button type="button" class="profile-gear-btn" id="profileOpenAccount" aria-label="Account and privacy">
+          <header class="profile-prefs-top profile-prefs-top--public">
+            <div class="profile-public-head" aria-label="Public profile">
+              <h1 class="profile-name profile-public-name" data-profile-name data-profile-kind="persona">Spencer</h1>
+              <span class="profile-public-verified" id="profilePersonaVerifiedBadge" hidden></span>
+            </div>
+            <button type="button" class="profile-gear-btn" id="profileOpenAccount" aria-label="Account and settings">
               <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>
             </button>
           </header>
-          <section class="profile-prefs-hero" aria-label="About you">
+          <section class="profile-prefs-block profile-status-block profile-status-block--public" aria-labelledby="profileStatusHeading">
+            <h2 class="profile-public-posts-title" id="profileStatusHeading">Posts</h2>
+            <div class="profile-status-posts feed-list profile-feed-list" id="profileStatusPosts" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="profile-panel profile-panel--account hidden" id="profilePersonaAccountPanel">
+          <header class="profile-account-top">
+            <button type="button" class="ui-back-btn ui-back-btn--plain" id="profileBackPublic" aria-label="Back to public profile">
+              <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+            <div>
+              <h1>Settings</h1>
+              <p class="profile-account-sub">Private — only you can see this</p>
+            </div>
+          </header>
+          <section class="profile-prefs-hero profile-prefs-hero--account" aria-label="Your details">
             <div class="profile-prefs-hero-card">
               <button type="button" class="profile-prefs-avatar-btn" id="profileAvatarPick" aria-label="Change profile photo">
                 <img
@@ -945,11 +987,11 @@
                   data-profile-avatar
                   data-user-avatar
                   data-profile-kind="persona"
-                  src="assets/sarah-avatar.svg"
+                  src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5"
                   alt=""
                   width="96"
                   height="96"
-                  onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg';}"
+                  onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5';}"
                 />
                 <span class="profile-prefs-avatar-edit" aria-hidden="true">
                   <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -957,13 +999,33 @@
                 <span class="profile-prefs-avatar-hint">Tap to update photo</span>
               </button>
               <div class="profile-prefs-identity-text">
-                <h2 class="profile-name" data-profile-name data-profile-kind="persona">Spencer</h2>
+                <h2 class="profile-name profile-account-display-name" data-profile-account-name>Spencer</h2>
                 <p class="profile-prefs-contact" id="profileContactLine"></p>
                 <p class="profile-bio profile-bio--compact" id="profileBio"></p>
+                <p class="profile-prefs-country" id="profileCountryLine" hidden></p>
               </div>
             </div>
           </section>
           <input type="file" id="profileAvatarInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <section class="profile-prefs-block profile-status-block" aria-label="New post">
+            <header class="profile-prefs-block-head">
+              <h2>New post</h2>
+              <p class="profile-sections-hint">Shares to Status and your public posts</p>
+            </header>
+            <div class="profile-status-compose profile-status-compose--hero">
+              <button type="button" class="profile-status-compose-btn" data-create-post-open aria-label="Write a status update">
+                <img class="avatar avatar-sm profile-status-compose-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="44" height="44" />
+                <span class="profile-status-compose-copy">
+                  <span class="profile-status-compose-label">Write a status update</span>
+                  <span class="profile-status-compose-sub">Photo, video, or text</span>
+                </span>
+                <span class="profile-status-compose-action" aria-hidden="true">
+                  <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                </span>
+              </button>
+            </div>
+          </section>
+          <div class="sarah-plan-usage sarah-plan-usage--account" id="profileAccountUsage" aria-live="polite"></div>
           <section class="profile-prefs-block profile-usage-block" aria-labelledby="profileUsageHeading">
             <header class="profile-prefs-block-head profile-prefs-block-head--row">
               <div>
@@ -1000,26 +1062,6 @@
             </header>
             <div class="profile-knowledge-sections" id="profileKnowledgeSections"></div>
           </section>
-          <p class="profile-private-hint">
-            <button type="button" class="profile-link-btn" id="profileOpenAccountBottom">Account, security &amp; billing</button>
-          </p>
-        </div>
-
-        <div class="profile-panel profile-panel--account hidden" id="profilePersonaAccountPanel">
-          <header class="profile-account-top">
-            <button type="button" class="ui-back-btn ui-back-btn--plain" id="profileBackPublic" aria-label="Back to public profile">
-              <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
-            </button>
-            <div>
-              <h1>Account</h1>
-              <p class="profile-account-sub">Private — only you can see this</p>
-            </div>
-          </header>
-          <div class="sarah-plan-usage sarah-plan-usage--account" id="profileAccountUsage" aria-live="polite"></div>
-          <div class="profile-split-callout">
-            <strong>Private account</strong>
-            <p>Security, subscription, billing, and detailed My Knowledge editing live here. Your Profile tab shows a read-only summary of what Sarah may use.</p>
-          </div>
           <div class="profile-account-sections" id="profileAccountSections"></div>
         </div>
       </div>
@@ -1160,6 +1202,49 @@
 
     <div class="proto-toast hidden" id="protoToast" role="status" aria-live="polite"></div>
 
+    <div class="create-post-sheet hidden" id="createPostSheet" role="dialog" aria-labelledby="createPostTitle" aria-hidden="true">
+      <div class="create-post-backdrop" data-create-post-close tabindex="-1"></div>
+      <div class="create-post-panel">
+        <header class="create-post-head">
+          <button type="button" class="ui-back-btn ui-back-btn--plain" data-create-post-close aria-label="Close">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+          <h2 id="createPostTitle">New status</h2>
+          <button type="button" class="create-post-submit" id="createPostSubmit" aria-disabled="true">Post</button>
+        </header>
+        <div class="create-post-body">
+          <img class="avatar avatar-sm create-post-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="40" height="40" />
+          <textarea class="create-post-input" id="createPostInput" rows="4" maxlength="5000" placeholder="What do you want to share?"></textarea>
+        </div>
+        <div class="create-post-preview hidden" id="createPostPreview"></div>
+        <div class="create-post-toolbar">
+          <button type="button" class="create-post-media-btn" id="createPostPickImage">Photo</button>
+          <button type="button" class="create-post-media-btn" id="createPostPickVideo">Video</button>
+          <button type="button" class="create-post-media-btn create-post-media-btn--clear hidden" id="createPostClearMedia">Remove media</button>
+        </div>
+        <p class="create-post-status hidden" id="createPostStatus" role="status"></p>
+        <p class="create-post-hint">Visible on Status and your profile. Companies post from their portal.</p>
+        <input type="file" id="createPostMediaInput" accept="image/*,video/*" hidden />
+      </div>
+    </div>
+
+    <div class="create-post-sheet feed-comment-sheet hidden" id="feedCommentSheet" role="dialog" aria-labelledby="feedCommentTitle" aria-hidden="true">
+      <div class="create-post-backdrop" data-feed-comment-close tabindex="-1"></div>
+      <div class="create-post-panel feed-comment-panel">
+        <header class="create-post-head">
+          <button type="button" class="ui-back-btn ui-back-btn--plain" data-feed-comment-close aria-label="Close">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+          <h2 id="feedCommentTitle">Write a comment</h2>
+          <button type="button" class="create-post-submit" id="feedCommentSubmit">Post</button>
+        </header>
+        <div class="create-post-body feed-comment-body">
+          <img class="avatar avatar-sm create-post-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="40" height="40" />
+          <textarea class="create-post-input" id="feedCommentInput" rows="3" maxlength="2000" placeholder="Write a comment…"></textarea>
+        </div>
+      </div>
+    </div>
+
     <div class="proto-sheet hidden" id="workReportSheet" role="dialog" aria-labelledby="workReportTitle" aria-hidden="true">
       <div class="proto-sheet-backdrop" data-proto-sheet-close="work-report"></div>
       <div class="proto-sheet-panel">
@@ -1220,7 +1305,7 @@
           <span class="nav-sarah-app-ring nav-sarah-app-ring--outer"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--mid"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--inner"></span>
-          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="26" height="26" decoding="async" />
+          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="22" height="22" decoding="async" />
         </span>
       </span>
       My Sarah
@@ -1232,6 +1317,10 @@
     <button type="button" class="text-nav-label" data-route="discover">
       <span class="nav-icon"><svg class="icon-svg icon-svg--nav" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="3"/></svg></span>
       Discover
+    </button>
+    <button type="button" class="text-nav-label" data-route="status">
+      <span class="nav-icon"><svg class="icon-svg icon-svg--nav" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M8 8h8M8 12h6M8 16h4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg></span>
+      Status
     </button>
     <button type="button" class="text-nav-label" data-route="chats">
       <span class="nav-icon"><svg class="icon-svg icon-svg--nav" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-8 8H7l-4 3V12a8 8 0 018-8h2a8 8 0 018 8z"/></svg></span>
@@ -1253,16 +1342,16 @@
       }
     }
     </script>
-  <script src="js/ziricai-config.js"></script>
-  <script type="module" src="js/live-bridge.mjs"></script>
+  <script src="js/ziricai-config.js?v=a18af41bcf3d-edd2f3a5"></script>
+  <script type="module" src="js/live-bridge.mjs?v=a18af41bcf3d-edd2f3a5"></script>
   <!-- Classic scripts (mock UI works on file://; live Sarah needs http + API) -->
-  <script src="js/icons.js"></script>
-  <script src="js/mock-data.js"></script>
-  <script src="js/thread-rich-text.js"></script>
-  <script src="js/sarah-behavior-options.js"></script>
-  <script src="js/sarah-news.js"></script>
+  <script src="js/icons.js?v=a18af41bcf3d-edd2f3a5"></script>
+  <script src="js/mock-data.js?v=a18af41bcf3d-edd2f3a5"></script>
+  <script src="js/thread-rich-text.js?v=a18af41bcf3d-edd2f3a5"></script>
+  <script src="js/sarah-behavior-options.js?v=a18af41bcf3d-edd2f3a5"></script>
+  <script src="js/sarah-news.js?v=a18af41bcf3d-edd2f3a5"></script>
   <script src="js/vox-pronunciation.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/app.js?v=a18af41bcf3d-edd2f3a5"></script>
   <script defer>
     (function () {
       if (!('serviceWorker' in navigator)) return;
@@ -1329,7 +1418,7 @@
       <div class="psi-narration-avatar-stage" id="psiNarrationAvatarStage">
         <span class="psi-narration-ring psi-narration-ring--a" aria-hidden="true"></span>
         <span class="psi-narration-ring psi-narration-ring--b" aria-hidden="true"></span>
-        <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="120" height="120" decoding="async" />
+        <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=a18af41bcf3d-653ae0d5" alt="" width="120" height="120" decoding="async" />
       </div>
       <div class="psi-narration-preparing hidden" id="psiNarrationLoading" role="status" aria-live="polite">
         <div class="psi-narration-preparing-eq" aria-hidden="true">

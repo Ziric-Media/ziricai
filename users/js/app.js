@@ -33,6 +33,20 @@ const {
 } = window.SARAH_PROTOTYPE;
 
 const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) || '';
+const userVerifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.userVerifiedBadge) || verifiedBadge;
+
+function viewerConsumerPlatformVerified() {
+  const live = window.SarahLive?.getConsumerProfile?.();
+  if (live && typeof live.platformVerified === 'boolean') return live.platformVerified;
+  return Boolean(MOCK_PROFILE?.verified);
+}
+
+function formatSarahUsd(amount) {
+  const x = Number(amount);
+  if (!Number.isFinite(x)) return '$0';
+  if (x === 0) return 'Free';
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: x % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(x);
+}
 const SARAH_ICONS = window.SARAH_ICONS || {};
 
 /** Resolve relative asset paths from the folder that contains js/app.js (file:// safe). */
@@ -50,6 +64,36 @@ function prototypeAsset(path) {
 
 function businessListingAvatarFallback() {
   return MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg';
+}
+
+function isPersonFeedPost(item) {
+  if (!item) return false;
+  return (
+    item.authorType === 'creator' ||
+    item.authorType === 'user' ||
+    Boolean(item.authorUid) ||
+    Boolean(item.optimistic) ||
+    String(item.id || '').startsWith('csp_')
+  );
+}
+
+/** Status / profile timeline — consumer avatars (live photo, viewer fallback). */
+function resolveFeedPostAvatarSrc(item) {
+  if (!item) return prototypeAsset(SARAH_AVATAR_SRC);
+  if (isPersonFeedPost(item)) {
+    const raw = String(item.avatar || item.authorPhotoUrl || '').trim();
+    if (raw) {
+      if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+      const viaApi = resolveApiMediaUrl(raw);
+      return viaApi || prototypeAsset(raw);
+    }
+    const viewer = getViewerUid();
+    if (!item.authorUid || item.authorUid === viewer || item.optimistic) {
+      return prototypeAsset(getEffectiveUserAvatar());
+    }
+    return prototypeAsset(SARAH_AVATAR_SRC);
+  }
+  return prototypeAsset(resolveItemAvatar(item));
 }
 
 function resolveItemAvatar(item) {
@@ -254,8 +298,12 @@ async function submitFeedCommentFromSheet() {
 
 /** Live Status posts from Company Portal (GET /api/network/v1/status-feed). */
 let liveStatusPosts = null;
+/** Raw API rows for the signed-in consumer's own posts (profile + feed pin). */
+let myConsumerStatusPostsCache = null;
+let myConsumerStatusPostsPromise = null;
 let liveStatusFeedPromise = null;
-const statusFeedLive = { loading: false, loaded: false, error: '' };
+const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: false, nextOffset: null };
+const STATUS_FEED_PAGE_SIZE = 12;
 
 function statusPostTimeLabel(iso) {
   if (!iso) return 'Just now';
@@ -308,19 +356,22 @@ function mapLiveStatusPost(p) {
       id: p.postId,
       authorUid: p.authorUid || null,
       author: p.authorName || 'Member',
-      authorType: 'user',
+      authorType: 'creator',
       body: p.body || '',
       image: p.imageUrl ? resolveApiMediaUrl(p.imageUrl) : null,
       video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
+      authorPhotoUrl: p.authorPhotoUrl || null,
       avatar: p.authorPhotoUrl
         ? /^https?:\/\//i.test(String(p.authorPhotoUrl))
           ? String(p.authorPhotoUrl).trim()
-          : resolveApiMediaUrl(p.authorPhotoUrl)
+          : resolveApiMediaUrl(p.authorPhotoUrl) || null
         : null,
       time: statusPostTimeLabel(p.publishedAt || p.createdAt),
       tab: 'for-you',
       sponsored: false,
-      verified: false,
+      verified:
+        Boolean(p.authorVerified) ||
+        (p.authorUid && p.authorUid === getViewerUid() && viewerConsumerPlatformVerified()),
       liveStatus: true,
     };
   }
@@ -344,25 +395,183 @@ function mapLiveStatusPost(p) {
 function resetLiveStatusFeedCache() {
   liveStatusPosts = null;
   liveStatusFeedPromise = null;
+  myConsumerStatusPostsCache = null;
+  myConsumerStatusPostsPromise = null;
   statusFeedLive.loading = false;
   statusFeedLive.loaded = false;
   statusFeedLive.error = '';
+  statusFeedLive.loadingMore = false;
+  statusFeedLive.nextOffset = null;
 }
 
 function statusFeedLiveMode() {
   return Boolean(window.SarahLive?.isLiveEnabled?.());
 }
 
+function isLiveEnabled() {
+  return statusFeedLiveMode();
+}
+
+function statusPostMatchesTab(post, tabId) {
+  if (tabId === 'for-you') return post.tab === 'for-you' || !post.tab;
+  if (tabId === 'following') return post.tab === 'following';
+  if (tabId === 'companies') return post.authorType === 'company';
+  if (tabId === 'creators') return post.authorType === 'creator' || post.authorType === 'user';
+  if (tabId === 'videos') return Boolean(post.image || post.video);
+  return true;
+}
+
 function statusFeedMockForTab(tabId) {
-  const items = MOCK_FEED.filter((p) => {
-    if (tabId === 'for-you') return p.tab === 'for-you';
-    if (tabId === 'following') return p.tab === 'following';
-    if (tabId === 'companies') return p.authorType === 'company';
-    if (tabId === 'creators') return p.authorType === 'creator';
-    if (tabId === 'videos') return Boolean(p.image || p.video);
-    return true;
-  });
-  return items.length ? items : MOCK_FEED.filter((p) => p.tab === 'for-you');
+  const items = MOCK_FEED.filter((p) => statusPostMatchesTab(p, tabId));
+  return items.length ? items : MOCK_FEED.filter((p) => p.tab === 'for-you' || !p.tab);
+}
+
+/** Seed timeline with 12+ cards while the live feed is still sparse. */
+function statusFeedShowcasePosts(tabId, { target = 12 } = {}) {
+  const out = [];
+  const seen = new Set();
+  const push = (p) => {
+    if (!p?.id || seen.has(p.id)) return;
+    seen.add(p.id);
+    out.push(p);
+  };
+  for (const p of MOCK_FEED) {
+    if ((p.image || p.video) && statusPostMatchesTab(p, tabId)) push(p);
+    if (out.length >= target) return out.slice(0, target);
+  }
+  for (const p of MOCK_FEED) {
+    if (p.image || p.video) push(p);
+    if (out.length >= target) return out.slice(0, target);
+  }
+  for (const p of MOCK_FEED) push(p);
+  const companies = typeof MOCK_DISCOVER_COMPANIES !== 'undefined' ? MOCK_DISCOVER_COMPANIES : [];
+  if (tabId === 'creators' || tabId === 'following') {
+    for (const p of MOCK_FEED) {
+      if (p.authorType === 'creator' || p.authorType === 'user') push(p);
+      if (out.length >= target) return out.slice(0, target);
+    }
+  }
+  const galleryTabs = new Set(['for-you', 'companies', 'videos']);
+  if (!galleryTabs.has(tabId)) return out.slice(0, target);
+  for (const c of companies) {
+    const name = c.name || c.displayName || 'Business';
+    const gallery = Array.isArray(c.gallery) ? c.gallery : c.image ? [c.image] : [];
+    gallery.forEach((img, i) => {
+      if (out.length >= target) return;
+      push({
+        id: `showcase-${c.id}-${i}`,
+        tab: 'for-you',
+        author: name,
+        authorType: 'company',
+        verified: Boolean(c.verified),
+        avatarKey:
+          c.id === 'smilemore-dental' ? 'smilemore' : c.id === 'central-motors' || c.id === 'central-motors-demo' ? 'centralMotors' : null,
+        image: img,
+        imageFallback: c.imageFallback,
+        body: i === 0 ? String(c.categoryLabel || '').slice(0, 120) : '',
+        time: i === 0 ? '2h' : `${i}d`,
+        likes: 56 + i * 19,
+        comments: 3 + i * 2,
+        sponsored: Boolean(c.featured),
+      });
+    });
+  }
+  return out.slice(0, target);
+}
+
+function collectViewerStatusPosts({ tabId = null } = {}) {
+  const uid = getViewerUid();
+  const seen = new Set();
+  const out = [];
+  const take = (post) => {
+    if (!post?.id || seen.has(post.id)) return;
+    if (tabId && !userPostVisibleOnFeedTab(post, tabId)) return;
+    seen.add(post.id);
+    out.push(post);
+  };
+  for (const p of liveStatusPosts || []) {
+    if (p.optimistic && (p.authorType === 'user' || p.authorType === 'creator')) take(p);
+    else if (uid && p.authorUid === uid) take(p);
+  }
+  for (const raw of myConsumerStatusPostsCache || []) {
+    if (raw?.postId) take(mapLiveStatusPost(raw));
+  }
+  if (!statusFeedLiveMode()) {
+    for (const p of getUserCreatedPosts()) take(p);
+  }
+  return out;
+}
+
+function upsertMyConsumerStatusPostRaw(raw) {
+  if (!raw?.postId) return;
+  const rest = (myConsumerStatusPostsCache || []).filter((p) => p.postId !== raw.postId);
+  myConsumerStatusPostsCache = [raw, ...rest];
+}
+
+async function refreshMyConsumerStatusPosts() {
+  if (!statusFeedLiveMode() || !window.SarahLive?.fetchMyConsumerStatusPosts) return;
+  if (!statusFeedHasSession()) return;
+  if (myConsumerStatusPostsPromise) return myConsumerStatusPostsPromise;
+  myConsumerStatusPostsPromise = window.SarahLive.fetchMyConsumerStatusPosts({ limit: 50 })
+    .then((res) => {
+      if (res?.error && res.status === 404) {
+        /* API not deployed yet — profile still uses optimistic + status-feed posts */
+      } else if (!res?.error) {
+        const posts = res.data?.data?.posts ?? res.data?.posts ?? [];
+        if (Array.isArray(posts)) myConsumerStatusPostsCache = posts;
+      }
+      renderProfileStatusPosts();
+      if (parseLocationHash().route === 'status') renderStatusPage();
+    })
+    .finally(() => {
+      myConsumerStatusPostsPromise = null;
+    });
+  return myConsumerStatusPostsPromise;
+}
+
+function buildStatusFeedMerged(tabId) {
+  const feedPool = Array.isArray(MOCK_FEED) ? MOCK_FEED : [];
+  const liveMode = statusFeedLiveMode();
+  const viewerPosts = collectViewerStatusPosts({ tabId });
+  const mockDisplay = liveMode ? [] : statusFeedMockForTab(tabId);
+  const filteredLive = (liveStatusPosts || []).filter((p) => statusPostMatchesTab(p, tabId));
+  const ids = new Set(viewerPosts.map((p) => p.id));
+  let merged = [...viewerPosts];
+  for (const p of filteredLive) {
+    if (!ids.has(p.id)) {
+      ids.add(p.id);
+      merged.push(p);
+    }
+  }
+  merged.push(...mockDisplay.filter((p) => !ids.has(p.id)));
+  const sparseLive = liveMode && (!statusFeedLive.loading || statusFeedLive.loaded) && filteredLive.length < 5;
+  if (merged.length < 10 || sparseLive) {
+    for (const p of statusFeedShowcasePosts(tabId)) {
+      if (!ids.has(p.id)) {
+        ids.add(p.id);
+        merged.push(p);
+      }
+    }
+  }
+  if (!merged.length) merged = statusFeedShowcasePosts(tabId);
+  const q = statusFeedQuery.trim().toLowerCase();
+  const filtered = merged.filter((p) => feedMatchesQuery(p, q));
+  if (filtered.length) return filtered;
+  if (q) return filtered;
+  const pad = statusFeedShowcasePosts(tabId, { target: 12 });
+  return pad.length ? pad : feedPool.slice(0, 12);
+}
+
+function getStatusTimelinePosts(tabId = activeFeedTab) {
+  try {
+    const merged = buildStatusFeedMerged(tabId);
+    if (merged.length) return merged;
+  } catch (err) {
+    console.warn('[Status] build feed failed', err);
+  }
+  const showcase = statusFeedShowcasePosts(tabId, { target: 12 });
+  if (showcase.length) return showcase;
+  return (Array.isArray(MOCK_FEED) ? MOCK_FEED : []).slice(0, 12);
 }
 
 function statusFeedEmptyMarkup({ error = '', loading = false, signedOut = false } = {}) {
@@ -378,12 +587,21 @@ function statusFeedEmptyMarkup({ error = '', loading = false, signedOut = false 
   return `<p class="feed-empty-search">Nothing here yet. Tap <strong>Share an update on Status…</strong> to post your first update, or open <button type="button" class="link-inline" data-route-jump="discover">Discover</button> to follow businesses.</p>`;
 }
 
+function statusFeedSkeletonMarkup(count = 3) {
+  const card = () => `<article class="feed-card feed-card--ig feed-card--skeleton" aria-hidden="true">
+    <header class="feed-card-head"><span class="status-skel-avatar"></span><span class="status-skel-line status-skel-line--name"></span></header>
+    <div class="status-skel-media"></div>
+    <div class="status-skel-actions"><span></span><span></span><span></span></div>
+    <div class="status-skel-line status-skel-line--caption"></div>
+  </article>`;
+  return Array.from({ length: count }, card).join('');
+}
+
 function statusFeedHasSession() {
   return Boolean(window.SarahLive?.hasLiveSession?.() || window.SarahLive?.isSignedIn?.());
 }
 
-function ensureLiveStatusFeed() {
-  return;
+function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
   if (!window.SarahLive?.isLiveEnabled?.() || !window.SarahLive?.fetchStatusFeed) return;
   if (liveStatusFeedPromise) return;
   if (!statusFeedHasSession()) {
@@ -396,39 +614,66 @@ function ensureLiveStatusFeed() {
     statusFeedLive.error = '';
     return;
   }
-  statusFeedLive.loading = true;
-  statusFeedLive.error = '';
-  if (parseLocationHash().route === 'status') renderHome();
-  liveStatusFeedPromise = window.SarahLive.fetchStatusFeed({ limit: 40 })
+  if (reset) {
+    liveStatusPosts = null;
+    statusFeedLive.nextOffset = null;
+    statusFeedLive.loaded = false;
+  }
+  if (loadMore) {
+    if (statusFeedLive.nextOffset == null || statusFeedLive.loadingMore) return;
+    statusFeedLive.loadingMore = true;
+  } else {
+    statusFeedLive.loading = true;
+    statusFeedLive.error = '';
+  }
+  const offset = loadMore ? statusFeedLive.nextOffset || 0 : 0;
+  const fetchPromise = window.SarahLive.fetchStatusFeed({ limit: STATUS_FEED_PAGE_SIZE, offset });
+  liveStatusFeedPromise = fetchPromise
     .then((res) => {
       statusFeedLive.loading = false;
+      statusFeedLive.loadingMore = false;
       statusFeedLive.loaded = true;
       if (res.error) {
         statusFeedLive.error = res.error || 'Request failed';
         if (res.status === 401 || res.code === 'UNAUTHORIZED') {
           resetLiveStatusFeedCache();
         }
-        liveStatusPosts = null;
+        if (!loadMore) liveStatusPosts = null;
         return;
       }
-      const posts = res.data?.posts ?? res.data?.data?.posts ?? [];
+      const payload = res.data?.data ?? res.data ?? {};
+      const posts = payload.posts ?? res.data?.posts ?? [];
+      statusFeedLive.nextOffset =
+        payload.nextOffset != null ? payload.nextOffset : posts.length < STATUS_FEED_PAGE_SIZE ? null : offset + posts.length;
       syncFeedEngagementFromApiPosts(posts);
-      liveStatusPosts = posts.map(mapLiveStatusPost);
+      const mapped = posts.map(mapLiveStatusPost);
+      if (loadMore && liveStatusPosts?.length) {
+        const ids = new Set(liveStatusPosts.map((p) => p.id));
+        liveStatusPosts = [...liveStatusPosts, ...mapped.filter((p) => !ids.has(p.id))];
+      } else {
+        liveStatusPosts = mapped;
+      }
       statusFeedLive.error = '';
       const route = parseLocationHash().route;
-      if (route === 'status' || route === 'home') renderHome();
+      if (route === 'status') renderStatusPage();
       else if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
     })
     .finally(() => {
       liveStatusFeedPromise = null;
       statusFeedLive.loading = false;
+      statusFeedLive.loadingMore = false;
+      const loader = document.getElementById('statusFeedLoadingMore');
+      loader?.classList.toggle('hidden', !statusFeedLive.loadingMore);
     });
 }
 
-function feedEngageButton(iconKey, label, postId, kind, active) {
+function feedEngageButton(iconKey, label, postId, kind, active, { iconOnly = false } = {}) {
   const icon = SARAH_ICONS[iconKey] || '';
   const activeClass = active ? ' is-active' : '';
-  const activeKind = kind === 'like' && active ? ' is-liked' : '';
+  const activeKind = kind === 'like' && active ? ' is-liked' : kind === 'save' && active ? ' is-saved' : '';
+  if (iconOnly) {
+    return `<button type="button" class="feed-engage-btn feed-engage-btn--icon${activeClass}${activeKind}" data-feed-engage="${escapeHtml(kind)}" data-post-id="${escapeHtml(postId)}" aria-label="${escapeHtml(label)}" aria-pressed="${active ? 'true' : 'false'}"><span class="feed-engage-icon" aria-hidden="true">${icon}</span></button>`;
+  }
   return `<button type="button" class="feed-engage-btn${activeClass}${activeKind}" data-feed-engage="${escapeHtml(kind)}" data-post-id="${escapeHtml(postId)}" aria-pressed="${active ? 'true' : 'false'}"><span class="feed-engage-icon" aria-hidden="true">${icon}</span><span class="feed-engage-label">${escapeHtml(label)}</span></button>`;
 }
 
@@ -437,6 +682,8 @@ function findFeedItemById(postId) {
   if (live) return live;
   const user = getUserCreatedPosts().find((p) => p.id === postId);
   if (user) return user;
+  const mineRaw = (myConsumerStatusPostsCache || []).find((p) => p.postId === postId);
+  if (mineRaw) return mapLiveStatusPost(mineRaw);
   return MOCK_FEED.find((p) => p.id === postId) || null;
 }
 
@@ -589,7 +836,7 @@ function handleFeedEngageClick(btn) {
     eng.saved[postId] = !eng.saved[postId];
     persistFeedEngagement();
     showProtoToast(eng.saved[postId] ? 'Saved to your list' : 'Removed from saved');
-    refreshFeedEngageSurfaces();
+    patchFeedCardEngage(postId);
   }
 }
 
@@ -732,14 +979,20 @@ function renderFeedCommentsSection(item, totalComments, postId) {
 }
 
 /** Same card markup as Status timeline (`#feedList`). */
-function renderFeedCard(item) {
+function renderFeedCard(item, { instagram = true } = {}) {
   const sponsored = item.sponsored ? '<span class="feed-sponsored">Sponsored</span>' : '';
-  const verified = item.verified ? verifiedBadge : '';
-  const avatarFallback =
-    (item.avatarKey && COMPANY_AVATARS?.[item.avatarKey]) ||
-    MOCK_PROFILE.avatarFallback ||
-    'assets/discover/green-haven-fallback.svg';
-  const avatarSrc = escapeHtml(prototypeAsset(resolveItemAvatar(item)));
+  const personPost = isPersonFeedPost(item);
+  const verified = item.verified
+    ? personPost
+      ? userVerifiedBadge
+      : verifiedBadge
+    : '';
+  const avatarFallback = personPost
+    ? SARAH_AVATAR_SRC
+    : (item.avatarKey && COMPANY_AVATARS?.[item.avatarKey]) ||
+      MOCK_PROFILE.avatarFallback ||
+      'assets/discover/green-haven-fallback.svg';
+  const avatarSrc = escapeHtml(resolveFeedPostAvatarSrc(item));
   const counts = feedEngagementCounts(item);
   const postId = item.id || `post-${escapeHtml(item.author)}-${escapeHtml(item.time)}`;
   const mediaSrc = item.video || item.image;
@@ -754,24 +1007,62 @@ function renderFeedCard(item) {
     : mediaSrc && !item.body
       ? ''
       : `<p class="feed-card-body text-post">${escapeHtml(item.body || '')}</p>`;
-  const likeLabel = counts.liked ? 'Liked' : 'Like';
-  return `
-      <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}">
+  const likeLabel = counts.liked ? 'Unlike' : 'Like';
+  const commentLabel = counts.comments ? `${counts.comments} comments` : 'Comment';
+  const saveLabel = counts.saved ? 'Unsave' : 'Save';
+  const timeMeta = instagram ? escapeHtml(item.time || '') : `${escapeHtml(item.time)}${item.authorType ? ` · ${escapeHtml(item.authorType)}` : ''}`;
+  const captionBlock =
+    item.body && (mediaSrc || instagram)
+      ? `<p class="feed-card-caption text-post"><strong>${escapeHtml(item.author)}</strong> ${escapeHtml(item.body)}</p>`
+      : bodyBlock && !mediaSrc
+        ? `<p class="feed-card-caption text-post"><strong>${escapeHtml(item.author)}</strong> ${escapeHtml(item.body || '')}</p>`
+        : '';
+  const likesLine =
+    instagram && counts.likes
+      ? `<p class="feed-ig-likes">${escapeHtml(formatFeedStatCount(counts.likes))} likes</p>`
+      : '';
+  const commentsLine =
+    instagram && counts.comments
+      ? `<button type="button" class="feed-ig-view-comments" data-feed-engage="comment" data-post-id="${escapeHtml(postId)}">View all ${escapeHtml(formatFeedStatCount(counts.comments))} comments</button>`
+      : '';
+  if (instagram) {
+    return `
+      <article class="feed-card feed-card--ig" data-feed-post-id="${escapeHtml(postId)}">
         <header class="feed-card-head">
-          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" ${profileImgOnError(avatarFallback)} />
+          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
-            <div class="feed-card-time text-timestamp">${escapeHtml(item.time)}${item.authorType ? ` · ${escapeHtml(item.authorType)}` : ''}</div>
           </div>
           <button type="button" class="feed-card-more" aria-label="More options">⋯</button>
         </header>
-        ${bodyBlock}
+        ${media}
+        <footer class="feed-engage feed-engage--ig text-action">
+          ${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked, { iconOnly: true })}
+          ${feedEngageButton('iconComment', commentLabel, postId, 'comment', false, { iconOnly: true })}
+          ${feedEngageButton('iconBookmark', saveLabel, postId, 'save', counts.saved, { iconOnly: true })}
+        </footer>
+        ${likesLine}
+        ${captionBlock}
+        ${commentsLine}
+      </article>`;
+  }
+  return `
+      <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}">
+        <header class="feed-card-head">
+          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
+          <div class="feed-card-meta">
+            <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
+            <div class="feed-card-time text-timestamp">${timeMeta}</div>
+          </div>
+          <button type="button" class="feed-card-more" aria-label="More options">⋯</button>
+        </header>
+        ${bodyBlock && !mediaSrc ? bodyBlock : ''}
         ${media}
         ${renderFeedStatsRow(counts)}
         <footer class="feed-engage text-action">
           ${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked)}
           ${feedEngageButton('iconComment', 'Comment', postId, 'comment', false)}
-          ${feedEngageButton('iconShare', 'Share', postId, 'share', false)}
+          ${feedEngageButton('iconBookmark', saveLabel, postId, 'save', counts.saved)}
         </footer>
         ${renderFeedCommentsSection(item, counts.comments, postId)}
       </article>`;
@@ -822,7 +1113,7 @@ function closeProtoSearchSheet() {
   sheet?.setAttribute('aria-hidden', 'true');
   if (activeSearchMode === 'feed') {
     statusFeedQuery = '';
-    if (parseLocationHash().route === 'status') renderHome();
+    if (parseLocationHash().route === 'status') renderStatusPage();
   }
 }
 
@@ -846,7 +1137,7 @@ function renderProtoSearchResults(query) {
     const all = [...userOnTab, ...display].filter((p) => feedMatchesQuery(p, q));
     if (!q) {
       host.innerHTML = '<p class="proto-search-hint">Type to filter your Status timeline.</p>';
-      if (parseLocationHash().route === 'status') renderHome();
+      if (parseLocationHash().route === 'status') renderStatusPage();
       return;
     }
     host.innerHTML = all.length
@@ -854,7 +1145,7 @@ function renderProtoSearchResults(query) {
       : '<p class="proto-search-empty">No posts match that search.</p>';
     const searchFeed = host.querySelector('.proto-search-feed');
     if (searchFeed) wireFeedEngageButtons(searchFeed);
-    if (parseLocationHash().route === 'status') renderHome();
+    if (parseLocationHash().route === 'status') renderStatusPage();
     return;
   }
 
@@ -2069,12 +2360,13 @@ const VIEWS = [
   'home',
   'news',
   'discover',
+  'status',
   'discover-company',
   'chats',
   'chat-thread',
   'profile',
 ];
-const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
+const NAV_ROUTES = ['home', 'news', 'discover', 'status', 'chats', 'profile'];
 const MY_SARAH_PANELS = ['home', 'learning', 'tasks', 'knowledge', 'documents', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
 const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
 const SARAH_HAD_SESSION_KEY = 'sarah.consumer.hadSession';
@@ -2547,7 +2839,6 @@ function parseHomeSubRoute(raw) {
 
 function parseLocationHash() {
   let raw = (location.hash || '#welcome').replace(/^#/, '') || 'welcome';
-  if (raw === 'status' || raw.startsWith('status/')) raw = 'home';
   const homeRoute = parseHomeSubRoute(raw);
   if (homeRoute) return homeRoute;
   if (raw === 'knowledge') {
@@ -3289,7 +3580,7 @@ async function waitForSarahAuthReady({ timeoutMs = 14_000 } = {}) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (window.SarahLive.isAuthReady?.()) {
-      const signedIn = Boolean(window.SarahLive.isSignedIn?.());
+      const signedIn = Boolean(window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.());
       let profile = window.SarahLive.getConsumerProfile?.() || null;
       if (signedIn) {
         await window.SarahLive.refreshConsumerProfile?.();
@@ -3311,7 +3602,11 @@ async function resolveInitialRouteForBoot() {
     return;
   }
   const hadSession = localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1';
-  const { signedIn, profile } = await waitForSarahAuthReady({ timeoutMs: hadSession ? 25_000 : 14_000 });
+  let { signedIn, profile } = await waitForSarahAuthReady({ timeoutMs: hadSession ? 25_000 : 14_000 });
+  if (!signedIn && hadSession && window.SarahLive?.hasLiveSession?.()) {
+    signedIn = true;
+    profile = window.SarahLive.getConsumerProfile?.() || profile;
+  }
   const { route } = parseLocationHash();
   if (signedIn) {
     try {
@@ -3381,7 +3676,6 @@ function setRoute(route) {
     setMySarahPanel('knowledge');
     return;
   }
-  if (route === 'status') route = 'home';
   if (!VIEWS.includes(route)) route = 'welcome';
   rememberSignedInRoute(route);
   const prev = parseLocationHash();
@@ -3394,6 +3688,7 @@ function setRoute(route) {
             prev.route === 'news' ||
             prev.route === 'chats' ||
             prev.route === 'discover' ||
+            prev.route === 'status' ||
             prev.route === 'profile'
           ? prev.route
           : 'chats';
@@ -3752,12 +4047,7 @@ function getViewerUid() {
 }
 
 function getMyLiveStatusPostsForProfile() {
-  const posts = liveStatusPosts || [];
-  const uid = getViewerUid();
-  if (uid) {
-    return posts.filter((p) => p.authorUid === uid || (p.optimistic && p.authorType === 'user'));
-  }
-  return posts.filter((p) => p.optimistic && p.authorType === 'user');
+  return collectViewerStatusPosts();
 }
 
 function countProfilePosts() {
@@ -3767,7 +4057,9 @@ function countProfilePosts() {
 
 function refreshHomeAndProfileAfterPost() {
   const route = parseLocationHash().route;
+  if (route === 'status') renderStatusPage();
   if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
+  renderProfileStatusPosts();
 }
 
 function buildUserFeedPost(body, media) {
@@ -3776,7 +4068,7 @@ function buildUserFeedPost(body, media) {
     tab: 'for-you',
     author: MOCK_USER.name,
     authorType: 'creator',
-    verified: MOCK_PROFILE?.verified,
+    verified: viewerConsumerPlatformVerified(),
     avatar: getEffectiveUserAvatar(),
     time: 'Just now',
     body: body || '',
@@ -3790,8 +4082,8 @@ function buildUserFeedPost(body, media) {
 
 function userPostVisibleOnFeedTab(post, tabId) {
   if (tabId === 'for-you' || tabId === 'following') return true;
-  if (tabId === 'creators') return post.authorType === 'creator';
-  if (tabId === 'companies') return false;
+  if (tabId === 'creators') return post.authorType === 'creator' || post.authorType === 'user';
+  if (tabId === 'companies') return post.authorType === 'company';
   if (tabId === 'videos') return Boolean(post.video || post.image);
   return true;
 }
@@ -3866,25 +4158,32 @@ function getEffectiveProfileCover() {
 
 let createPostBusy = false;
 
-function setCreatePostBusy(busy, label = 'Post') {
-  createPostBusy = Boolean(busy);
+function isCreatePostSubmittable() {
+  const text = document.getElementById('createPostInput')?.value.trim() || '';
+  const hasMedia = Boolean(createPostPendingMedia?.file || createPostPendingMedia?.dataUrl);
+  return Boolean(text || hasMedia);
+}
+
+function syncCreatePostSubmitUi({ label } = {}) {
   const submit = document.getElementById('createPostSubmit');
   if (!submit) return;
-  submit.disabled = busy || (!document.getElementById('createPostInput')?.value.trim() && !createPostPendingMedia);
-  submit.textContent = label;
-  submit.setAttribute('aria-busy', busy ? 'true' : 'false');
+  const canSubmit = isCreatePostSubmittable() && !createPostBusy && !createPostSubmitLock;
+  submit.disabled = false;
+  submit.setAttribute('aria-disabled', canSubmit ? 'false' : 'true');
+  submit.classList.toggle('is-disabled', !canSubmit);
+  if (label != null) submit.textContent = label;
+  else if (!createPostBusy) submit.textContent = 'Post';
+  submit.setAttribute('aria-busy', createPostBusy ? 'true' : 'false');
+}
+
+function setCreatePostBusy(busy, label = 'Post') {
+  createPostBusy = Boolean(busy);
+  syncCreatePostSubmitUi({ label: createPostBusy ? label : 'Post' });
 }
 
 function updateCreatePostSubmitState() {
   if (createPostBusy) return;
-  const input = document.getElementById('createPostInput');
-  const submit = document.getElementById('createPostSubmit');
-  const text = input?.value.trim() || '';
-  const hasMedia = Boolean(createPostPendingMedia?.file || createPostPendingMedia?.dataUrl);
-  if (submit) {
-    submit.disabled = !text && !hasMedia;
-    submit.textContent = 'Post';
-  }
+  syncCreatePostSubmitUi();
 }
 
 async function compressImageForStatusUpload(file, { maxEdge = 1600, quality = 0.82 } = {}) {
@@ -3926,7 +4225,7 @@ function prependOptimisticStatusPost({ text, media }) {
     id,
     authorUid: getViewerUid() || null,
     author: consumerDisplayFirstName(prof) || MOCK_USER.name,
-    authorType: 'user',
+    authorType: 'creator',
     body: text || '',
     image: media?.type === 'image' ? media.dataUrl : null,
     video: media?.type === 'video' ? media.dataUrl : null,
@@ -4096,7 +4395,7 @@ function openCreatePostSheet() {
   const sheet = document.getElementById('createPostSheet');
   if (!sheet) return;
   syncUserAvatars();
-  createPostSubmitLock = false;
+  if (!createPostBusy) createPostSubmitLock = false;
   setCreatePostBusy(false);
   setCreatePostStatus('');
   clearCreatePostMedia();
@@ -4129,6 +4428,7 @@ function prependLiveStatusPostFromApi(res) {
   const raw = res?.data?.post ?? res?.data?.data?.post;
   if (!raw?.postId) return false;
   const mapped = mapLiveStatusPost(raw);
+  upsertMyConsumerStatusPostRaw(raw);
   const existing = liveStatusPosts || [];
   liveStatusPosts = [mapped, ...existing.filter((p) => p.id !== mapped.id)];
   return true;
@@ -4189,14 +4489,12 @@ async function submitCreatePost() {
         if (ready.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
         return;
       }
-      setCreatePostStatus('');
+      setCreatePostStatus('Posting…');
       const mediaSnapshot = createPostPendingMedia
         ? { type: createPostPendingMedia.type, dataUrl: createPostPendingMedia.dataUrl, file: createPostPendingMedia.file }
         : null;
       optimisticId = prependOptimisticStatusPost({ text, media: mediaSnapshot });
-      closeCreatePostSheet();
       refreshHomeAndProfileAfterPost();
-      showProtoToast('Posting…');
       let mediaFile = mediaSnapshot?.file;
       if (mediaFile && mediaSnapshot?.type === 'image') {
         try {
@@ -4209,8 +4507,10 @@ async function submitCreatePost() {
         const up = await window.SarahLive.uploadChatMedia(mediaFile);
         if (up.error) {
           removeOptimisticStatusPost(optimisticId);
-          renderHome();
-          showProtoToast(window.SarahLive.formatSarahApiError?.(up.error) || up.error);
+          renderStatusPage();
+          const upMsg = window.SarahLive.formatSarahApiError?.(up.error) || up.error;
+          setCreatePostStatus(upMsg);
+          showProtoToast(upMsg, { ms: 7000 });
           return;
         }
         const url = up.attachment?.url || '';
@@ -4221,18 +4521,31 @@ async function submitCreatePost() {
       const res = await window.SarahLive.createConsumerStatusPost({ body: text, imageUrl, videoUrl });
       if (res.error) {
         removeOptimisticStatusPost(optimisticId);
-        renderHome();
+        renderStatusPage();
         const msg = window.SarahLive.formatSarahApiError?.(res.error) || res.error;
-        showProtoToast(msg || 'Could not post');
+        setCreatePostStatus(msg || 'Could not post');
+        showProtoToast(msg || 'Could not post', { ms: 7000 });
+        if (res.status === 404) {
+          setCreatePostStatus('Status posting API is not available yet. Ask support to deploy the latest API.');
+        }
         if (res.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
         return;
       }
       removeOptimisticStatusPost(optimisticId);
+      const createdRaw = res?.data?.post ?? res?.data?.data?.post;
+      if (createdRaw?.postId) upsertMyConsumerStatusPostRaw(createdRaw);
       if (!prependLiveStatusPostFromApi(res)) {
         liveStatusFeedPromise = null;
         ensureLiveStatusFeed();
       }
+      void refreshMyConsumerStatusPosts();
+      syncUserAvatars();
       refreshHomeAndProfileAfterPost();
+      const inputEl = document.getElementById('createPostInput');
+      if (inputEl) inputEl.value = '';
+      clearCreatePostMedia();
+      setCreatePostStatus('');
+      closeCreatePostSheet();
       showProtoToast('Posted to Status and your profile.');
     };
 
@@ -4244,7 +4557,7 @@ async function submitCreatePost() {
       await Promise.race([work(), timeout]);
     } catch (err) {
       removeOptimisticStatusPost(optimisticId);
-      renderHome();
+      renderStatusPage();
       const msg = err?.message || 'Could not post. Check your connection.';
       setCreatePostStatus(msg);
       showProtoToast(msg, { ms: 6000 });
@@ -4289,16 +4602,26 @@ function bindCreatePostUi() {
   });
 
   const submitBtn = document.getElementById('createPostSubmit');
-  bindAppPrimaryTap(submitBtn, () => {
-    if (createPostSubmitLock || createPostBusy) return;
-    if (submitBtn.disabled) {
-      updateCreatePostSubmitState();
-      setCreatePostStatus('Add text or a photo, then tap Post.');
-      showProtoToast('Add text or a photo to post.', { ms: 4000 });
-      return;
-    }
-    void submitCreatePost();
-  });
+  if (submitBtn && submitBtn.dataset.submitWired !== '1') {
+    submitBtn.dataset.submitWired = '1';
+    submitBtn.type = 'button';
+    const onPostTap = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (createPostSubmitLock || createPostBusy) {
+        showProtoToast('Still posting…', { ms: 3000 });
+        return;
+      }
+      if (!isCreatePostSubmittable()) {
+        updateCreatePostSubmitState();
+        setCreatePostStatus('Add text or a photo, then tap Post.');
+        showProtoToast('Add text or a photo to post.', { ms: 4000 });
+        return;
+      }
+      void submitCreatePost();
+    };
+    submitBtn.addEventListener('click', onPostTap);
+  }
 
   bindAppPrimaryTap(document.getElementById('feedCommentSubmit'), () => {
     void submitFeedCommentFromSheet();
@@ -8036,6 +8359,53 @@ function resolveApiMediaUrl(url) {
     return `${window.location.origin}${raw}`;
   }
   return raw;
+}
+
+const TENANT_MEMBER_AVATAR_FALLBACK = 'assets/sarah-avatar.svg';
+
+function resolveTenantAuthorPhotoUrl(url, { forViewerUid } = {}) {
+  const raw = String(url || '').trim();
+  if (raw) {
+    if (/^https?:\/\//i.test(raw)) return escapeHtml(raw);
+    return escapeHtml(resolveApiMediaUrl(raw));
+  }
+  if (forViewerUid && window.SarahLive?.getConsumerProfile?.()?.uid === forViewerUid) {
+    return escapeHtml(prototypeAsset(getEffectiveUserAvatar()));
+  }
+  return escapeHtml(prototypeAsset(TENANT_MEMBER_AVATAR_FALLBACK));
+}
+
+function renderDiscoverSubpageSkeleton({ mode = 'gallery' } = {}) {
+  if (mode === 'gallery') {
+    return `<div class="company-detail-body discover-subpage-skeleton" aria-busy="true" aria-label="Loading gallery">
+      <div class="discover-subpage-skeleton-head"><span class="discover-skeleton-line discover-skeleton-line--title"></span></div>
+      <div class="discover-gallery-skeleton-stack">
+        ${[1, 2, 3].map(() => `<div class="ig-feed-card discover-gallery-skeleton-card">
+          <p class="discover-skeleton-line discover-skeleton-line--title" style="width:40%;margin:12px 14px"></p>
+          <div class="discover-skeleton-media discover-gallery-skeleton-media"></div>
+          <div class="discover-gallery-skeleton-actions">
+            <span class="discover-skeleton-pill"></span>
+            <span class="discover-skeleton-pill"></span>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>`;
+  }
+  return `<div class="company-detail-body discover-subpage-skeleton" aria-busy="true" aria-label="Loading reviews">
+    <div class="tenant-review-skeleton-compose">
+      <span class="discover-skeleton-line discover-skeleton-line--title"></span>
+      <div class="discover-skeleton-media tenant-review-skeleton-stars"></div>
+      <div class="discover-skeleton-line tenant-review-skeleton-input"></div>
+    </div>
+    ${[1, 2, 3].map(() => `<div class="tenant-review-skeleton-card">
+      <span class="chats-skeleton-avatar tenant-review-skeleton-avatar"></span>
+      <div class="tenant-review-skeleton-lines">
+        <span class="discover-skeleton-line discover-skeleton-line--title"></span>
+        <span class="discover-skeleton-line discover-skeleton-line--meta"></span>
+        <span class="discover-skeleton-line"></span>
+      </div>
+    </div>`).join('')}
+  </div>`;
 }
 
 /** Portal uploads → same-origin /api/network/v1/listing-media/… (Netlify proxies to API). */
@@ -14939,9 +15309,20 @@ const SARAH_TIER_SKU = {
   plus: 'rs02.sarah.plus.zar.monthly',
   premium: 'rs02.sarah.premium.zar.monthly',
   ultimate: 'rs02.sarah.ultimate.zar.monthly',
+  professional: 'rs02.sarah.professional.zar.monthly',
+  power: 'rs02.sarah.power.zar.monthly',
+  flex: 'rs02.sarah.flex.zar.monthly',
 };
 
-const SARAH_TIER_RANK = { free: 0, plus: 1, premium: 2, ultimate: 3 };
+const SARAH_TIER_RANK = {
+  free: 0,
+  plus: 1,
+  premium: 2,
+  ultimate: 3,
+  professional: 4,
+  power: 5,
+  flex: 6,
+};
 
 function sarahTierRankFromSku(skuId) {
   const id = String(skuId || '').toLowerCase();
@@ -15318,13 +15699,12 @@ const SARAH_MONTHLY_CREDITS_BY_TIER_ID = {
   plus: 2800,
   premium: 5500,
   ultimate: 11000,
-  /** Proposed — not in catalogue until SARAH-COMMERCIAL-01 sign-off */
   professional: 20_000,
   power: 36_000,
-  flex: null,
+  flex: 500_000,
 };
 
-/** Draft capacity for proposed tiers (UI only). Token guide ≈ planning estimate, not a hard cap. */
+/** Capacity display for Professional / Power / Flex tier cards. Token guide ≈ planning estimate, not a hard cap. */
 const SARAH_TIER_PROPOSED_CAPACITY = {
   professional: {
     monthlyCredits: 20_000,
@@ -15362,16 +15742,40 @@ function buildTierCapacityFeatureLis(tier) {
   }
   if (!cap) return null;
   const lines = [
-    `${formatSarahCredits(cap.monthlyCredits)} AI credits / month (proposed allowance)`,
+    `${formatSarahCredits(cap.monthlyCredits)} AI credits / month`,
     formatSarahTokenGuide(cap.monthlyTokenGuide),
-    `Daily credit soft cap ${formatSarahCredits(cap.dailyCreditSoftCap)} (proposed)`,
+    `Daily credit soft cap ${formatSarahCredits(cap.dailyCreditSoftCap)}`,
     cap.researchLabel,
   ].filter(Boolean);
   return [...lines, ...(tier.featureBullets || [])];
 }
 
+function isSarahFlexPlan(tierId, skuId) {
+  return tierId === 'flex' || String(skuId || '').toLowerCase().includes('.flex.');
+}
+
+/** Repair quota when API build predates Flex catalogue (Free-tier 250 fallback). */
+function normalizeSarahPlanUsageSnapshot(snap, tierId, skuId) {
+  if (!snap || !isSarahFlexPlan(tierId, skuId)) return snap;
+  const flexPool = SARAH_MONTHLY_CREDITS_BY_TIER_ID.flex;
+  const allowance = Number(snap.monthlyAllowance);
+  if (!Number.isFinite(allowance) || allowance < 10_000) {
+    const used = Number(snap.monthlyUsed) || 0;
+    const topUp = Number(snap.topUp) || 0;
+    snap.monthlyAllowance = flexPool;
+    snap.monthlyRemaining = Math.max(0, flexPool - used);
+    snap.availableCredits = snap.monthlyRemaining + topUp;
+    snap.usagePercent = flexPool > 0 ? Math.min(100, Math.round((used / flexPool) * 100)) : 0;
+  }
+  snap.flexUsageBilling = true;
+  return snap;
+}
+
 function tierIdFromSkuId(skuId) {
   const id = String(skuId || '');
+  if (id.includes('.flex.')) return 'flex';
+  if (id.includes('.power.')) return 'power';
+  if (id.includes('.professional.')) return 'professional';
   if (id.includes('.ultimate.')) return 'ultimate';
   if (id.includes('.premium.')) return 'premium';
   if (id.includes('.plus.')) return 'plus';
@@ -15649,25 +16053,30 @@ async function fetchSarahPlanUsageSnapshot() {
         const tier = MOCK_SARAH_BILLING_TIERS.find((t) => t.id === tierId);
         if (tier?.name) tierName = tier.name;
       }
-      return {
-        live: true,
-        tierName,
+      return normalizeSarahPlanUsageSnapshot(
+        {
+          live: true,
+          tierName,
+          tierId,
+          meteringMode: cs.meteringMode || q.meteringMode || cs.enforcementMode || 'shadow',
+          enforcementMode: cs.enforcementMode || q.enforcementMode || 'shadow',
+          monthlyAllowance: Number(cs.monthlyAllowanceCredits ?? q.monthlyAllowanceCredits),
+          monthlyUsed: Number(cs.monthlyUsedCredits ?? q.monthlyUsedCredits),
+          monthlyRemaining: Number(cs.monthlyRemainingCredits ?? q.monthlyRemainingCredits),
+          topUp: Number(cs.topUpBalanceCredits ?? q.topUpBalanceCredits ?? 0),
+          usagePercent: Number(cs.usagePercent ?? q.usagePercent ?? 0),
+          periodKey: String(cs.periodKey || q.periodKey || ''),
+          wouldBlock: Boolean(cs.wouldBlockAtEnforce),
+          renewalDate: cs.renewalDate || cs.periodEnd || q.periodEnd || null,
+          recentUsage: Array.isArray(cs.recentUsage) ? cs.recentUsage : [],
+          usageAlert: cs.usageAlert || q.usageAlert || null,
+          creditsBlocked: Boolean(cs.creditsBlocked ?? q.creditsBlocked),
+          availableCredits: Number(cs.availableCredits ?? q.availableCredits),
+          flexUsageBilling: Boolean(cs.flexUsageBilling ?? q.flexUsageBilling),
+        },
         tierId,
-        meteringMode: cs.meteringMode || q.meteringMode || cs.enforcementMode || 'shadow',
-        enforcementMode: cs.enforcementMode || q.enforcementMode || 'shadow',
-        monthlyAllowance: Number(cs.monthlyAllowanceCredits ?? q.monthlyAllowanceCredits),
-        monthlyUsed: Number(cs.monthlyUsedCredits ?? q.monthlyUsedCredits),
-        monthlyRemaining: Number(cs.monthlyRemainingCredits ?? q.monthlyRemainingCredits),
-        topUp: Number(cs.topUpBalanceCredits ?? q.topUpBalanceCredits ?? 0),
-        usagePercent: Number(cs.usagePercent ?? q.usagePercent ?? 0),
-        periodKey: String(cs.periodKey || q.periodKey || ''),
-        wouldBlock: Boolean(cs.wouldBlockAtEnforce),
-        renewalDate: cs.renewalDate || cs.periodEnd || q.periodEnd || null,
-        recentUsage: Array.isArray(cs.recentUsage) ? cs.recentUsage : [],
-        usageAlert: cs.usageAlert || q.usageAlert || null,
-        creditsBlocked: Boolean(cs.creditsBlocked ?? q.creditsBlocked),
-        availableCredits: Number(cs.availableCredits ?? q.availableCredits),
-      };
+        skuId
+      );
     }
   }
 
@@ -15700,6 +16109,13 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
   const periodLabel = snap.periodKey ? snap.periodKey.replace(/^(month_|period_)/, '').replace('_', ' → ') : 'This period';
   const badge = sarahUsageMeteringBadgeLabel(snap);
   const available = sarahUsageAvailableCredits(snap);
+  const flexPlan = Boolean(snap.flexUsageBilling);
+  const heroValue = formatSarahCredits(available);
+  const heroCaption = 'AI credits available now';
+  const heroSub = flexPlan
+    ? 'Sarah Flex — high allowance with metered usage on your bill'
+    : 'Plan remainder plus any top-up balance';
+  const allowanceLabel = flexPlan ? 'Plan pool (Flex)' : 'Monthly allowance';
   const modeHint =
     sarahUsageEnforcementLive(snap)
       ? 'Live enforcement — Sarah pauses when monthly allowance and top-ups are used up.'
@@ -15746,7 +16162,7 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
         <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
       </div>
       <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Monthly allowance</span>
+        <span class="sarah-plan-usage-label">${escapeHtml(allowanceLabel)}</span>
         <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyAllowance))}</span>
       </div>
       <div class="sarah-plan-usage-row">
@@ -15778,9 +16194,9 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       <span class="sarah-plan-usage-badge ${badge.mod}">${escapeHtml(badge.text)}</span>
       <p class="sarah-plan-usage-tier"><strong>${escapeHtml(snap.tierName || 'Sarah Free')}</strong></p>
       <div class="sarah-plan-usage-hero-stat">
-        <span class="sarah-plan-usage-hero-value">${escapeHtml(formatSarahCredits(available))}</span>
-        <span class="sarah-plan-usage-hero-caption">AI credits available now</span>
-        <span class="sarah-plan-usage-hero-sub">Plan remainder plus any top-up balance</span>
+        <span class="sarah-plan-usage-hero-value">${escapeHtml(heroValue)}</span>
+        <span class="sarah-plan-usage-hero-caption">${escapeHtml(heroCaption)}</span>
+        <span class="sarah-plan-usage-hero-sub">${escapeHtml(heroSub)}</span>
       </div>
       ${meter}
     </header>`;
@@ -16037,7 +16453,7 @@ async function renderMySarahBilling() {
         ? `${escapeHtml(tier.priceLabel)}${tier.priceSub ? `<span class="ms-tier-price-sub">${escapeHtml(tier.priceSub)}</span>` : ''}`
         : tier.price === 0
           ? 'Free'
-          : `R ${tier.price}<span>/mo</span>`;
+          : `${formatSarahUsd(tier.price)}<span>/mo</span>`;
 
     const capacityBullets = buildTierCapacityFeatureLis(tier);
     const featureLis = Array.isArray(capacityBullets)
@@ -16305,11 +16721,42 @@ function renderThread() {
 
 let lastActivatedRoute = '';
 
+function consumerAuthGateBypass() {
+  if (!personalSarahLiveActive() || !window.SarahLive) return false;
+  if (window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.()) return true;
+  try {
+    if (localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' && window.SarahLive.isAuthReady?.() === false) {
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 function activateView() {
-  const { route, msPanel } = parseLocationHash();
+  let { route, msPanel } = parseLocationHash();
   const reopeningChatsFromThread = route === 'chats' && lastActivatedRoute === 'chat-thread';
 
+  if (consumerAuthGateBypass() && (route === 'welcome' || route === 'auth')) {
+    const profile = window.SarahLive?.getConsumerProfile?.();
+    route = consumerRegistrationComplete(profile) ? 'home' : 'register-details';
+    if (location.hash.replace(/^#/, '') !== route) {
+      location.hash = route;
+    }
+  }
+
+  const authGatePending =
+    (route === 'welcome' || route === 'auth') &&
+    personalSarahLiveActive() &&
+    localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' &&
+    window.SarahLive?.isAuthReady?.() === false;
+
   document.querySelectorAll('.view').forEach((v) => {
+    if (authGatePending) {
+      v.classList.remove('is-active');
+      return;
+    }
     v.classList.toggle('is-active', v.dataset.view === route);
   });
 
@@ -16373,6 +16820,12 @@ function activateView() {
     }
 
     if (route === 'news' && window.SarahNews?.renderNewsPanel) window.SarahNews.renderNewsPanel();
+    if (route === 'status') {
+      bindFeedTabsOnce();
+      bindStatusFeedActionsOnce();
+      bindStatusFeedInfiniteOnce();
+      renderStatusPage();
+    }
     if (route === 'discover') {
       renderDiscover();
       startDiscoverHeroAutoplay();
@@ -16489,6 +16942,11 @@ function setProfilePanel(panel) {
   const hash = profileHashFor(activeProfileKind, activeProfilePanel);
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
+  if (activeProfileKind === 'persona') {
+    void refreshProfileSarahKnowledgeUi();
+    void refreshSarahPlanUsageUi(['profile', 'account']);
+    if (activeProfilePanel === 'account') renderProfileAccountSections();
+  }
 }
 
 function applyProfileKindAndPanels() {
@@ -17017,9 +17475,19 @@ function renderProfilePersona(profilePanel) {
   syncUserAvatars();
   applyStoredProfileMedia();
   const profile = window.SarahLive?.getConsumerProfile?.() || null;
+  const displayName = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
   document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
-    el.textContent = profile?.displayName || profile?.firstName || MOCK_USER.name;
+    el.textContent = displayName;
   });
+  document.querySelectorAll('[data-profile-account-name]').forEach((el) => {
+    el.textContent = displayName;
+  });
+  const isVerified = viewerConsumerPlatformVerified();
+  const verifiedHost = document.getElementById('profilePersonaVerifiedBadge');
+  if (verifiedHost) {
+    verifiedHost.innerHTML = isVerified ? userVerifiedBadge : '';
+    verifiedHost.hidden = !isVerified;
+  }
   const contact = document.getElementById('profileContactLine');
   if (contact) {
     const bits = [
@@ -17028,6 +17496,13 @@ function renderProfilePersona(profilePanel) {
     ].filter(Boolean);
     contact.textContent = bits.join(' · ');
   }
+  const countryLine = document.getElementById('profileCountryLine');
+  if (countryLine) {
+    const country = profile?.country || '';
+    const src = profile?.countrySource ? ` · detected via ${profile.countrySource}` : '';
+    countryLine.textContent = country ? `News region: ${country}${src}` : '';
+    countryLine.hidden = !country;
+  }
   const bio = document.getElementById('profileBio');
   if (bio) {
     const text = p.bio || profile?.locationNote || '';
@@ -17035,9 +17510,16 @@ function renderProfilePersona(profilePanel) {
     bio.hidden = !text;
   }
 
-  void refreshProfileSarahKnowledgeUi();
-  void refreshSarahPlanUsageUi(['profile', 'account']);
-  renderProfileAccountSections();
+  if (activeProfilePanel === 'account') {
+    void refreshProfileSarahKnowledgeUi();
+    void refreshSarahPlanUsageUi(['profile', 'account']);
+    renderProfileAccountSections();
+  } else {
+    void refreshSarahPlanUsageUi(['account']);
+  }
+  if (!liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: true });
+  void refreshMyConsumerStatusPosts();
+  renderProfileStatusPosts();
 }
 
 function renderProfileBusiness(profilePanel) {
@@ -17130,7 +17612,6 @@ function bindProfileInteractions() {
     setProfilePanel('account');
   };
   document.getElementById('profileOpenAccount')?.addEventListener('click', openPersonaAccount);
-  document.getElementById('profileOpenAccountBottom')?.addEventListener('click', openPersonaAccount);
   document.getElementById('profileOpenKnowledge')?.addEventListener('click', () => setMySarahPanel('knowledge'));
   document.getElementById('profileOpenDocuments')?.addEventListener('click', () => setMySarahPanel('documents'));
   document.getElementById('profileOpenBilling')?.addEventListener('click', () => {
@@ -17188,7 +17669,9 @@ const DISCOVER_SVG = {
   crown:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 18l-1-8 5 3 5-6 5 6 5-3-1 8" fill="currentColor"/></svg>',
   heart:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-4.2-8.8-7.4C1.5 11 2.6 7.5 5.8 6.4c1.8-.7 3.7-.2 5 1.3 1.3-1.5 3.2-2 5-1.3 3.2 1.1 4.3 4.6 2.6 7.2C18.5 16.8 12 21 12 21z"/></svg>',
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 21s-6.5-4.2-8.8-7.4C1.5 11 2.6 7.5 5.8 6.4c1.8-.7 3.7-.2 5 1.3 1.3-1.5 3.2-2 5-1.3 3.2 1.1 4.3 4.6 2.6 7.2C18.5 16.8 12 21 12 21z"/></svg>',
+  comment:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.4 8.4H7l-4 3v-5.6A8.4 8.4 0 0112.6 3.1 8.4 8.4 0 0121 11.5z"/></svg>',
 };
 
 function companyDiscoverHash(companyId, sub = 'profile', reviewId = '') {
@@ -17830,8 +18313,24 @@ function bindFeedTabsOnce() {
     const btn = e.target.closest('[data-feed-tab]');
     if (!btn) return;
     activeFeedTab = btn.dataset.feedTab || 'for-you';
-    renderHome();
+    renderStatusPage();
   });
+}
+
+function bindStatusFeedInfiniteOnce() {
+  if (window.__statusFeedInfiniteBound) return;
+  window.__statusFeedInfiniteBound = true;
+  const sentinel = document.getElementById('statusFeedSentinel');
+  if (!sentinel || !window.IntersectionObserver) return;
+  const obs = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      if (parseLocationHash().route !== 'status') return;
+      if (statusFeedLiveMode()) ensureLiveStatusFeed({ loadMore: true });
+    },
+    { rootMargin: '240px 0px' }
+  );
+  obs.observe(sentinel);
 }
 
 function bindStatusFeedActionsOnce() {
@@ -17842,7 +18341,7 @@ function bindStatusFeedActionsOnce() {
     if (e.target.closest('[data-status-feed-retry]')) {
       resetLiveStatusFeedCache();
       ensureLiveStatusFeed();
-      renderHome();
+      renderStatusPage();
       return;
     }
     const jump = e.target.closest('[data-route-jump]');
@@ -18432,7 +18931,7 @@ function renderTenantStarIcons(rating, { interactive = false } = {}) {
 }
 
 function renderTenantReviewReplyLine(reply) {
-  const avatar = escapeHtml(reply.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()));
+  const avatar = resolveTenantAuthorPhotoUrl(reply.authorPhotoUrl, { forViewerUid: reply.authorUid });
   const likeLabel = reply.likeCount ? `Like · ${reply.likeCount}` : 'Like';
   return `<div class="feed-comment feed-comment--reply" data-reply-id="${escapeHtml(reply.replyId)}">
     <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="28" height="28" loading="lazy" />
@@ -18444,7 +18943,7 @@ function renderTenantReviewReplyLine(reply) {
         </div>
       </div>
       <div class="feed-comment-actions text-action">
-        <button type="button" class="feed-comment-action${reply.viewerLiked ? ' is-active' : ''}" data-tenant-reply-like="${escapeHtml(reply.replyId)}">${escapeHtml(likeLabel)}</button>
+        <button type="button" class="feed-engagement-btn feed-engagement-btn--like${reply.viewerLiked ? ' is-active' : ''}" data-tenant-reply-like="${escapeHtml(reply.replyId)}" aria-pressed="${reply.viewerLiked ? 'true' : 'false'}">${DISCOVER_SVG.heart}<span>${escapeHtml(likeLabel)}</span></button>
         <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(reply.createdAt))}</span>
       </div>
     </div>
@@ -18452,7 +18951,7 @@ function renderTenantReviewReplyLine(reply) {
 }
 
 function renderTenantReviewCard(review, { feed = false, companyId = '' } = {}) {
-  const avatar = escapeHtml(review.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()));
+  const avatar = resolveTenantAuthorPhotoUrl(review.authorPhotoUrl, { forViewerUid: review.authorUid });
   const likeLabel = review.likeCount ? `Like · ${review.likeCount}` : 'Like';
   const repliesHtml = (review.replies || []).map((r) => renderTenantReviewReplyLine(r)).join('');
   const threadLink =
@@ -18471,8 +18970,8 @@ function renderTenantReviewCard(review, { feed = false, companyId = '' } = {}) {
           </div>
         </div>
         <div class="feed-comment-actions text-action">
-          <button type="button" class="feed-comment-action${review.viewerLiked ? ' is-active' : ''}" data-tenant-review-like="${escapeHtml(review.reviewId)}">${escapeHtml(likeLabel)}</button>
-          <button type="button" class="feed-comment-action" data-tenant-review-reply="${escapeHtml(review.reviewId)}">Reply</button>
+          <button type="button" class="feed-engagement-btn feed-engagement-btn--like${review.viewerLiked ? ' is-active' : ''}" data-tenant-review-like="${escapeHtml(review.reviewId)}" aria-pressed="${review.viewerLiked ? 'true' : 'false'}">${DISCOVER_SVG.heart}<span>${escapeHtml(likeLabel)}</span></button>
+          <button type="button" class="feed-engagement-btn feed-engagement-btn--reply" data-tenant-review-reply="${escapeHtml(review.reviewId)}">${DISCOVER_SVG.comment}<span>Reply</span></button>
           <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(review.createdAt))}</span>
         </div>
         ${feed ? '' : repliesHtml}
@@ -18559,9 +19058,12 @@ function bindTenantReviewInteractions(mount, companyId) {
         showProtoToast?.(res.error);
         return;
       }
+      const liked = Boolean(res.data?.liked ?? res.liked ?? !btn.classList.contains('is-active'));
       const count = res.data?.likeCount ?? res.likeCount;
-      btn.classList.toggle('is-active', !(res.data?.alreadyLiked ?? res.alreadyLiked));
-      btn.textContent = count ? `Like · ${count}` : 'Like';
+      btn.classList.toggle('is-active', liked);
+      btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+      const label = btn.querySelector('span');
+      if (label) label.textContent = count ? `Like · ${count}` : 'Like';
     });
   });
 
@@ -18617,7 +19119,7 @@ async function paintCompanyReviews(companyId) {
   const mount = document.getElementById('companyReviewsMount');
   if (!mount) return;
   const liveReviews = Boolean(window.SarahLive?.fetchTenantReviews);
-  mount.innerHTML = '<p class="company-reviews-loading">Loading reviews…</p>';
+  mount.innerHTML = renderDiscoverSubpageSkeleton({ mode: 'reviews' });
   let pack = null;
   if (liveReviews) {
     const res = await window.SarahLive.fetchTenantReviews(companyId, { limit: 1 });
@@ -18689,7 +19191,7 @@ function renderDiscoverSubpageHeader(company, { title, backHash }) {
 async function renderCompanyReviewsFeedPage(companyId) {
   const root = document.getElementById('companyDetailRoot');
   if (!root || !companyId) return;
-  root.innerHTML = '<div class="company-detail-body"><p>Loading reviews…</p></div>';
+  root.innerHTML = renderDiscoverSubpageSkeleton({ mode: 'reviews' });
   const company = await ensureCompanyForDiscoverPage(companyId);
   if (!company) {
     root.innerHTML = '<div class="company-detail-body"><p>Company not found.</p></div>';
@@ -18713,7 +19215,9 @@ async function renderCompanyReviewsFeedPage(companyId) {
       ${reviews.length ? reviews.map((r) => renderTenantReviewCard(r, { feed: true, companyId })).join('') : '<p class="company-reviews-empty">No reviews yet.</p>'}
     </div>
     <div id="tenantReviewFeedSentinel" class="tenant-review-feed-sentinel" aria-hidden="true"></div>
-    <p class="tenant-review-feed-loading hidden" id="tenantReviewFeedLoading" role="status">Loading more reviews…</p>
+    <div class="tenant-review-feed-loading hidden" id="tenantReviewFeedLoading" role="status" aria-live="polite">
+      <span class="discover-skeleton-pill discover-skeleton-pill--wide tenant-review-feed-loading-bar"></span>
+    </div>
   </div>`;
   root.querySelector('[data-company-sub-back]')?.addEventListener('click', () => {
     location.hash = backHash;
@@ -18817,7 +19321,7 @@ async function renderCompanyReviewThreadPage(companyId, reviewId) {
 async function renderCompanyGalleryFeedPage(companyId) {
   const root = document.getElementById('companyDetailRoot');
   if (!root || !companyId) return;
-  root.innerHTML = '<div class="company-detail-body"><p>Loading gallery…</p></div>';
+  root.innerHTML = renderDiscoverSubpageSkeleton({ mode: 'gallery' });
   const company = await ensureCompanyForDiscoverPage(companyId);
   if (!company) {
     root.innerHTML = '<div class="company-detail-body"><p>Company not found.</p></div>';
@@ -18874,7 +19378,7 @@ function renderGalleryFeedCard(post, companyName) {
     </div>
     <div class="ig-feed-card-actions">
       <button type="button" class="ig-feed-like${post.viewerLiked ? ' is-active' : ''}" data-gallery-like="${escapeHtml(post.postId)}" aria-label="Like">${DISCOVER_SVG.heart}</button>
-      <button type="button" class="ig-feed-comment-btn" data-gallery-comment-toggle="${escapeHtml(post.postId)}" aria-label="Comment">💬</button>
+      <button type="button" class="ig-feed-comment-btn" data-gallery-comment-toggle="${escapeHtml(post.postId)}" aria-label="Comment">${DISCOVER_SVG.comment}</button>
       <span class="ig-feed-counts">${likes ? `${likes} like${likes === 1 ? '' : 's'}` : ''}${likes && comments ? ' · ' : ''}${comments ? `${comments} comment${comments === 1 ? '' : 's'}` : ''}</span>
     </div>
     ${captionHtml}
@@ -18925,7 +19429,9 @@ function bindGalleryFeedInteractions(root, companyId) {
     btn.addEventListener('click', async () => {
       const postId = btn.getAttribute('data-gallery-comment-toggle');
       const panel = root.querySelector(`[data-gallery-comments-for="${postId}"]`);
+      const opening = panel?.classList.contains('hidden');
       panel?.classList.toggle('hidden');
+      btn.classList.toggle('is-open', Boolean(opening && !panel?.classList.contains('hidden')));
       if (panel && !panel.classList.contains('hidden') && window.SarahLive?.fetchGalleryComments) {
         const list = panel.querySelector(`[data-gallery-comment-list="${postId}"]`);
         if (list && !list.dataset.loaded) {
@@ -18936,7 +19442,7 @@ function bindGalleryFeedInteractions(root, companyId) {
             ? rows
                 .map(
                   (c) =>
-                    `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${escapeHtml(c.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()))}" alt="" width="24" height="24" /><div><strong>${escapeHtml(c.authorName || 'Member')}</strong> <span>${escapeHtml(c.body || '')}</span></div></div>`
+                    `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${resolveTenantAuthorPhotoUrl(c.authorPhotoUrl, { forViewerUid: c.authorUid })}" alt="" width="24" height="24" /><div><strong>${escapeHtml(c.authorName || 'Member')}</strong> <span>${escapeHtml(c.body || '')}</span></div></div>`
                 )
                 .join('')
             : '<p class="ig-feed-comment-empty">No comments yet.</p>';
@@ -18968,7 +19474,7 @@ function bindGalleryFeedInteractions(root, companyId) {
         list.querySelector('.ig-feed-comment-empty')?.remove();
         list.insertAdjacentHTML(
           'beforeend',
-          `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${escapeHtml(comment.authorPhotoUrl || prototypeAsset(getEffectiveUserAvatar()))}" alt="" width="24" height="24" /><div><strong>${escapeHtml(comment.authorName || 'Member')}</strong> <span>${escapeHtml(comment.body || '')}</span></div></div>`
+          `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${resolveTenantAuthorPhotoUrl(comment.authorPhotoUrl, { forViewerUid: comment.authorUid })}" alt="" width="24" height="24" /><div><strong>${escapeHtml(comment.authorName || 'Member')}</strong> <span>${escapeHtml(comment.body || '')}</span></div></div>`
         );
       }
       showProtoToast('Comment posted');
@@ -19291,8 +19797,22 @@ function syncUserAvatars() {
   });
 }
 
-function renderHome() {
-  return;
+function renderProfileStatusPosts() {
+  const host = document.getElementById('profileStatusPosts');
+  if (!host) return;
+  const mine = isLiveEnabled()
+    ? getMyLiveStatusPostsForProfile()
+    : getUserCreatedPosts();
+  if (!mine.length) {
+    host.innerHTML =
+      '<p class="profile-status-empty">No status posts yet. Tap <strong>Write a status update</strong> above to share on Status.</p>';
+    return;
+  }
+  host.innerHTML = mine.map((p) => renderFeedCard(p)).join('');
+  wireFeedEngageButtons(host);
+}
+
+function renderStatusPage() {
   syncSarahTimeGreetings();
 
   syncUserAvatars();
@@ -19312,50 +19832,43 @@ function renderHome() {
   const feedHost = document.getElementById('feedList');
   if (!feedHost) return;
 
-  ensureLiveStatusFeed();
+  if (statusFeedLiveMode() && !statusFeedLive.loaded && !liveStatusFeedPromise) {
+    ensureLiveStatusFeed({ reset: liveStatusPosts === null });
+  }
 
   const liveMode = statusFeedLiveMode();
-  const display = liveMode ? [] : statusFeedMockForTab(activeFeedTab);
-  const userOnTab = liveMode
-    ? []
-    : getUserCreatedPosts().filter((p) => userPostVisibleOnFeedTab(p, activeFeedTab));
-  const liveItems = (liveStatusPosts || []).filter((p) => {
-    if (activeFeedTab === 'companies') return p.authorType === 'company';
-    if (activeFeedTab === 'creators') return p.authorType === 'creator' || p.authorType === 'user';
-    if (activeFeedTab === 'videos') return Boolean(p.image || p.video);
-    if (activeFeedTab === 'following') return p.tab === 'following';
-    return true;
-  });
   const q = statusFeedQuery.trim().toLowerCase();
-  const merged = [...userOnTab, ...liveItems, ...display].filter((p) => feedMatchesQuery(p, q));
+  let merged = getStatusTimelinePosts(activeFeedTab);
+  const authBoot = window.SarahLive?.isAuthReady?.() === false;
+  const waitingFirstFetch =
+    liveMode && !statusFeedLive.loaded && liveStatusPosts === null && (statusFeedLive.loading || authBoot);
 
   if (!merged.length && q) {
     feedHost.innerHTML =
       '<p class="feed-empty-search">No posts match your search. Open search and clear the field to see everything again.</p>';
-  } else if (!merged.length) {
-    const session = statusFeedHasSession();
-    const authBoot = window.SarahLive?.isAuthReady?.() === false;
-    if (liveMode && !session) {
-      feedHost.innerHTML = statusFeedEmptyMarkup(authBoot ? { loading: true } : { signedOut: true });
-    } else if (liveMode && (statusFeedLive.loading || authBoot) && liveStatusPosts === null) {
-      feedHost.innerHTML = statusFeedEmptyMarkup({ loading: true });
-    } else if (liveMode && statusFeedLive.error) {
-      feedHost.innerHTML = statusFeedEmptyMarkup({ error: statusFeedLive.error });
-    } else if (liveMode) {
-      feedHost.innerHTML = statusFeedEmptyMarkup();
-    } else {
-      feedHost.innerHTML =
-        '<p class="feed-empty-search">No posts on this tab yet.</p>';
-    }
+  } else if (waitingFirstFetch && merged.length < 3) {
+    feedHost.innerHTML = statusFeedSkeletonMarkup(3);
+  } else if (!merged.length && liveMode && !statusFeedHasSession() && !statusFeedLive.loaded) {
+    feedHost.innerHTML = statusFeedEmptyMarkup(authBoot ? { loading: true } : { signedOut: true });
+  } else if (!merged.length && liveMode && statusFeedLive.error) {
+    feedHost.innerHTML = statusFeedEmptyMarkup({ error: statusFeedLive.error });
   } else {
     try {
       feedHost.innerHTML = merged.map((p) => renderFeedCard(p)).join('');
       wireFeedEngageButtons(feedHost);
+      feedHost.setAttribute('aria-busy', statusFeedLive.loading ? 'true' : 'false');
     } catch (err) {
       console.warn('[Status] feed render failed', err);
-      feedHost.innerHTML = statusFeedEmptyMarkup({ error: 'Could not display posts. Refresh and try again.' });
+      const fallback = statusFeedShowcasePosts(activeFeedTab, { target: 12 });
+      feedHost.innerHTML = fallback.length
+        ? fallback.map((p) => renderFeedCard(p)).join('')
+        : statusFeedEmptyMarkup({ error: 'Could not display posts. Refresh and try again.' });
+      wireFeedEngageButtons(feedHost);
     }
   }
+
+  const loader = document.getElementById('statusFeedLoadingMore');
+  if (loader) loader.classList.toggle('hidden', !statusFeedLive.loadingMore);
 
   syncNotificationBadge();
 }
@@ -19835,6 +20348,12 @@ function init() {
   if (!window.__sarahGreetingClock) {
     window.__sarahGreetingClock = window.setInterval(syncSarahTimeGreetings, 60_000);
   }
+
+  bindCreatePostUi();
+  bindFeedTabsOnce();
+  bindStatusFeedActionsOnce();
+  bindStatusFeedInfiniteOnce();
+  document.getElementById('statusSearchOpen')?.addEventListener('click', () => openProtoSearchSheet('feed'));
 
 }
 

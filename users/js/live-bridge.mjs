@@ -369,7 +369,44 @@ async function ensureConsumerProfile(extra = {}) {
   }
   if (prof.error) throw new Error(prof.error);
   consumerProfile = prof.data?.profile || prof.profile || consumerProfile;
+  void detectConsumerCountry();
   return consumerProfile;
+}
+
+function readClientGeoHints() {
+  let timezone = '';
+  let locale = '';
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    /* ignore */
+  }
+  try {
+    locale = navigator.language || '';
+  } catch {
+    /* ignore */
+  }
+  return { timezone, locale };
+}
+
+export async function detectConsumerCountry() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const hints = readClientGeoHints();
+  const res = await apiRequest('/api/users/detect-country', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(hints),
+    silent: true,
+  });
+  if (!res.error) {
+    const profile = res.data?.profile;
+    if (profile) {
+      consumerProfile = profile;
+      notifyAuth();
+    }
+  }
+  return res;
 }
 
 export function isSignedIn() {
@@ -1697,9 +1734,21 @@ export async function fetchChatConversations(filter = 'all') {
  * Public read: works signed out (the server only returns listed, non-suspended entries).
  */
 /** Live Status feed — tenant posts from Company Portal. */
-export async function fetchStatusFeed({ limit = 40 } = {}) {
-  const qs = limit ? `?limit=${encodeURIComponent(String(limit))}` : '';
+export async function fetchStatusFeed({ limit = 40, offset = 0 } = {}) {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  if (offset) params.set('offset', String(offset));
+  const qs = params.toString() ? `?${params.toString()}` : '';
   return apiRequest(`/api/network/v1/status-feed${qs}`);
+}
+
+export async function fetchMyConsumerStatusPosts({ limit = 50 } = {}) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest(`/api/network/v1/consumer-status-posts/mine${qs}`);
 }
 
 export async function reactToStatusFeedPost(postId) {
@@ -2376,6 +2425,7 @@ function mountPublicApi() {
     signIn,
     signUp,
     patchConsumerProfile,
+    detectConsumerCountry,
     uploadProfilePhoto,
     uploadProfileCover,
     refreshConsumerProfile,
@@ -2400,6 +2450,7 @@ function mountPublicApi() {
     fetchGalleryComments,
     addGalleryComment,
     fetchStatusFeed,
+    fetchMyConsumerStatusPosts,
     reactToStatusFeedPost,
     recordDiscoverProfileView,
     recordDiscoverLead,

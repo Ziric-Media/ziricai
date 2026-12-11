@@ -39,6 +39,10 @@ export function fetchGovernanceConsumer(uid) {
   return get(`${G}/consumers/${encodeURIComponent(uid)}`);
 }
 
+export function patchGovernanceConsumerVerification(uid, body) {
+  return send('PATCH', `${G}/consumers/${encodeURIComponent(uid)}/verification`, body);
+}
+
 export function fetchGovernanceActivity() {
   return get(`${G}/activity/overview`);
 }

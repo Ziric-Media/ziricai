@@ -8,6 +8,9 @@ const TIER_ORDER = Object.freeze({
     plus: 1,
     premium: 2,
     ultimate: 3,
+    professional: 4,
+    power: 5,
+    flex: 6,
 });
 
 /**
@@ -31,3 +34,4 @@ export function isConsumerSkuDowngrade(fromSkuId, toSkuId) {
 }
 
 export const CONSUMER_ULTIMATE_SKU = "rs02.sarah.ultimate.zar.monthly";
+export const CONSUMER_FLEX_SKU = "rs02.sarah.flex.zar.monthly";

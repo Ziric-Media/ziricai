@@ -181,7 +181,28 @@ export async function patchConsumerPlatformSafety(uid, safetyPatch = {}) {
     if (!uid) return null;
     const current = (await getConsumerProfile(uid)) || { uid };
     const platformSafety = { ...(current.platformSafety || {}), ...safetyPatch };
-    return updateConsumerProfile(uid, { platformSafety });
+    return patchConsumerProfileFields(uid, { platformSafety });
+}
+
+/**
+ * MC-only fields (not writable via consumer PATCH).
+ * @param {string} uid
+ * @param {Record<string, unknown>} fields
+ */
+export async function patchConsumerProfileFields(uid, fields = {}) {
+    if (!uid) return null;
+    const current = await getConsumerProfile(uid);
+    if (!current) {
+        throw Object.assign(new Error("Consumer profile not found"), { status: 404, code: "CONSUMER_PROFILE_NOT_FOUND" });
+    }
+    const updates = { ...fields };
+    if (getConfiguredStorageBackend() === "memory") {
+        const next = { ...current, ...updates, updatedAt: Date.now() };
+        memoryConsumerProfiles.set(uid, next);
+        return next;
+    }
+    await setDoc(userProfileRef(uid), { ...updates, updatedAt: serverTimestamp() }, { merge: true });
+    return getConsumerProfile(uid);
 }
 
 export async function updateConsumerProfile(uid, patch = {}) {
@@ -192,7 +213,7 @@ export async function updateConsumerProfile(uid, patch = {}) {
 
     const updates = {};
     for (const [key, value] of Object.entries(patch)) {
-        if (PROFILE_PATCH_KEYS.has(key)) updates[key] = value;
+        if (PROFILE_PATCH_KEYS.has(key) || PROFILE_PATCH_KEYS_EXTRA.has(key)) updates[key] = value;
     }
     if (updates.firstName && !updates.preferredName && !patch.preferredName) {
         updates.preferredName = updates.firstName;
@@ -210,6 +231,8 @@ export async function updateConsumerProfile(uid, patch = {}) {
     await setDoc(userProfileRef(uid), { ...updates, updatedAt: serverTimestamp() }, { merge: true });
     return getConsumerProfile(uid);
 }
+
+const PROFILE_PATCH_KEYS_EXTRA = new Set(["countryDetectedAt", "countrySource"]);
 
 /**
  * Denormalized Sarah commercial snapshot (recovery hint — authoritative source is networkConsumerSubscriptions).

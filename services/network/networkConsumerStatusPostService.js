@@ -58,7 +58,11 @@ async function authorPublicFields(uid) {
     const name =
         String(consumer.preferredName || consumer.firstName || consumer.fullName || "Member").trim() || "Member";
     const photoURL = global?.photoURL ? String(global.photoURL) : null;
-    return { authorName: name, authorPhotoUrl: photoURL };
+    return {
+        authorName: name,
+        authorPhotoUrl: photoURL,
+        authorVerified: Boolean(consumer.platformVerified),
+    };
 }
 
 /**
@@ -94,6 +98,23 @@ export async function publicizeConsumerPost(post) {
     if (!post?.authorUid) return post;
     const meta = await authorPublicFields(post.authorUid);
     return { ...post, ...meta, publisherType: "user" };
+}
+
+export async function listConsumerPostsByAuthor(uid, { limit = 50 } = {}) {
+    const authorUid = String(uid || "").trim();
+    if (!authorUid) return [];
+    const max = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    const rows = await postsCol.list({ limit: 500 });
+    const published = rows
+        .map(normPost)
+        .filter((p) => p && p.authorUid === authorUid && p.status === "published")
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .slice(0, max);
+    const out = [];
+    for (const p of published) {
+        out.push(await publicizeConsumerPost(p));
+    }
+    return out;
 }
 
 export async function listConsumerPostsForPublicFeed({ limit = 40 } = {}) {

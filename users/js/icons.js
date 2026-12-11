@@ -4,6 +4,13 @@ window.SARAH_ICONS = {
     '<img class="badge-check-img" src="assets/verified-business-badge.jpg" alt="" decoding="async" />' +
     '</span>',
 
+  userVerifiedBadge:
+    '<span class="badge-check badge-check--user" title="Verified" aria-label="Verified">' +
+    '<svg class="badge-check-svg" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="10" fill="#1d9bf0"/>' +
+    '<path d="M7 12.5l3 3 7-7.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '</svg></span>',
+
   bell:
     '<svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>' +
@@ -40,30 +47,28 @@ window.SARAH_ICONS = {
     '</svg>',
 
   iconHeart:
-    '<svg class="icon-svg icon-svg--engage icon-svg--heart" viewBox="0 0 24 24" aria-hidden="true">' +
-    '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41 1.01 4.5 2.51C13.09 4.01 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>' +
+    '<svg class="icon-svg icon-svg--engage icon-svg--heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 21s-6.5-4.2-8.8-7.4C1.5 11 2.6 7.5 5.8 6.4c1.8-.7 3.7-.2 5 1.3 1.3-1.5 3.2-2 5-1.3 3.2 1.1 4.3 4.6 2.6 7.2C18.5 16.8 12 21 12 21z"/>' +
     '</svg>',
 
   iconComment:
-    '<svg class="icon-svg icon-svg--engage" viewBox="0 0 24 24" aria-hidden="true">' +
-    '<path d="M21 11.5a8.5 8.5 0 01-8.5 8.5H7l-5 3V11.5a8.5 8.5 0 018.5-8.5h2a8.5 8.5 0 018.5 8.5z"/>' +
+    '<svg class="icon-svg icon-svg--engage icon-svg--comment" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M20.656 17.008a9.993 9.993 0 1 0-3.59 3.615L22 22z"/>' +
     '</svg>',
 
   iconShare:
-    '<svg class="icon-svg icon-svg--engage" viewBox="0 0 24 24" aria-hidden="true">' +
-    '<path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7"/>' +
-    '<path d="M12 16V4"/>' +
-    '<path d="M8 8l4-4 4 4"/>' +
+    '<svg class="icon-svg icon-svg--engage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/>' +
     '</svg>',
 
   iconBookmark:
-    '<svg class="icon-svg icon-svg--engage" viewBox="0 0 24 24" aria-hidden="true">' +
-    '<path d="M6 4a1 1 0 011-1h10a1 1 0 011 1v17l-6-3.5L6 21V4z"/>' +
+    '<svg class="icon-svg icon-svg--engage icon-svg--bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 3h12v18l-6-4-6 4V3z"/>' +
     '</svg>',
 
   iconSearch:
-    '<svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true">' +
-    '<circle cx="11" cy="11" r="7"/>' +
-    '<path d="M20 20l-3-3"/>' +
+    '<svg class="icon-svg icon-svg--sm icon-svg--search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="11" cy="11" r="8"/>' +
+    '<path d="m21 21-4.35-4.35"/>' +
     '</svg>',
 };

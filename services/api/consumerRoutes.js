@@ -12,6 +12,11 @@ import {
 import { auditLog } from "../audit/auditLog.js";
 import { getConsumerEntitlements } from "../revenue/entitlementEngine.js";
 import { touchConsumerLastActive } from "../users/consumerLastActive.js";
+import {
+    countryDisplayNameForCode,
+    inferConsumerCountry,
+} from "../users/consumerGeoService.js";
+import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
 
 /**
  * @param {import('express').Express} app
@@ -71,6 +76,48 @@ export function mountConsumerRoutes(app) {
             res.status(err.status || 500).json({
                 error: err.message || "Update failed",
                 code: err.code || "PROFILE_UPDATE_FAILED",
+            });
+        }
+    });
+
+    /** Infer country from client signals; persist when missing and align Sarah News regions. */
+    app.post("/api/users/detect-country", requireConsumerScope(), async (req, res) => {
+        try {
+            const uid = req.consumerAuth.uid;
+            const body = req.body || {};
+            const current = await getConsumerProfile(uid);
+            const inferred = inferConsumerCountry({
+                country: current?.country,
+                timezone: body.timezone,
+                locale: body.locale,
+            });
+            let profile = current;
+            if (!String(current?.country || "").trim() && inferred.name) {
+                profile = await updateConsumerProfile(uid, {
+                    country: inferred.name,
+                    countrySource: inferred.source,
+                    countryDetectedAt: new Date().toISOString(),
+                });
+            }
+            const newsProfile = await ensureSarahNewsRegionsForConsumer(uid, {
+                timezone: body.timezone,
+                locale: body.locale,
+            });
+            res.json({
+                ok: true,
+                country: {
+                    code: inferred.code,
+                    name: inferred.name || profile?.country || null,
+                    displayName: countryDisplayNameForCode(inferred.code) || profile?.country || null,
+                    source: profile?.countrySource || inferred.source,
+                },
+                profile,
+                sarahNewsProfile: newsProfile,
+            });
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Country detection failed",
+                code: err.code || "COUNTRY_DETECT_FAILED",
             });
         }
     });

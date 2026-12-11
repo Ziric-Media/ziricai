@@ -40,6 +40,7 @@ import {
 import { persistPersonalSarahSession } from "../sarah/personal/personalSarahSessionStore.js";
 import { getSarahNewsProfile, setSarahNewsProfile } from "../sarah/news/sarahNewsProfileService.js";
 import { compileSarahNewsEdition } from "../sarah/news/sarahNewsEditionService.js";
+import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
 import { getSarahNewsStoryForUser } from "../sarah/news/sarahNewsIntelligenceService.js";
 import { pollSarahNewsDeliveryForUser } from "../sarah/news/sarahNewsDeliveryService.js";
 import { listPublishedSarahNewsAds } from "../sarah/news/sarahNewsAdsService.js";
@@ -1686,6 +1687,9 @@ export function mountPersonalSarahRoutes(app) {
         try {
             const uid = req.consumerAuth.uid;
             let profile = await getSarahNewsProfile(uid);
+            if (!profile?.regions?.length) {
+                profile = await ensureSarahNewsRegionsForConsumer(uid);
+            }
             if (!profile?.regions?.length) {
                 res.status(404).json({
                     ok: false,

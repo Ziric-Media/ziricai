@@ -51,7 +51,15 @@ export async function resolveConsumerPhotoUrl(conv = {}) {
 
     const uid = sarahAppUidFromConversation(conv);
     if (!uid) return null;
+    return resolveConsumerPhotoUrlForUid(uid);
+}
 
+/**
+ * Public profile photo for a Sarah App consumer uid (reviews, gallery comments, etc.).
+ * @param {string} uid
+ */
+export async function resolveConsumerPhotoUrlForUid(uid) {
+    if (!uid) return null;
     try {
         const [consumer, global, authPhoto] = await Promise.all([
             getConsumerProfile(uid),

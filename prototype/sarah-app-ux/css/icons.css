@@ -31,6 +31,12 @@
   stroke-width: 1.75;
 }
 
+.badge-check--user .badge-check-svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
 .badge-check {
   display: inline-flex;
   align-items: center;
@@ -58,6 +64,32 @@
   max-width: 15px;
   max-height: 15px;
   vertical-align: -0.12em;
+}
+
+.view--status .feed-card--ig .feed-card-author .badge-check {
+  margin-inline-start: 2px;
+}
+
+.view--status .feed-card--ig .feed-card-author .badge-check-img,
+.view--status .feed-card--ig .feed-card-author .badge-check svg {
+  width: 20px;
+  height: 20px;
+  max-width: none;
+  max-height: none;
+  vertical-align: -0.22em;
+}
+
+.feed-card--ig .feed-card-author .badge-check {
+  margin-inline-start: 2px;
+}
+
+.feed-card--ig .feed-card-author .badge-check-img,
+.feed-card--ig .feed-card-author .badge-check svg {
+  width: 20px;
+  height: 20px;
+  max-width: none;
+  max-height: none;
+  vertical-align: -0.22em;
 }
 
 .proto-search-chat-name .badge-check-img,

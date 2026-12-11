@@ -88,8 +88,8 @@ function firebaseConfigFromEnv() {
 const PRODUCTION_API_URL =
   process.env.PRODUCTION_API_URL || 'https://ziricai-production.up.railway.app';
 
-/** Deployment identity for Portal asset cache busting (Netlify build env). */
-function resolveAssetVersion() {
+/** Deployment identity + content fingerprint for cache busting (Netlify build env). */
+function resolveAssetVersion(site = '') {
   const ref = process.env.COMMIT_REF || process.env.CACHED_COMMIT_REF || '';
   let base = '';
   if (ref && ref !== 'true' && ref !== 'false') base = ref;
@@ -100,16 +100,31 @@ function resolveAssetVersion() {
       base = 'dev';
     }
   }
-  // Include CSS fingerprints so Netlify/browser caches bust when styles change without a new git SHA.
   try {
     const hasher = crypto.createHash('sha256');
-    for (const name of ['admin-dashboard.css', 'company-portal.css', 'sach-service-requests.css']) {
-      const cssPath = path.join(ROOT, 'css', name);
-      if (fs.existsSync(cssPath)) hasher.update(fs.readFileSync(cssPath));
+    if (site === 'users') {
+      const sarahAssets = [
+        'users/index.html',
+        'users/css/app.css',
+        'users/css/design-system.css',
+        'users/js/app.js',
+        'users/js/mock-data.js',
+        'users/js/icons.js',
+        'users/js/live-bridge.mjs',
+      ];
+      for (const rel of sarahAssets) {
+        const assetPath = path.join(ROOT, rel);
+        if (fs.existsSync(assetPath)) hasher.update(fs.readFileSync(assetPath));
+      }
+    } else {
+      for (const name of ['admin-dashboard.css', 'company-portal.css', 'sach-service-requests.css']) {
+        const cssPath = path.join(ROOT, 'css', name);
+        if (fs.existsSync(cssPath)) hasher.update(fs.readFileSync(cssPath));
+      }
     }
     return `${base.slice(0, 12)}-${hasher.digest('hex').slice(0, 8)}`;
   } catch {
-    return base;
+    return base.slice(0, 12) || base;
   }
 }
 
@@ -128,7 +143,7 @@ function buildSiteConfig(site) {
   const sarah = process.env.SARAH_APP_BASE_URL || 'https://sarah.ziricai.com';
   const config = {
     apiBase,
-    assetVersion: resolveAssetVersion(),
+    assetVersion: resolveAssetVersion(site),
     sites: { marketing, publicWeb, app, admin, sarah, api: apiBase || PRODUCTION_API_URL },
     landingSarahCompanyId: process.env.LANDING_SARAH_COMPANY_ID || 'ziricai',
     firebase: firebaseConfigFromEnv(),
@@ -142,7 +157,7 @@ function buildSiteConfig(site) {
 function siteConfigBlock(site) {
   // Sarah App: external script only — strict CSP (e.g. script-src without unsafe-inline) blocks inline config injection.
   if (site === 'users') {
-    const v = resolveAssetVersion();
+    const v = resolveAssetVersion(site);
     return `<script src="js/site-config.js?v=${v}"></script>`;
   }
   const config = buildSiteConfig(site);
@@ -454,10 +469,10 @@ function patchHtml(html, { site, importmapMode = useCdnFirebase ? 'cdn' : 'node'
   }
 
   if (site === 'users') {
-    const assetVersion = resolveAssetVersion();
+    const assetVersion = resolveAssetVersion('users');
     for (const css of ['design-system.css', 'icons.css', 'app.css', 'sarah-app.css']) {
       out = out.replace(
-        new RegExp(`href="css/${css}"`, 'g'),
+        new RegExp(`href="css/${css}(\\?v=[^"#]*)?"`, 'g'),
         `href="css/${css}?v=${assetVersion}"`
       );
     }
@@ -473,16 +488,16 @@ function patchHtml(html, { site, importmapMode = useCdnFirebase ? 'cdn' : 'node'
       'app.js',
     ]) {
       out = out.replace(
-        new RegExp(`src="js/${js.replace('.', '\\.')}"`, 'g'),
+        new RegExp(`src="js/${js.replace('.', '\\.')}(\\?v=[^"#]*)?"`, 'g'),
         `src="js/${js}?v=${assetVersion}"`
       );
     }
     out = out.replace(
-      /src="js\/live-bridge\.mjs"/,
+      /src="js\/live-bridge\.mjs(\?v=[^"#]*)?"/,
       `src="js/live-bridge.mjs?v=${assetVersion}"`
     );
     out = out.replace(
-      /src="js\/users\/main\.js"/,
+      /src="js\/users\/main\.js(\?v=[^"#]*)?"/,
       `src="js/users/main.js?v=${assetVersion}"`
     );
     out = out.replace(

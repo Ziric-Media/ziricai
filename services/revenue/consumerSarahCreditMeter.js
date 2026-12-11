@@ -450,6 +450,9 @@ export async function getConsumerSarahCreditShadowSummary(uid) {
         monthlyRemainingMicro
     );
 
+    const flexUsageBilling =
+        Boolean(entitlements?.sarahLimits?.flexUsageBilling) || String(entitlements?.skuId || "").includes(".flex.");
+
     return {
         meteringMode: enforcementMode === "enforce" ? "enforce" : "shadow",
         enforcementMode,
@@ -457,6 +460,7 @@ export async function getConsumerSarahCreditShadowSummary(uid) {
         periodStart: sub?.periodStart || null,
         periodEnd: sub?.periodEnd || null,
         renewalDate: sub?.periodEnd || null,
+        flexUsageBilling,
         monthlyAllowanceCredits,
         monthlyUsedCredits: usedCredits,
         monthlyUsedCreditsMicro: usedMicro,

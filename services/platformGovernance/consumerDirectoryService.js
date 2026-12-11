@@ -46,6 +46,7 @@ function toDirectoryRow(profile, sub) {
         subscriptionStatus: sub?.status || "free",
         safetyStatus: profile.platformSafety?.status || "ok",
         safetyLevel: profile.platformSafety?.level ?? 0,
+        platformVerified: Boolean(profile.platformVerified),
     };
 }
 
@@ -122,6 +123,10 @@ export async function getConsumerDetailForPlatform(uid) {
             onboardingCompletedAt: formatConsumerFieldTime(profile, "onboardingCompletedAt"),
             createdAt: formatConsumerFieldTime(profile, "createdAt"),
             platformSafety: profile.platformSafety || { status: "ok", level: 0 },
+            platformVerified: Boolean(profile.platformVerified),
+            platformVerifiedAt: profile.platformVerifiedAt || null,
+            platformVerifiedBy: profile.platformVerifiedBy || null,
+            countrySource: profile.countrySource || null,
         },
         subscription: sub
             ? {

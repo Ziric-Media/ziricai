@@ -8,6 +8,7 @@ import { getPlatformCommandOverview } from "../platformGovernance/platformComman
 import { getConsumerGrowthOverview } from "../platformGovernance/consumerCensusService.js";
 import { getRs02PlatformOverview, getRs02ConsoleRows } from "../platformGovernance/rs02OverviewService.js";
 import { listConsumersForPlatform, getConsumerDetailForPlatform } from "../platformGovernance/consumerDirectoryService.js";
+import { setConsumerPlatformVerified } from "../users/consumerPlatformVerificationService.js";
 import { getPlatformActivityOverview } from "../platformGovernance/platformEventService.js";
 import {
     listConsumerSafetyCases,
@@ -68,6 +69,21 @@ export function mountPlatformGovernanceRoutes(app) {
     app.get(`${gov}/consumers/:uid`, requirePlatformPermission(PP.CONSUMERS_READ), async (req, res) => {
         try {
             res.json({ ok: true, data: await getConsumerDetailForPlatform(req.params.uid) });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.patch(`${gov}/consumers/:uid/verification`, requirePlatformPermission(PP.CONSUMERS_ENFORCE), async (req, res) => {
+        try {
+            const verified = Boolean(req.body?.verified);
+            const note = req.body?.note ? String(req.body.note) : "";
+            const profile = await setConsumerPlatformVerified(req.params.uid, {
+                verified,
+                actorUid: actorUid(req),
+                note,
+            });
+            res.json({ ok: true, data: { profile } });
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message, code: err.code });
         }

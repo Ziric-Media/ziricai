@@ -18,6 +18,7 @@ import {
 import {
     createConsumerStatusPost,
     createStatusFeedComment,
+    listConsumerPostsByAuthor,
     listMergedPublicStatusFeed,
     reactToConsumerStatusPost,
 } from "../network/networkConsumerStatusPostService.js";
@@ -125,8 +126,20 @@ export function mountNetworkPresenceRoutes(app, deps = {}) {
     app.get("/api/network/v1/status-feed", consumerGuard, async (req, res) => {
         try {
             const limit = Number(req.query?.limit) || 40;
+            const offset = Number(req.query?.offset) || 0;
             const viewerUid = req.consumerAuth?.uid || null;
-            const posts = await listMergedPublicStatusFeed({ limit, viewerUid });
+            const feed = await listMergedPublicStatusFeed({ limit, offset, viewerUid });
+            res.json({ ok: true, data: feed });
+        } catch (err) {
+            fail(res, err, "FEED_FAILED");
+        }
+    });
+
+    app.get("/api/network/v1/consumer-status-posts/mine", consumerGuard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth?.uid;
+            const limit = Number(req.query?.limit) || 50;
+            const posts = await listConsumerPostsByAuthor(uid, { limit });
             res.json({ ok: true, data: { posts } });
         } catch (err) {
             fail(res, err, "FEED_FAILED");

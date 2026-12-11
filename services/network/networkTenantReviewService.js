@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { NETWORK_COLLECTIONS } from "../database/schema.js";
 import { createNetworkCollection } from "./networkCollectionStore.js";
 import { getConsumerProfile } from "../users/consumerProfileService.js";
-import { getUserProfile } from "../auth/authService.js";
+import { resolveConsumerPhotoUrlForUid } from "../users/consumerAvatarService.js";
 import { assertCompanyDiscoverableAsync } from "../users/businessDirectoryService.js";
 
 const reviewsCol = createNetworkCollection(NETWORK_COLLECTIONS.TENANT_REVIEWS);
@@ -21,11 +21,11 @@ function err(status, code, message) {
 }
 
 async function authorPublicFields(uid) {
-    const [consumer, global] = await Promise.all([getConsumerProfile(uid), getUserProfile(uid)]);
+    const consumer = await getConsumerProfile(uid);
     if (!consumer) throw err(404, "CONSUMER_PROFILE_NOT_FOUND", "Sarah App profile required.");
     const name =
         String(consumer.preferredName || consumer.firstName || consumer.fullName || "Member").trim() || "Member";
-    const photoURL = global?.photoURL ? String(global.photoURL) : null;
+    const photoURL = await resolveConsumerPhotoUrlForUid(uid);
     return { authorName: name, authorPhotoUrl: photoURL };
 }
 

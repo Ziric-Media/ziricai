@@ -1,5 +1,10 @@
 import { escapeHtml, loadingState, pageHeader, emptyState, showToast } from '../ui.js';
-import { fetchGovernanceConsumers, fetchGovernanceConsumer, postGovernanceSafetyCase } from '../services/platformGovernanceClient.js';
+import {
+  fetchGovernanceConsumers,
+  fetchGovernanceConsumer,
+  postGovernanceSafetyCase,
+  patchGovernanceConsumerVerification,
+} from '../services/platformGovernanceClient.js';
 
 let searchQ = '';
 let activeProfileUid = null;
@@ -88,6 +93,7 @@ function renderProfileDetail(detailEl, d, uid) {
         <p class="mc-user-profile-uid" title="${escapeHtml(uid)}">${escapeHtml(uid)}</p>
       </div>
       <div class="mc-user-profile-badges">
+        ${d.overview.platformVerified ? '<span class="ops-tag ops-tag--verified">Verified</span>' : ''}
         <span class="${safetyBadge(d.overview.safetyStatus)}">${escapeHtml(d.overview.safetyStatus)}</span>
         <span class="ops-tag">${escapeHtml(d.overview.tier)}</span>
       </div>
@@ -106,6 +112,15 @@ function renderProfileDetail(detailEl, d, uid) {
       ${orgs.length ? `<ul class="mc-user-list">${orgs.map((o) => `<li>${escapeHtml(o.companyId || '—')} · ${escapeHtml(o.state || '')}</li>`).join('')}</ul>` : '<p class="mc-user-section-hint">No linked organisations.</p>'}
     </section>
     <section class="mc-user-section">
+      <h4>Verification</h4>
+      <p class="mc-user-section-hint">Blue badge on Status and profile when verified.</p>
+      <p class="mc-user-section-hint">${d.profile.platformVerified ? `Verified since ${escapeHtml(fmtDate(d.profile.platformVerifiedAt))}` : 'Not verified'}</p>
+      <div class="mc-user-verify-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="btn btn-primary btn-sm" id="mcUserVerify" ${d.profile.platformVerified ? 'disabled' : ''}>Grant blue badge</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="mcUserUnverify" ${d.profile.platformVerified ? '' : 'disabled'}>Revoke badge</button>
+      </div>
+    </section>
+    <section class="mc-user-section">
       <h4>Safety</h4>
       <p class="mc-user-section-hint">Level ${escapeHtml(String(d.safety?.level ?? 0))} · ${escapeHtml((d.safety?.restrictions || []).join(', ') || 'no restrictions')}</p>
       ${signals.length ? `<p class="mc-user-subheading">Recent signals</p><ul class="mc-user-list">${signals.map((s) => `<li>${escapeHtml(s.reference)} · ${escapeHtml(s.severity)} · ${escapeHtml(s.category || '')} · ${escapeHtml(fmtDate(s.createdAt))}</li>`).join('')}</ul>` : ''}
@@ -113,6 +128,25 @@ function renderProfileDetail(detailEl, d, uid) {
       <button type="button" class="btn btn-secondary btn-sm" id="mcUserOpenCase">Open safety case</button>
     </section>
   `;
+  const reloadFlyout = async () => {
+    const fresh = await fetchGovernanceConsumer(uid);
+    const nd = fresh.data?.data || fresh.data;
+    if (nd) renderProfileDetail(detailEl, nd, uid);
+  };
+  detailEl.querySelector('#mcUserVerify')?.addEventListener('click', async () => {
+    const note = window.prompt('Optional note for audit log:', 'Identity confirmed');
+    const res = await patchGovernanceConsumerVerification(uid, { verified: true, note: note || '' });
+    if (res.error) return showToast(res.error, 'error');
+    showToast('Consumer verified', 'success');
+    await reloadFlyout();
+  });
+  detailEl.querySelector('#mcUserUnverify')?.addEventListener('click', async () => {
+    if (!window.confirm('Revoke verified badge for this user?')) return;
+    const res = await patchGovernanceConsumerVerification(uid, { verified: false });
+    if (res.error) return showToast(res.error, 'error');
+    showToast('Verification removed', 'success');
+    await reloadFlyout();
+  });
   detailEl.querySelector('#mcUserOpenCase')?.addEventListener('click', async () => {
     const reason = window.prompt('Reason for safety case (min 5 chars):', 'Manual review from consumer profile');
     if (!reason || reason.length < 5) return;
@@ -141,12 +175,13 @@ export async function renderMcPlatformUsers(container) {
     </div>
     <div class="table-container">
       <table class="org-table">
-        <thead><tr><th>User</th><th>Package</th><th>Status</th><th>Safety</th><th>Last active</th><th></th></tr></thead>
+        <thead><tr><th>User</th><th>Verified</th><th>Package</th><th>Status</th><th>Safety</th><th>Last active</th><th></th></tr></thead>
         <tbody>
           ${rows
             .map(
               (r) => `<tr class="mc-user-row${r.uid === activeProfileUid ? ' is-active' : ''}">
               <td>${escapeHtml(r.displayName)}<div class="panel-hint">${escapeHtml(r.uid)}</div></td>
+              <td>${r.platformVerified ? '<span class="ops-tag ops-tag--verified">Yes</span>' : '—'}</td>
               <td>${escapeHtml(r.tier)}</td>
               <td>${escapeHtml(r.subscriptionStatus)}</td>
               <td><span class="${safetyBadge(r.safetyStatus)}">${escapeHtml(r.safetyStatus)}</span></td>

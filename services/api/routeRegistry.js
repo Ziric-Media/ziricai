@@ -289,6 +289,8 @@ export const ROUTE_CATALOG = [
     // MC-PO — Platform governance (Mission Control)
     { method: "GET", path: "/api/platform/governance/consumers", domain: "platform", tenantScoped: false, description: "Consumer directory (metadata)" },
     { method: "GET", path: "/api/platform/governance/consumers/:uid", domain: "platform", tenantScoped: false, description: "Consumer profile detail (no private content)" },
+    { method: "PATCH", path: "/api/platform/governance/consumers/:uid/verification", domain: "platform", tenantScoped: false, description: "Grant or revoke consumer blue-badge verification" },
+    { method: "POST", path: "/api/users/detect-country", domain: "users", tenantScoped: false, description: "Infer consumer country and align Sarah News regions" },
     { method: "GET", path: "/api/platform/governance/activity/overview", domain: "platform", tenantScoped: false, description: "Platform event activity overview" },
     { method: "GET", path: "/api/platform/governance/safety/cases", domain: "platform", tenantScoped: false, description: "Consumer safety cases" },
     { method: "POST", path: "/api/platform/governance/safety/cases", domain: "platform", tenantScoped: false, description: "Open consumer safety case" },

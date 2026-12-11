@@ -1033,7 +1033,8 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'plus',
       name: 'Sarah Plus',
-      price: 99,
+      price: 5.99,
+      currency: 'USD',
       dailyChats: 100,
       workTasksPerDay: 100,
       knowledgeLabel: '5 MB knowledge',
@@ -1042,7 +1043,8 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'premium',
       name: 'Sarah Premium',
-      price: 199,
+      price: 10.99,
+      currency: 'USD',
       dailyChats: 300,
       workTasksPerDay: 300,
       knowledgeLabel: '20 MB knowledge',
@@ -1051,7 +1053,8 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'ultimate',
       name: 'Sarah Ultimate',
-      price: 399,
+      price: 21.99,
+      currency: 'USD',
       dailyChats: 1000,
       workTasksPerDay: 1000,
       knowledgeLabel: '100 MB knowledge',
@@ -1060,11 +1063,10 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'professional',
       name: 'Sarah Professional',
-      price: 599,
-      priceLabel: 'R 599',
+      price: 32.99,
+      currency: 'USD',
+      priceLabel: '$32.99',
       audience: 'For people who depend on Sarah regularly.',
-      comingSoon: true,
-      proposed: true,
       dailyChats: null,
       workTasksPerDay: null,
       featureBullets: [
@@ -1079,11 +1081,10 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'power',
       name: 'Sarah Power',
-      price: 899,
-      priceLabel: 'R 899',
+      price: 48.99,
+      currency: 'USD',
+      priceLabel: '$48.99',
       audience: 'For professionals and intensive Sarah users.',
-      comingSoon: true,
-      proposed: true,
       dailyChats: null,
       workTasksPerDay: null,
       featureBullets: [
@@ -1100,10 +1101,8 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
       name: 'Sarah Flex',
       price: null,
       priceLabel: 'Usage-based',
-      priceSub: 'Access fee + measured usage (proposed)',
+      priceSub: 'Access fee + measured usage',
       audience: "For users who don't want a fixed monthly credit cap.",
-      comingSoon: true,
-      proposed: true,
       dailyChats: null,
       workTasksPerDay: null,
       featureBullets: [
