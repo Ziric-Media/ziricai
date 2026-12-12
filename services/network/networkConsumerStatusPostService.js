@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { NETWORK_COLLECTIONS } from "../database/schema.js";
 import { createNetworkCollection } from "./networkCollectionStore.js";
 import { getConsumerProfile } from "../users/consumerProfileService.js";
-import { resolveConsumerPhotoUrlForUid } from "../users/consumerAvatarService.js";
+import { publicConsumerAvatarPath, resolveConsumerPhotoUrlForUid } from "../users/consumerAvatarService.js";
 import { appendStatusFeedTokenToChatMediaUrl } from "../users/chatMediaService.js";
 import { getPublishedStatusPost, listPublicStatusFeed } from "./networkStatusPostService.js";
 
@@ -81,6 +81,7 @@ async function authorPublicFields(uid) {
     const meta = {
         authorName: name,
         authorPhotoUrl: photoURL,
+        authorAvatarUrl: publicConsumerAvatarPath(key),
         authorVerified: Boolean(consumer.platformVerified),
     };
     if (key) authorMetaCache.set(key, { at: Date.now(), meta });

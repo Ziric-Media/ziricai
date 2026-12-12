@@ -89,10 +89,26 @@ function isPersonFeedPost(item) {
   );
 }
 
+function consumerAvatarProxySrc(uid) {
+  const id = String(uid || '').trim();
+  if (!id || !statusFeedLiveMode()) return '';
+  return `${window.location.origin}/api/users/public/${encodeURIComponent(id)}/avatar`;
+}
+
 /** Status / profile timeline — consumer avatars (live photo, viewer fallback). */
 function resolveFeedPostAvatarSrc(item) {
   if (!item) return prototypeAsset(SARAH_AVATAR_SRC);
   if (isPersonFeedPost(item)) {
+    const uid = String(item.authorUid || '').trim();
+    const viewer = getViewerUid();
+    if (uid && uid === viewer) {
+      const local = getEffectiveUserAvatar();
+      if (/^(data:|blob:)/i.test(String(local || ''))) return local;
+    }
+    if (uid && statusFeedLiveMode()) {
+      const proxy = resolveApiMediaUrl(item.authorAvatarUrl || '') || consumerAvatarProxySrc(uid);
+      if (proxy) return proxy;
+    }
     const cachedUid = item.authorUid ? feedAuthorAvatarByUid.get(String(item.authorUid)) : '';
     const raw = String(item.avatar || item.authorPhotoUrl || cachedUid || '').trim();
     if (raw) {
@@ -100,7 +116,6 @@ function resolveFeedPostAvatarSrc(item) {
       const viaApi = resolveApiMediaUrl(raw);
       return viaApi || prototypeAsset(raw);
     }
-    const viewer = getViewerUid();
     if (!item.authorUid || item.authorUid === viewer || item.optimistic) {
       return prototypeAsset(getEffectiveUserAvatar());
     }
@@ -812,11 +827,16 @@ function mapLiveStatusPost(p) {
       image: p.imageUrl ? resolveApiMediaUrl(p.imageUrl) : null,
       video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
       authorPhotoUrl: p.authorPhotoUrl || null,
-      avatar: p.authorPhotoUrl
-        ? /^https?:\/\//i.test(String(p.authorPhotoUrl))
-          ? String(p.authorPhotoUrl).trim()
-          : resolveApiMediaUrl(p.authorPhotoUrl) || null
-        : null,
+      authorAvatarUrl: p.authorAvatarUrl || null,
+      avatar: p.authorAvatarUrl
+        ? resolveApiMediaUrl(p.authorAvatarUrl) || consumerAvatarProxySrc(p.authorUid)
+        : p.authorPhotoUrl
+          ? /^https?:\/\//i.test(String(p.authorPhotoUrl))
+            ? String(p.authorPhotoUrl).trim()
+            : resolveApiMediaUrl(p.authorPhotoUrl) || null
+          : p.authorUid
+            ? consumerAvatarProxySrc(p.authorUid)
+            : null,
       time: statusPostTimeLabel(p.publishedAt || p.createdAt),
       publishedAt: p.publishedAt || p.createdAt || null,
       tab: 'for-you',
@@ -1450,8 +1470,25 @@ function handleFeedEngageClick(btn) {
 }
 
 function profileImgOnError(fallback) {
-  const safe = escapeHtml(prototypeAsset(fallback || ''));
-  return `onerror="if(this.dataset.fb)return;this.dataset.fb=1;this.src='${safe}'"`;
+  const safe = escapeHtml(prototypeAsset(fallback || SARAH_AVATAR_SRC));
+  return `data-img-fallback="${safe}"`;
+}
+
+function bindProfileImgFallbacks() {
+  if (window.__profileImgFallbackBound) return;
+  window.__profileImgFallbackBound = true;
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      const fb = img.getAttribute('data-img-fallback');
+      if (!fb || img.dataset.fb) return;
+      img.dataset.fb = '1';
+      img.src = fb;
+    },
+    true
+  );
 }
 
 function formatFeedStatCount(n) {
@@ -21448,6 +21485,7 @@ function bindSarahLiveAuth() {
 }
 
 function init() {
+  bindProfileImgFallbacks();
   window.__sarahActivate = activateView;
 
   document.getElementById('btnWelcomeContinue')?.addEventListener('click', () => setRoute('auth'));

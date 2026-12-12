@@ -18,7 +18,11 @@ import {
 } from "../users/consumerGeoService.js";
 import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
 import { getPublicConsumerProfile } from "../users/consumerPublicProfileService.js";
-import { getGlobalUserVisualFields, resolveConsumerPhotoUrlForUid } from "../users/consumerAvatarService.js";
+import {
+    fetchConsumerAvatarBytes,
+    getGlobalUserVisualFields,
+    resolveConsumerPhotoUrlForUid,
+} from "../users/consumerAvatarService.js";
 import { searchPublicConsumers } from "../users/consumerSearchService.js";
 import {
     followConsumer,
@@ -52,6 +56,23 @@ export function mountConsumerRoutes(app) {
                 error: err.message || "Search failed",
                 code: err.code || "USER_SEARCH_FAILED",
             });
+        }
+    });
+
+    /** Public avatar image (same-origin for Sarah App; no inline handlers / external img hosts). */
+    app.get("/api/users/public/:uid/avatar", async (req, res) => {
+        try {
+            const uid = String(req.params.uid || "").trim();
+            if (!uid) return res.status(400).end();
+            const photoURL = await resolveConsumerPhotoUrlForUid(uid);
+            if (!photoURL) return res.status(404).end();
+            const { buffer, mimeType } = await fetchConsumerAvatarBytes(photoURL);
+            res.setHeader("Content-Type", mimeType || "image/jpeg");
+            res.setHeader("Cache-Control", "public, max-age=300");
+            res.setHeader("Content-Length", String(buffer.length));
+            res.send(buffer);
+        } catch (err) {
+            res.status(err.status === 404 ? 404 : 502).end();
         }
     });
 

@@ -291,6 +291,7 @@ export const ROUTE_CATALOG = [
     { method: "GET", path: "/api/platform/governance/consumers/:uid", domain: "platform", tenantScoped: false, description: "Consumer profile detail (no private content)" },
     { method: "PATCH", path: "/api/platform/governance/consumers/:uid/verification", domain: "platform", tenantScoped: false, description: "Grant or revoke consumer blue-badge verification" },
     { method: "POST", path: "/api/users/detect-country", domain: "users", tenantScoped: false, description: "Infer consumer country and align Sarah News regions" },
+    { method: "GET", path: "/api/users/public/:uid/avatar", domain: "users", tenantScoped: false, description: "Public consumer avatar image (proxied)" },
     { method: "GET", path: "/api/users/public/:uid", domain: "users", tenantScoped: false, description: "Public consumer profile and posts" },
     { method: "GET", path: "/api/users/search", domain: "users", tenantScoped: false, description: "Search Sarah App users by name" },
     { method: "GET", path: "/api/users/following", domain: "users", tenantScoped: false, description: "List UIDs the consumer follows" },
