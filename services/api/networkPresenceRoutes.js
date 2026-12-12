@@ -132,7 +132,13 @@ export function mountNetworkPresenceRoutes(app, deps = {}) {
             const offset = Number(req.query?.offset) || 0;
             const viewerUid = req.consumerAuth?.uid || null;
             const feed = await listMergedPublicStatusFeed({ limit, offset, viewerUid });
-            res.json({ ok: true, data: feed });
+            res.json({
+                ok: true,
+                data: {
+                    posts: feed,
+                    nextOffset: feed.length < limit ? null : offset + feed.length,
+                },
+            });
         } catch (err) {
             fail(res, err, "FEED_FAILED");
         }

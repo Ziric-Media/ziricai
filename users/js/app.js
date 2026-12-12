@@ -33,7 +33,10 @@ const {
 } = window.SARAH_PROTOTYPE;
 
 const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) || '';
-const STATUS_FEED_SHUFFLE_MS = 30 * 60 * 1000;
+/** Reseed feed shuffle on each Status visit + every 5 minutes while browsing. */
+const STATUS_FEED_SHUFFLE_MS = 5 * 60 * 1000;
+const STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS = true;
+let statusFeedShuffleSession = 0;
 let activeProfileViewUid = null;
 let activeProfileViewHandle = null;
 let publicProfileViewCache = null;
@@ -723,7 +726,7 @@ loadPersistedMyStatusPosts();
 loadPersistedFollowingUids();
 let liveStatusFeedPromise = null;
 const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: false, nextOffset: null };
-const STATUS_FEED_PAGE_SIZE = 12;
+const STATUS_FEED_PAGE_SIZE = 50;
 
 function statusPostTimeLabel(iso) {
   if (!iso) return 'Just now';
@@ -862,6 +865,9 @@ function isLiveEnabled() {
 function statusPostMatchesTab(post, tabId) {
   if (tabId === 'for-you') return post.tab === 'for-you' || !post.tab;
   if (tabId === 'following') {
+    if (STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS && (post.authorType === 'user' || post.authorType === 'creator')) {
+      return true;
+    }
     if (post.tab === 'following') return true;
     const uid = post.authorUid ? String(post.authorUid) : '';
     if (uid && consumerFollowingUids.has(uid)) return true;
@@ -1022,8 +1028,9 @@ function buildStatusFeedMerged(tabId) {
     }
   }
   merged.push(...mockDisplay.filter((p) => !ids.has(p.id)));
+  const hasRealLivePosts = liveMode && filteredLive.length > 0;
   const sparseLive = liveMode && (!statusFeedLive.loading || statusFeedLive.loaded) && filteredLive.length < 5;
-  if (merged.length < 10 || sparseLive) {
+  if (!hasRealLivePosts && (merged.length < 10 || sparseLive)) {
     for (const p of statusFeedShowcasePosts(tabId)) {
       if (!ids.has(p.id)) {
         ids.add(p.id);
@@ -1032,15 +1039,21 @@ function buildStatusFeedMerged(tabId) {
     }
   }
   if (!merged.length) merged = statusFeedShowcasePosts(tabId);
-  const seedBucket = Math.floor(Date.now() / STATUS_FEED_SHUFFLE_MS);
-  const viewerUid = getViewerUid();
-  const isOwnViewerPost = (p) =>
-    Boolean(p?.optimistic && (p.authorType === 'user' || p.authorType === 'creator')) ||
-    (viewerUid && p?.authorUid && String(p.authorUid) === viewerUid);
-  const pinned = merged.filter(isOwnViewerPost);
-  const pool = merged.filter((p) => !isOwnViewerPost(p));
-  const shuffledPool = seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`);
-  merged = [...pinned, ...shuffledPool];
+  const seedBucket = `${Math.floor(Date.now() / STATUS_FEED_SHUFFLE_MS)}:${statusFeedShuffleSession}`;
+  const optimisticOnly = (p) =>
+    Boolean(p?.optimistic && (p.authorType === 'user' || p.authorType === 'creator'));
+  if (STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS) {
+    const optimistic = merged.filter(optimisticOnly);
+    const pool = merged.filter((p) => !optimisticOnly(p));
+    merged = [...optimistic, ...seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`)];
+  } else {
+    const viewerUid = getViewerUid();
+    const isOwnViewerPost = (p) =>
+      optimisticOnly(p) || (viewerUid && p?.authorUid && String(p.authorUid) === viewerUid);
+    const pinned = merged.filter(isOwnViewerPost);
+    const pool = merged.filter((p) => !isOwnViewerPost(p));
+    merged = [...pinned, ...seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`)];
+  }
   const q = statusFeedQuery.trim().toLowerCase();
   if (q) {
     const filtered = merged.filter((p) => feedMatchesQuery(p, q));
@@ -1147,7 +1160,13 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
         return;
       }
       const payload = res.data?.data ?? res.data ?? {};
-      const posts = payload.posts ?? res.data?.posts ?? [];
+      const posts = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.posts)
+          ? payload.posts
+          : Array.isArray(res.data?.posts)
+            ? res.data.posts
+            : [];
       statusFeedLive.nextOffset =
         payload.nextOffset != null ? payload.nextOffset : posts.length < STATUS_FEED_PAGE_SIZE ? null : offset + posts.length;
       syncFeedEngagementFromApiPosts(posts);
@@ -17622,6 +17641,7 @@ function activateView() {
 
     if (route === 'news' && window.SarahNews?.renderNewsPanel) window.SarahNews.renderNewsPanel();
     if (route === 'status') {
+      statusFeedShuffleSession += 1;
       bindFeedTabsOnce();
       bindStatusFeedActionsOnce();
       bindStatusFeedInfiniteOnce();

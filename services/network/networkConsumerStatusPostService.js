@@ -183,10 +183,11 @@ export async function listConsumerPostsForPublicFeed({ limit = 40 } = {}) {
             meta = await authorPublicFields(p.authorUid).catch(() => ({
                 authorName: "Member",
                 authorPhotoUrl: null,
+                authorVerified: false,
             }));
             authorCache.set(p.authorUid, meta);
         }
-        out.push({ ...p, ...meta });
+        out.push({ ...p, ...meta, publisherType: "user" });
     }
     return out;
 }
@@ -330,12 +331,21 @@ export async function createStatusFeedComment(postId, uid, input = {}) {
     };
 }
 
+/**
+ * Pilot: include every published consumer Status post (small user base).
+ * Company posts fill remaining slots up to `limit`.
+ */
+const STATUS_FEED_PILOT_ALL_CONSUMER_POSTS = true;
+
 /** Merged company + consumer feed for GET /status-feed */
-export async function listMergedPublicStatusFeed({ limit = 40, viewerUid = null } = {}) {
+export async function listMergedPublicStatusFeed({ limit = 40, viewerUid = null, offset = 0 } = {}) {
     const max = Math.min(Math.max(Number(limit) || 40, 1), 100);
+    const skip = Math.max(Number(offset) || 0, 0);
+    const consumerLimit = STATUS_FEED_PILOT_ALL_CONSUMER_POSTS ? 100 : max;
+    const companyLimit = STATUS_FEED_PILOT_ALL_CONSUMER_POSTS ? Math.min(30, max) : max;
     const [companyPosts, consumerPosts] = await Promise.all([
-        listPublicStatusFeed({ limit: max }),
-        listConsumerPostsForPublicFeed({ limit: max }),
+        listPublicStatusFeed({ limit: companyLimit }),
+        listConsumerPostsForPublicFeed({ limit: consumerLimit }),
     ]);
     const companyCards = companyPosts.map((p) => ({
         ...p,
@@ -344,11 +354,20 @@ export async function listMergedPublicStatusFeed({ limit = 40, viewerUid = null 
     }));
     const consumerCards = consumerPosts.map((p) => ({
         ...p,
+        publisherType: "user",
         sortAt: p.publishedAt || p.createdAt,
     }));
-    const merged = [...companyCards, ...consumerCards]
-        .sort((a, b) => String(b.sortAt || "").localeCompare(String(a.sortAt || "")))
-        .slice(0, max);
+    let merged;
+    if (STATUS_FEED_PILOT_ALL_CONSUMER_POSTS) {
+        merged = [...consumerCards, ...companyCards].sort((a, b) =>
+            String(b.sortAt || "").localeCompare(String(a.sortAt || ""))
+        );
+    } else {
+        merged = [...companyCards, ...consumerCards].sort((a, b) =>
+            String(b.sortAt || "").localeCompare(String(a.sortAt || ""))
+        );
+    }
+    merged = merged.slice(skip, skip + max);
     const postIds = merged.map((p) => p.postId).filter(Boolean);
     const [reacted, commentMap] = await Promise.all([
         viewerReactedPostIds(viewerUid, postIds),
