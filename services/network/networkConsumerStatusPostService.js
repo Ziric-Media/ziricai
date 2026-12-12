@@ -15,6 +15,9 @@ const stpReactionsCol = createNetworkCollection(NETWORK_COLLECTIONS.STATUS_POST_
 
 const MAX_BODY = 5000;
 const MAX_URL = 800;
+/** @type {Map<string, { at: number, meta: object }>} */
+const authorMetaCache = new Map();
+const AUTHOR_META_CACHE_MS = 120_000;
 
 function err(status, code, message) {
     return Object.assign(new Error(message), { status, code });
@@ -53,16 +56,21 @@ function normPost(doc) {
 }
 
 async function authorPublicFields(uid) {
+    const key = String(uid || "").trim();
+    const hit = key ? authorMetaCache.get(key) : null;
+    if (hit && Date.now() - hit.at < AUTHOR_META_CACHE_MS) return hit.meta;
     const [consumer, global] = await Promise.all([getConsumerProfile(uid), getUserProfile(uid)]);
     if (!consumer) throw err(404, "CONSUMER_PROFILE_NOT_FOUND", "Sarah App profile required.");
     const name =
         String(consumer.preferredName || consumer.firstName || consumer.fullName || "Member").trim() || "Member";
     const photoURL = global?.photoURL ? String(global.photoURL) : null;
-    return {
+    const meta = {
         authorName: name,
         authorPhotoUrl: photoURL,
         authorVerified: Boolean(consumer.platformVerified),
     };
+    if (key) authorMetaCache.set(key, { at: Date.now(), meta });
+    return meta;
 }
 
 /**
@@ -75,7 +83,7 @@ export async function createConsumerStatusPost(uid, input = {}) {
     const videoUrl = input?.videoUrl ? assertMediaUrl(input.videoUrl, "Video") : null;
     if (!body && !imageUrl && !videoUrl) throw err(400, "POST_EMPTY", "Write something or attach media.");
     if (imageUrl && videoUrl) throw err(400, "POST_MEDIA_CONFLICT", "Attach an image or a video, not both.");
-    await authorPublicFields(uid);
+    const authorMeta = await authorPublicFields(uid);
     const postId = `csp_${randomUUID()}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
     const now = new Date().toISOString();
     const doc = {
@@ -91,7 +99,7 @@ export async function createConsumerStatusPost(uid, input = {}) {
         updatedAt: now,
     };
     await postsCol.put(postId, doc, { merge: false });
-    return publicizeConsumerPost(normPost(doc));
+    return { ...normPost(doc), ...authorMeta, publisherType: "user" };
 }
 
 /**
