@@ -304,6 +304,63 @@ let liveStatusPosts = null;
 /** Raw API rows for the signed-in consumer's own posts (profile + feed pin). */
 let myConsumerStatusPostsCache = null;
 let myConsumerStatusPostsPromise = null;
+const MY_STATUS_POSTS_CACHE_KEY = 'sarah.status.myPosts.v1';
+const CONSUMER_FOLLOWING_CACHE_KEY = 'sarah.consumer.following.v1';
+let consumerFollowingUids = new Set();
+
+function loadPersistedMyStatusPosts() {
+  if (myConsumerStatusPostsCache?.length) return;
+  try {
+    const raw = localStorage.getItem(MY_STATUS_POSTS_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) myConsumerStatusPostsCache = parsed;
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistMyStatusPostsCache() {
+  try {
+    if (!Array.isArray(myConsumerStatusPostsCache)) return;
+    localStorage.setItem(MY_STATUS_POSTS_CACHE_KEY, JSON.stringify(myConsumerStatusPostsCache));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadPersistedFollowingUids() {
+  try {
+    const raw = localStorage.getItem(CONSUMER_FOLLOWING_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) consumerFollowingUids = new Set(parsed.map(String));
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistFollowingUids() {
+  try {
+    localStorage.setItem(CONSUMER_FOLLOWING_CACHE_KEY, JSON.stringify([...consumerFollowingUids]));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function refreshConsumerFollowingUids() {
+  if (!window.SarahLive?.fetchConsumerFollowing) return;
+  const res = await window.SarahLive.fetchConsumerFollowing();
+  if (res?.error) return;
+  const ids = res.data?.followingUids ?? res.data?.data?.followingUids ?? [];
+  if (Array.isArray(ids)) {
+    consumerFollowingUids = new Set(ids.map(String));
+    persistFollowingUids();
+  }
+}
+
+loadPersistedMyStatusPosts();
+loadPersistedFollowingUids();
 let liveStatusFeedPromise = null;
 const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: false, nextOffset: null };
 const STATUS_FEED_PAGE_SIZE = 12;
@@ -417,7 +474,12 @@ function isLiveEnabled() {
 
 function statusPostMatchesTab(post, tabId) {
   if (tabId === 'for-you') return post.tab === 'for-you' || !post.tab;
-  if (tabId === 'following') return post.tab === 'following';
+  if (tabId === 'following') {
+    if (post.tab === 'following') return true;
+    const uid = post.authorUid ? String(post.authorUid) : '';
+    if (uid && consumerFollowingUids.has(uid)) return true;
+    return false;
+  }
   if (tabId === 'companies') return post.authorType === 'company';
   if (tabId === 'creators') return post.authorType === 'creator' || post.authorType === 'user';
   if (tabId === 'videos') return Boolean(post.image || post.video);
@@ -509,6 +571,7 @@ function upsertMyConsumerStatusPostRaw(raw) {
   if (!raw?.postId) return;
   const rest = (myConsumerStatusPostsCache || []).filter((p) => p.postId !== raw.postId);
   myConsumerStatusPostsCache = [raw, ...rest];
+  persistMyStatusPostsCache();
 }
 
 async function refreshMyConsumerStatusPosts() {
@@ -525,7 +588,10 @@ async function refreshMyConsumerStatusPosts() {
           res.data?.posts ??
           (Array.isArray(res.data?.data) ? res.data.data : null) ??
           [];
-        if (Array.isArray(posts)) myConsumerStatusPostsCache = posts;
+        if (Array.isArray(posts)) {
+          myConsumerStatusPostsCache = posts;
+          persistMyStatusPostsCache();
+        }
       }
       renderProfileStatusPosts();
       if (parseLocationHash().route === 'status') renderStatusPage();
@@ -571,11 +637,12 @@ function buildStatusFeedMerged(tabId) {
   const shuffledPool = seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`);
   merged = [...pinned, ...shuffledPool];
   const q = statusFeedQuery.trim().toLowerCase();
-  const filtered = merged.filter((p) => feedMatchesQuery(p, q));
-  if (filtered.length) return filtered;
-  if (q) return filtered;
+  if (q) {
+    const filtered = merged.filter((p) => feedMatchesQuery(p, q));
+    return filtered;
+  }
   const pad = seededShuffleFeedPosts(statusFeedShowcasePosts(tabId, { target: 12 }), `${tabId}:pad:${seedBucket}`);
-  return pad.length ? pad : feedPool.slice(0, 12);
+  return merged.length ? merged : pad.length ? pad : feedPool.slice(0, 12);
 }
 
 function seededShuffleFeedPosts(list, seedKey) {
@@ -1015,6 +1082,7 @@ function renderFeedCommentsSection(item, totalComments, postId) {
 function renderFeedCard(item, { instagram = true } = {}) {
   const sponsored = item.sponsored ? '<span class="feed-sponsored">Sponsored</span>' : '';
   const verified = item.verified ? verifiedBadge : '';
+  const personPost = isPersonFeedPost(item);
   const avatarFallback = personPost
     ? SARAH_AVATAR_SRC
     : (item.avatarKey && COMPANY_AVATARS?.[item.avatarKey]) ||
@@ -1152,6 +1220,39 @@ function renderProtoSearchResults(query) {
 
   if (activeSearchMode === 'feed') {
     statusFeedQuery = q;
+    if (q.length >= 2 && window.SarahLive?.searchConsumers) {
+      void window.SarahLive.searchConsumers(q).then((res) => {
+        const users = res.data?.users ?? res.data?.data?.users ?? [];
+        const userBlock = users.length
+          ? `<div class="proto-search-users"><p class="proto-search-meta">People</p>${users
+              .map(
+                (u) => `<button type="button" class="proto-search-user" data-open-profile-uid="${escapeHtml(u.uid)}">
+              <span class="proto-search-chat-name">${escapeHtml(u.displayName || 'Member')}${u.platformVerified ? ` ${verifiedBadge}` : ''}</span>
+              <span class="proto-search-chat-preview">${escapeHtml(String(u.followerCount ?? 0))} followers</span>
+            </button>`
+              )
+              .join('')}</div>`
+          : '';
+        const hostNow = document.getElementById('protoSearchResults');
+        if (hostNow && activeSearchMode === 'feed') {
+          const postsHost = hostNow.querySelector('.proto-search-posts');
+          if (postsHost && userBlock) {
+            const existing = hostNow.querySelector('.proto-search-users');
+            if (existing) existing.remove();
+            hostNow.insertAdjacentHTML('afterbegin', userBlock);
+            hostNow.querySelectorAll('[data-open-profile-uid]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const uid = btn.getAttribute('data-open-profile-uid');
+                if (!uid) return;
+                closeProtoSearchSheet();
+                location.hash = `profile/u/${encodeURIComponent(uid)}`;
+                setRoute('profile');
+              });
+            });
+          }
+        }
+      });
+    }
     const userOnTab = getUserCreatedPosts().filter((p) => userPostVisibleOnFeedTab(p, activeFeedTab));
     const mockItems = MOCK_FEED.filter((p) => {
       if (activeFeedTab === 'for-you') return p.tab === 'for-you';
@@ -1169,7 +1270,7 @@ function renderProtoSearchResults(query) {
       return;
     }
     host.innerHTML = all.length
-      ? `<p class="proto-search-meta">${all.length} result${all.length === 1 ? '' : 's'}</p><div class="feed-list proto-search-feed">${all.map((p) => renderFeedCard(p)).join('')}</div>`
+      ? `<div class="proto-search-posts"><p class="proto-search-meta">${all.length} post result${all.length === 1 ? '' : 's'}</p><div class="feed-list proto-search-feed">${all.map((p) => renderFeedCard(p)).join('')}</div></div>`
       : '<p class="proto-search-empty">No posts match that search.</p>';
     const searchFeed = host.querySelector('.proto-search-feed');
     if (searchFeed) wireFeedEngageButtons(searchFeed);
@@ -4794,7 +4895,13 @@ function bindProfileMediaUiOnce() {
   document.getElementById('profileCoverPick')?.addEventListener('click', () => {
     document.getElementById('profileCoverInput')?.click();
   });
+  document.getElementById('profileCoverUploadBtn')?.addEventListener('click', () => {
+    document.getElementById('profileCoverInput')?.click();
+  });
   document.getElementById('profileAvatarPick')?.addEventListener('click', () => {
+    document.getElementById('profileAvatarInput')?.click();
+  });
+  document.getElementById('profileAvatarUploadBtn')?.addEventListener('click', () => {
     document.getElementById('profileAvatarInput')?.click();
   });
   document.getElementById('profileCoverInput')?.addEventListener('change', (e) => {
@@ -17582,6 +17689,10 @@ function renderProfilePersona(profilePanel) {
   const gearBtn = document.getElementById('profileOpenAccount');
   if (composeBlock) composeBlock.hidden = !ownProfile;
   if (gearBtn) gearBtn.hidden = !ownProfile;
+  document.getElementById('profileCoverUploadBtn')?.toggleAttribute('hidden', !ownProfile);
+  document.getElementById('profileAvatarUploadBtn')?.toggleAttribute('hidden', !ownProfile);
+  const followActions = document.getElementById('profileFollowActions');
+  if (followActions) followActions.hidden = ownProfile || !activeProfileViewUid;
 
   syncUserAvatars();
   applyStoredProfileMedia();
@@ -17618,6 +17729,48 @@ function renderProfilePersona(profilePanel) {
     verifiedHost.innerHTML = isVerified ? verifiedBadge : '';
     verifiedHost.hidden = !isVerified;
   }
+  const followerEl = document.getElementById('profileFollowerCount');
+  const followerCount = publicProfileViewCache?.followerCount ?? (ownProfile ? 0 : 0);
+  const displayFollowers =
+    ownProfile && window.SarahLive?.getConsumerProfile
+      ? publicProfileViewCache?.followerCount
+      : publicProfileViewCache?.followerCount;
+  if (followerEl) {
+    const n = Number(displayFollowers ?? publicProfileViewCache?.followerCount ?? 0);
+    followerEl.textContent = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+    followerEl.hidden = !ownProfile && !activeProfileViewUid;
+  }
+  if (ownProfile && statusFeedHasSession()) {
+    void ensurePublicProfileView(getViewerUid()).then((pub) => {
+      if (pub && followerEl) {
+        const n = Number(pub.followerCount || 0);
+        followerEl.textContent = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+      }
+    });
+  }
+  const followBtn = document.getElementById('profileFollowBtn');
+  if (followBtn && !ownProfile && activeProfileViewUid) {
+    const following = Boolean(publicProfileViewCache?.viewerFollows);
+    followBtn.textContent = following ? 'Following' : 'Follow';
+    followBtn.classList.toggle('is-following', following);
+    if (!followBtn.dataset.bound) {
+      followBtn.dataset.bound = '1';
+      followBtn.addEventListener('click', async () => {
+        const target = activeProfileViewUid;
+        if (!target || !window.SarahLive?.toggleFollowConsumer) return;
+        const res = await window.SarahLive.toggleFollowConsumer(target);
+        if (res?.error) {
+          showProtoToast(res.error);
+          return;
+        }
+        publicProfileViewCache = null;
+        await ensurePublicProfileView(target);
+        await refreshConsumerFollowingUids();
+        renderProfilePersona(activeProfilePanel);
+        if (parseLocationHash().route === 'status') renderStatusPage();
+      });
+    }
+  }
   const contact = document.getElementById('profileContactLine');
   if (contact) {
     const bits = [
@@ -17648,8 +17801,11 @@ function renderProfilePersona(profilePanel) {
     void refreshSarahPlanUsageUi(['account']);
   }
   if (ownProfile && !liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: true });
+  loadPersistedMyStatusPosts();
   if (ownProfile) {
+    renderProfileStatusPosts();
     void refreshMyConsumerStatusPosts().then(() => renderProfileStatusPosts());
+    void refreshConsumerFollowingUids();
   }
   renderProfileStatusPosts();
 }
@@ -20011,7 +20167,13 @@ function renderStatusPage() {
     feedHost.innerHTML = statusFeedEmptyMarkup({ error: statusFeedLive.error });
   } else {
     try {
-      feedHost.innerHTML = merged.map((p) => renderFeedCard(p)).join('');
+      if (!merged.length) {
+        const fallback = statusFeedShowcasePosts(activeFeedTab, { target: 12 });
+        merged = fallback.length ? fallback : (Array.isArray(MOCK_FEED) ? MOCK_FEED : []).slice(0, 12);
+      }
+      feedHost.innerHTML = merged.length
+        ? merged.map((p) => renderFeedCard(p)).join('')
+        : '<p class="feed-empty-search">No posts yet. Follow people or businesses, or check back soon.</p>';
       wireFeedEngageButtons(feedHost);
       feedHost.setAttribute('aria-busy', statusFeedLive.loading ? 'true' : 'false');
     } catch (err) {
@@ -20162,6 +20324,7 @@ function bindSarahLiveAuth() {
     }
     resetLiveConnections();
     if (user) {
+      void refreshConsumerFollowingUids();
       void window.SarahLive?.fetchPersonalVoiceConfig?.();
       void ensureLiveConnectionsLoaded().then(() => {
         sub01RefreshSurfaces();

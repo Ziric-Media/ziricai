@@ -9,6 +9,7 @@ export const ROOT = {
     /** Sarah App consumer profile (one doc per uid). */
     USER_PROFILES: "userProfiles",
     USER_PREFERENCES: "userPreferences",
+    CONSUMER_FOLLOWS: "consumerFollows",
     /** Sarah App — personal assistant data under personalSarah/{uid}/… */
     PERSONAL_SARAH: "personalSarah",
     /** My Knowledge sections under personalKnowledge/{uid}/sections/… */

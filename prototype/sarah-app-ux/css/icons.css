@@ -31,12 +31,6 @@
   stroke-width: 1.75;
 }
 
-.badge-check--user .badge-check-svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-
 .badge-check {
   display: inline-flex;
   align-items: center;
@@ -44,11 +38,14 @@
   vertical-align: middle;
   line-height: 0;
   flex-shrink: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .badge-check svg,
 .badge-check-img {
   display: inline-block;
+  background: transparent;
   width: 1.1em;
   height: 1.1em;
   max-width: 22px;
@@ -72,11 +69,11 @@
 
 .view--status .feed-card--ig .feed-card-author .badge-check-img,
 .view--status .feed-card--ig .feed-card-author .badge-check svg {
-  width: 20px;
-  height: 20px;
-  max-width: none;
-  max-height: none;
-  vertical-align: -0.22em;
+  width: 1.05em;
+  height: 1.05em;
+  max-width: 24px;
+  max-height: 24px;
+  vertical-align: -0.12em;
 }
 
 .feed-card--ig .feed-card-author .badge-check {

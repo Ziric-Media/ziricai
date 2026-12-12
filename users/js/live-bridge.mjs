@@ -1742,6 +1742,42 @@ export async function fetchStatusFeed({ limit = 40, offset = 0 } = {}) {
   return apiRequest(`/api/network/v1/status-feed${qs}`);
 }
 
+export async function searchConsumers(q) {
+  const needle = String(q || '').trim();
+  if (needle.length < 2) return { users: [] };
+  return apiRequest(`/api/users/search?q=${encodeURIComponent(needle)}`, { silent: true });
+}
+
+export async function fetchConsumerFollowing() {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  return apiRequest('/api/users/following', { silent: true });
+}
+
+export async function followConsumer(targetUid) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(targetUid || '').trim();
+  return apiRequest(`/api/users/follow/${encodeURIComponent(id)}`, { method: 'POST' });
+}
+
+export async function unfollowConsumer(targetUid) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(targetUid || '').trim();
+  return apiRequest(`/api/users/follow/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function toggleFollowConsumer(targetUid) {
+  const id = String(targetUid || '').trim();
+  if (!id) return { error: 'User id required' };
+  const pub = await fetchPublicConsumerProfile(id);
+  if (pub.error) return pub;
+  const profile = pub.data?.profile ?? pub.data?.data?.profile;
+  if (profile?.viewerFollows) return unfollowConsumer(id);
+  return followConsumer(id);
+}
+
 export async function fetchPublicConsumerProfile(uid) {
   const id = String(uid || '').trim();
   if (!id) return { error: 'Profile id required', code: 'UID_REQUIRED' };
@@ -2433,6 +2469,11 @@ function mountPublicApi() {
     patchConsumerProfile,
     detectConsumerCountry,
     fetchPublicConsumerProfile,
+    searchConsumers,
+    fetchConsumerFollowing,
+    followConsumer,
+    unfollowConsumer,
+    toggleFollowConsumer,
     uploadProfilePhoto,
     uploadProfileCover,
     refreshConsumerProfile,

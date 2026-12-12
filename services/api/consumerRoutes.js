@@ -18,15 +18,47 @@ import {
 } from "../users/consumerGeoService.js";
 import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
 import { getPublicConsumerProfile } from "../users/consumerPublicProfileService.js";
+import { searchPublicConsumers } from "../users/consumerSearchService.js";
+import {
+    followConsumer,
+    unfollowConsumer,
+    listFollowingUids,
+} from "../users/consumerFollowService.js";
+import { resolveAuthFromRequest } from "../auth/authService.js";
+
+async function optionalConsumerUid(req) {
+    try {
+        const auth = await resolveAuthFromRequest(req);
+        if (!auth.tokenVerified || !auth.uid) return null;
+        const profile = await getConsumerProfile(auth.uid);
+        return profile ? auth.uid : null;
+    } catch {
+        return null;
+    }
+}
 
 /**
  * @param {import('express').Express} app
  */
 export function mountConsumerRoutes(app) {
+    app.get("/api/users/search", async (req, res) => {
+        try {
+            const q = String(req.query.q || "").trim();
+            const users = await searchPublicConsumers({ q, limit: req.query.limit });
+            res.json({ ok: true, users });
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Search failed",
+                code: err.code || "USER_SEARCH_FAILED",
+            });
+        }
+    });
+
     /** Public persona profile + status posts (no auth). */
     app.get("/api/users/public/:uid", async (req, res) => {
         try {
-            const data = await getPublicConsumerProfile(req.params.uid);
+            const viewerUid = await optionalConsumerUid(req);
+            const data = await getPublicConsumerProfile(req.params.uid, { viewerUid });
             res.json({ ok: true, profile: data });
         } catch (err) {
             res.status(err.status || 500).json({
@@ -91,6 +123,33 @@ export function mountConsumerRoutes(app) {
                 error: err.message || "Update failed",
                 code: err.code || "PROFILE_UPDATE_FAILED",
             });
+        }
+    });
+
+    app.get("/api/users/following", requireConsumerScope(), async (req, res) => {
+        try {
+            const followingUids = await listFollowingUids(req.consumerAuth.uid);
+            res.json({ ok: true, followingUids });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.post("/api/users/follow/:uid", requireConsumerScope(), async (req, res) => {
+        try {
+            const data = await followConsumer(req.consumerAuth.uid, req.params.uid);
+            res.json({ ok: true, data });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.delete("/api/users/follow/:uid", requireConsumerScope(), async (req, res) => {
+        try {
+            const data = await unfollowConsumer(req.consumerAuth.uid, req.params.uid);
+            res.json({ ok: true, data });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
         }
     });
 
