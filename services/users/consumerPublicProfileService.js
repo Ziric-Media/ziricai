@@ -4,11 +4,17 @@
 import { getUserProfile } from "../auth/authService.js";
 import { getConsumerProfile } from "./consumerProfileService.js";
 import { listConsumerPostsByAuthor, publicizeConsumerPost } from "../network/networkConsumerStatusPostService.js";
+import {
+    countConsumerFollowers,
+    countConsumerFollowing,
+    isFollowingConsumer,
+} from "./consumerFollowService.js";
 
 /**
  * @param {string} uid
+ * @param {{ viewerUid?: string|null }} [opts]
  */
-export async function getPublicConsumerProfile(uid) {
+export async function getPublicConsumerProfile(uid, { viewerUid = null } = {}) {
     const id = String(uid || "").trim();
     if (!id) {
         throw Object.assign(new Error("uid required"), { status: 400, code: "UID_REQUIRED" });
@@ -24,6 +30,14 @@ export async function getPublicConsumerProfile(uid) {
     for (const p of posts) {
         publicPosts.push(await publicizeConsumerPost(p));
     }
+    const [followerCount, followingCount] = await Promise.all([
+        countConsumerFollowers(id),
+        countConsumerFollowing(id),
+    ]);
+    let viewerFollows = false;
+    if (viewerUid && String(viewerUid) !== id) {
+        viewerFollows = await isFollowingConsumer(String(viewerUid), id);
+    }
     return {
         uid: id,
         displayName,
@@ -32,6 +46,9 @@ export async function getPublicConsumerProfile(uid) {
         platformVerified: Boolean(consumer.platformVerified),
         photoURL: global?.photoURL ? String(global.photoURL) : null,
         coverURL: consumer.coverURL || global?.coverURL ? String(consumer.coverURL || global.coverURL) : null,
+        followerCount,
+        followingCount,
+        viewerFollows,
         posts: publicPosts,
     };
 }
