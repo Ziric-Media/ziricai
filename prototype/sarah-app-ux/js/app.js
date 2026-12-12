@@ -1145,7 +1145,7 @@ function hydrateFeedAuthorAvatars(posts) {
     if (!isPersonFeedPost(p)) continue;
     const uid = String(p.authorUid || '').trim();
     if (!uid) continue;
-  const hasPhoto = String(p.avatar || p.authorPhotoUrl || feedAuthorAvatarByUid.get(uid) || '').trim();
+    const hasPhoto = String(p.avatar || p.authorPhotoUrl || feedAuthorAvatarByUid.get(uid) || '').trim();
     if (!hasPhoto && !feedAuthorAvatarByUid.has(uid)) need.add(uid);
   }
   if (!need.size) return;
