@@ -3881,13 +3881,13 @@ async function waitForSarahAuthReady({ timeoutMs = 14_000 } = {}) {
   }
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    if (window.SarahLive.isAuthReady?.()) {
-      const signedIn = Boolean(window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.());
-      let profile = window.SarahLive.getConsumerProfile?.() || null;
-      if (signedIn) {
-        await window.SarahLive.refreshConsumerProfile?.();
-        profile = window.SarahLive.getConsumerProfile?.() || profile;
-      }
+    if (!window.SarahLive.isAuthReady?.()) {
+      await new Promise((r) => setTimeout(r, 40));
+      continue;
+    }
+    const signedIn = Boolean(window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.());
+    const profile = window.SarahLive.getConsumerProfile?.() || null;
+    if (!signedIn || profile) {
       return { signedIn, profile };
     }
     await new Promise((r) => setTimeout(r, 40));
@@ -20546,43 +20546,48 @@ function bindSarahLiveAuth() {
     void renderSarahHomeIntelligence();
   });
 
-  window.SarahLive.onAuthChange(async (user, profile) => {
-    if (user && profile) applyConsumerProfileToUi(profile);
-    if (!user) {
-      clearLivePersonalSarahState();
-    } else {
-      resetChatsListForAuthChange();
-    }
-    resetLiveConnections();
-    if (user) {
-      void refreshConsumerFollowingUids();
-      void window.SarahLive?.fetchPersonalVoiceConfig?.();
-      void ensureLiveConnectionsLoaded().then(() => {
-        sub01RefreshSurfaces();
-        if (parseLocationHash().route === 'discover') renderDiscover();
-      });
-    } else sub01RefreshSurfaces();
-    updatePersonalSarahLiveUi();
-    if (user) void bindSarahCallUi();
-    if (user) {
-      if (!profile) {
-        await window.SarahLive.refreshConsumerProfile?.();
-      }
-      const remotePhoto = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
-      if (remotePhoto) {
-        saveCachedProfilePhotoUrl(remotePhoto);
-        saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
-      }
-      applyStoredProfileMedia();
-      await pullSnaPrefsFromServer();
-      await syncPersonalSarahSessionsFromServer({ force: true });
-      const route = parseLocationHash().route;
-      if (route === 'auth' || route === 'welcome') {
-        if (!consumerRegistrationComplete(profile)) setRoute('register-details');
-        else setRoute('home');
-      }
-      if (route === 'chats') void renderChatsList({ force: true });
-    }
+  let sarahAuthChangeTail = Promise.resolve();
+
+  window.SarahLive.onAuthChange((user, profile) => {
+    sarahAuthChangeTail = sarahAuthChangeTail
+      .then(async () => {
+        const prof = profile || window.SarahLive.getConsumerProfile?.() || null;
+        if (user && prof) applyConsumerProfileToUi(prof);
+        if (!user) {
+          clearLivePersonalSarahState();
+        } else {
+          resetChatsListForAuthChange();
+        }
+        resetLiveConnections();
+        if (user) {
+          void refreshConsumerFollowingUids();
+          void window.SarahLive?.fetchPersonalVoiceConfig?.();
+          void ensureLiveConnectionsLoaded().then(() => {
+            sub01RefreshSurfaces();
+            if (parseLocationHash().route === 'discover') renderDiscover();
+          });
+        } else sub01RefreshSurfaces();
+        updatePersonalSarahLiveUi();
+        if (user) void bindSarahCallUi();
+        if (user) {
+          const remotePhoto = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
+          if (remotePhoto) {
+            saveCachedProfilePhotoUrl(remotePhoto);
+            saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
+          }
+          applyStoredProfileMedia();
+          await pullSnaPrefsFromServer();
+          await syncPersonalSarahSessionsFromServer({ force: true });
+          const route = parseLocationHash().route;
+          const regProfile = window.SarahLive.getConsumerProfile?.() || prof;
+          if (route === 'auth' || route === 'welcome') {
+            if (!consumerRegistrationComplete(regProfile)) setRoute('register-details');
+            else setRoute('home');
+          }
+          if (route === 'chats') void renderChatsList({ force: true });
+        }
+      })
+      .catch((err) => console.warn('[SarahApp] auth change', err));
   });
 }
 

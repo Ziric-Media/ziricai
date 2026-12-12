@@ -276,7 +276,7 @@ async function fetchConsumerProfile({ force = false } = {}) {
   ) {
     return { data: { profile: consumerProfile }, status: 200 };
   }
-  const res = await apiRequest('/api/users/profile', { silent: true, timeoutMs: 45_000 });
+  const res = await apiRequest('/api/users/profile', { silent: true, timeoutMs: 28_000 });
   if (!res.error) consumerProfileFetchedAt = Date.now();
   return res;
 }
@@ -362,7 +362,9 @@ export async function refreshConsumerProfile() {
   return consumerProfile;
 }
 
-async function ensureConsumerProfile(extra = {}) {
+let ensureConsumerProfileInflight = null;
+
+async function ensureConsumerProfileInner(extra = {}) {
   let prof = await fetchConsumerProfile();
   if (prof.error) {
     const missingProfile =
@@ -387,6 +389,14 @@ async function ensureConsumerProfile(extra = {}) {
   consumerProfile = prof.data?.profile || prof.profile || consumerProfile;
   void detectConsumerCountry();
   return consumerProfile;
+}
+
+async function ensureConsumerProfile(extra = {}) {
+  if (ensureConsumerProfileInflight) return ensureConsumerProfileInflight;
+  ensureConsumerProfileInflight = ensureConsumerProfileInner(extra).finally(() => {
+    ensureConsumerProfileInflight = null;
+  });
+  return ensureConsumerProfileInflight;
 }
 
 function readClientGeoHints() {
@@ -2608,12 +2618,19 @@ async function start() {
   mountPublicApi();
   window.clearTimeout(liveBootWatchdog);
   signalSarahLiveBoot('sarah-live-ready');
-  await checkApiHealth();
 
   onAuthStateChanged(auth, async (user) => {
+    const prevUid = signedInUser?.uid || '';
+    const nextUid = user?.uid || '';
+    const sameSignedInUser = Boolean(user && prevUid && prevUid === nextUid);
     signedInUser = user;
-    consumerProfile = null;
-    if (user) {
+    if (!user) {
+      consumerProfile = null;
+      consumerProfileFetchedAt = 0;
+      setConnectionState('auth_required');
+    } else if (!sameSignedInUser) {
+      consumerProfile = null;
+      consumerProfileFetchedAt = 0;
       try {
         const email = user.email || '';
         const fromName = String(user.displayName || '').trim();
@@ -2626,23 +2643,18 @@ async function start() {
           preferredName: parts[0] || 'Member',
           popiaConsentVersion: POPIA_CONSENT_VERSION,
         });
-        await refreshConsumerProfile();
       } catch (err) {
         console.warn('[SarahLive] profile', err.message);
       }
-    } else {
-      setConnectionState('auth_required');
     }
     authReady = true;
     notifyAuth();
-    await checkApiHealth();
+    void checkApiHealth();
   });
 
+  void checkApiHealth();
   await auth.authStateReady();
   signedInUser = auth.currentUser;
-  authReady = true;
-  notifyAuth();
-  await checkApiHealth();
 }
 
 start().catch((err) => {
