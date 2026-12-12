@@ -10,6 +10,7 @@ import {
 } from "../conversation/tenantConversationRef.js";
 import { getAdminFirestore, hasAdminCredentials } from "../database/firestoreAdmin.js";
 import { ROOT } from "../database/schema.js";
+import { getChatMediaContent, parseChatMediaTokenFromUrl } from "./chatMediaService.js";
 
 /**
  * @param {object} [conv]
@@ -66,6 +67,18 @@ export async function getGlobalUserVisualFields(uid) {
     };
 }
 
+function parseChatMediaAvatarRef(url) {
+    const raw = String(url || "").trim();
+    if (!raw.includes("/api/chat/media/") || !raw.includes("/content")) return null;
+    const pathOnly = raw.split("?")[0];
+    const match = pathOnly.match(/\/api\/chat\/media\/([^/]+)\/content/);
+    if (!match) return null;
+    return {
+        uploadId: decodeURIComponent(match[1]),
+        token: parseChatMediaTokenFromUrl(raw) || "",
+    };
+}
+
 /** Same-origin avatar for `<img src>` (Netlify → Railway proxy). */
 export function publicConsumerAvatarPath(uid) {
     const id = String(uid || "").trim();
@@ -80,6 +93,11 @@ export async function fetchConsumerAvatarBytes(photoURL) {
     const raw = String(photoURL || "").trim();
     if (!raw) {
         throw Object.assign(new Error("No avatar"), { status: 404, code: "AVATAR_NOT_FOUND" });
+    }
+    const chatRef = parseChatMediaAvatarRef(raw.startsWith("/") ? raw : raw.replace(/^https?:\/\/[^/]+/i, ""));
+    if (chatRef) {
+        const { buffer, mimeType } = await getChatMediaContent(chatRef.uploadId, chatRef.token);
+        return { buffer, mimeType: mimeType || "image/jpeg" };
     }
     if (raw.startsWith("data:")) {
         const match = /^data:([^;,]+)?(?:;base64)?,(.+)$/i.exec(raw);

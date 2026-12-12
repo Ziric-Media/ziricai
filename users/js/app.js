@@ -105,16 +105,22 @@ function resolveFeedPostAvatarSrc(item) {
       const local = getEffectiveUserAvatar();
       if (/^(data:|blob:)/i.test(String(local || ''))) return local;
     }
-    if (uid && statusFeedLiveMode()) {
-      const proxy = resolveApiMediaUrl(item.authorAvatarUrl || '') || consumerAvatarProxySrc(uid);
-      if (proxy) return proxy;
-    }
     const cachedUid = item.authorUid ? feedAuthorAvatarByUid.get(String(item.authorUid)) : '';
     const raw = String(item.avatar || item.authorPhotoUrl || cachedUid || '').trim();
     if (raw) {
       if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
       const viaApi = resolveApiMediaUrl(raw);
-      return viaApi || prototypeAsset(raw);
+      if (viaApi) return viaApi;
+      if (raw.startsWith('/api/')) return `${window.location.origin}${raw}`;
+      return prototypeAsset(raw);
+    }
+    if (item.image && statusFeedLiveMode()) {
+      const postAv = resolveFeedMediaSrc(item.image);
+      if (postAv) return postAv;
+    }
+    if (uid && statusFeedLiveMode() && (item.authorAvatarUrl || raw)) {
+      const proxy = resolveApiMediaUrl(item.authorAvatarUrl || '') || consumerAvatarProxySrc(uid);
+      if (proxy) return proxy;
     }
     if (!item.authorUid || item.authorUid === viewer || item.optimistic) {
       return prototypeAsset(getEffectiveUserAvatar());
@@ -828,15 +834,12 @@ function mapLiveStatusPost(p) {
       video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
       authorPhotoUrl: p.authorPhotoUrl || null,
       authorAvatarUrl: p.authorAvatarUrl || null,
-      avatar: p.authorAvatarUrl
-        ? resolveApiMediaUrl(p.authorAvatarUrl) || consumerAvatarProxySrc(p.authorUid)
-        : p.authorPhotoUrl
-          ? /^https?:\/\//i.test(String(p.authorPhotoUrl))
-            ? String(p.authorPhotoUrl).trim()
-            : resolveApiMediaUrl(p.authorPhotoUrl) || null
-          : p.authorUid
-            ? consumerAvatarProxySrc(p.authorUid)
-            : null,
+      avatar: p.authorPhotoUrl
+        ? resolveApiMediaUrl(p.authorPhotoUrl) ||
+          (/^https?:\/\//i.test(String(p.authorPhotoUrl)) ? String(p.authorPhotoUrl).trim() : null)
+        : p.authorAvatarUrl
+          ? resolveApiMediaUrl(p.authorAvatarUrl) || consumerAvatarProxySrc(p.authorUid)
+          : null,
       time: statusPostTimeLabel(p.publishedAt || p.createdAt),
       publishedAt: p.publishedAt || p.createdAt || null,
       tab: 'for-you',
@@ -1173,7 +1176,8 @@ function hydrateFeedAuthorAvatars(posts) {
     [...need].map(async (uid) => {
       const res = await window.SarahLive.fetchPublicConsumerProfile(uid);
       const profile = res.data?.profile ?? res.data?.data?.profile ?? null;
-      const photoURL = String(profile?.photoURL || '').trim();
+      const fromPost = (profile?.posts || []).find((row) => row?.imageUrl)?.imageUrl;
+      const photoURL = String(profile?.photoURL || fromPost || '').trim();
       feedAuthorAvatarByUid.set(uid, photoURL);
       if (!photoURL) return;
       const changed = patchLiveFeedAuthorAvatars(uid, photoURL);
@@ -4870,6 +4874,44 @@ function saveCachedProfilePhotoUrl(url) {
     else if (/^https?:\/\//i.test(trimmed)) localStorage.setItem(PROFILE_PHOTO_URL_CACHE_KEY, trimmed);
   } catch {
     /* ignore */
+  }
+}
+
+let localAvatarServerSyncStarted = false;
+
+async function maybeSyncLocalProfileAvatarToServer() {
+  if (localAvatarServerSyncStarted || !isLiveEnabled() || !window.SarahLive?.uploadProfilePhoto) return;
+  localAvatarServerSyncStarted = true;
+  const session = await window.SarahLive.waitForLiveSession?.(20_000);
+  if (session?.error) {
+    localAvatarServerSyncStarted = false;
+    return;
+  }
+  const ready = await window.SarahLive.ensureConsumerReady?.();
+  if (ready?.error) {
+    localAvatarServerSyncStarted = false;
+    return;
+  }
+  const remote = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
+  if (remote) return;
+  const dataUrl = loadStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY);
+  if (!dataUrl?.startsWith('data:image/')) return;
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File([blob], 'profile-avatar.jpg', { type: blob.type || 'image/jpeg' });
+    const up = await window.SarahLive.uploadProfilePhoto(file);
+    if (up?.error) return;
+    await window.SarahLive.refreshConsumerProfile?.();
+    const next = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
+    if (!next) return;
+    saveCachedProfilePhotoUrl(next);
+    saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
+    syncUserAvatars();
+    const viewer = getViewerUid();
+    if (viewer) feedAuthorAvatarByUid.set(viewer, next);
+    if (parseLocationHash().route === 'status') renderStatusPage();
+  } catch {
+    /* ignore background sync */
   }
 }
 
@@ -21838,6 +21880,7 @@ async function bootSarahAppShell() {
     document.getElementById('authMockContinue')?.classList.remove('hidden');
   }
   updatePersonalSarahLiveUi();
+  void maybeSyncLocalProfileAvatarToServer();
 }
 
 function bootSarahApp() {

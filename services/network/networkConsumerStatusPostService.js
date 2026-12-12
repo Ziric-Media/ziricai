@@ -69,6 +69,17 @@ function withSignedStatusFeedMedia(post) {
     return next;
 }
 
+async function latestPublishedStatusImageForAuthor(uid) {
+    const authorUid = String(uid || "").trim();
+    if (!authorUid) return null;
+    const rows = await postsCol.list({ limit: 500 });
+    const hit = rows
+        .filter((p) => p?.authorUid === authorUid && p.status === "published" && p.imageUrl)
+        .sort((a, b) => String(b.publishedAt || b.createdAt).localeCompare(String(a.publishedAt || a.createdAt)))[0];
+    if (!hit?.imageUrl) return null;
+    return appendStatusFeedTokenToChatMediaUrl(hit.imageUrl);
+}
+
 async function authorPublicFields(uid) {
     const key = String(uid || "").trim();
     const hit = key ? authorMetaCache.get(key) : null;
@@ -77,11 +88,12 @@ async function authorPublicFields(uid) {
     if (!consumer) throw err(404, "CONSUMER_PROFILE_NOT_FOUND", "Sarah App profile required.");
     const name =
         String(consumer.preferredName || consumer.firstName || consumer.fullName || "Member").trim() || "Member";
-    const photoURL = (await resolveConsumerPhotoUrlForUid(uid)) || null;
+    const photoURL =
+        (await resolveConsumerPhotoUrlForUid(uid)) || (await latestPublishedStatusImageForAuthor(uid)) || null;
     const meta = {
         authorName: name,
         authorPhotoUrl: photoURL,
-        authorAvatarUrl: publicConsumerAvatarPath(key),
+        authorAvatarUrl: photoURL ? publicConsumerAvatarPath(key) : null,
         authorVerified: Boolean(consumer.platformVerified),
     };
     if (key) authorMetaCache.set(key, { at: Date.now(), meta });

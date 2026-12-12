@@ -48,7 +48,12 @@ export async function getPublicConsumerProfile(uid, { viewerUid = null } = {}) {
         country: consumer.country || null,
         city: consumer.city || null,
         platformVerified: Boolean(consumer.platformVerified),
-        photoURL: photoURL ? String(photoURL) : null,
+        photoURL: photoURL
+            ? String(photoURL)
+            : (() => {
+                  const fromPost = publicPosts.find((p) => p?.imageUrl)?.imageUrl;
+                  return fromPost ? String(fromPost) : null;
+              })(),
         coverURL: consumer.coverURL || visual?.coverURL ? String(consumer.coverURL || visual.coverURL) : null,
         followerCount,
         followingCount,
