@@ -921,10 +921,28 @@ function collectViewerStatusPosts({ tabId = null } = {}) {
   return out;
 }
 
+function normalizeConsumerPostRawMedia(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const stripPath = (url) => {
+    const full = resolveApiMediaUrl(url);
+    if (!full) return url;
+    try {
+      return new URL(full, window.location.origin).pathname;
+    } catch {
+      return String(url || '').split('?')[0];
+    }
+  };
+  const next = { ...raw };
+  if (next.imageUrl) next.imageUrl = stripPath(next.imageUrl);
+  if (next.videoUrl) next.videoUrl = stripPath(next.videoUrl);
+  return next;
+}
+
 function upsertMyConsumerStatusPostRaw(raw) {
   if (!raw?.postId) return;
+  const normalized = normalizeConsumerPostRawMedia(raw);
   const rest = (myConsumerStatusPostsCache || []).filter((p) => p.postId !== raw.postId);
-  myConsumerStatusPostsCache = [raw, ...rest];
+  myConsumerStatusPostsCache = [normalized, ...rest];
   persistMyStatusPostsCache();
 }
 
@@ -943,7 +961,7 @@ async function refreshMyConsumerStatusPosts() {
           (Array.isArray(res.data?.data) ? res.data.data : null) ??
           [];
         if (Array.isArray(posts)) {
-          myConsumerStatusPostsCache = posts;
+          myConsumerStatusPostsCache = posts.map((p) => normalizeConsumerPostRawMedia(p));
           persistMyStatusPostsCache();
         }
       }
@@ -9003,16 +9021,20 @@ function resolveApiMediaUrl(url) {
   if (!raw) return raw;
   try {
     const u = new URL(raw, window.location.origin);
-    if (
-      (u.pathname.includes('/api/chat/media/') || u.pathname.includes('/api/network/v1/listing-media/')) &&
-      u.pathname.endsWith('/content')
-    ) {
+    if (u.pathname.includes('/api/chat/media/') && u.pathname.includes('/content')) {
+      return `${window.location.origin}${u.pathname}`;
+    }
+    if (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.includes('/content')) {
       return `${window.location.origin}${u.pathname}${u.search}`;
     }
   } catch {
     // ignore
   }
-  if (raw.startsWith('/api/chat/media/') || raw.startsWith('/api/network/v1/listing-media/')) {
+  if (raw.startsWith('/api/chat/media/')) {
+    const path = raw.split('?')[0];
+    return `${window.location.origin}${path}`;
+  }
+  if (raw.startsWith('/api/network/v1/listing-media/')) {
     return `${window.location.origin}${raw}`;
   }
   return raw;

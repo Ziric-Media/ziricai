@@ -23,18 +23,23 @@ function err(status, code, message) {
     return Object.assign(new Error(message), { status, code });
 }
 
+function normalizeChatMediaContentPath(url) {
+    const trimmed = String(url || "").trim();
+    if (!trimmed) return null;
+    try {
+        const u = /^https?:\/\//i.test(trimmed) ? new URL(trimmed) : new URL(trimmed, "https://api.local");
+        if (!u.pathname.includes("/api/chat/media/") || !u.pathname.includes("/content")) return null;
+        return u.pathname;
+    } catch {
+        return null;
+    }
+}
+
 function assertMediaUrl(url, label) {
     const trimmed = String(url || "").trim().slice(0, MAX_URL);
     if (!trimmed) return null;
-    if (trimmed.startsWith("/api/chat/media/") && trimmed.includes("/content?")) return trimmed;
-    if (/^https?:\/\//i.test(trimmed) && trimmed.includes("/api/chat/media/") && trimmed.includes("/content?")) {
-        try {
-            const u = new URL(trimmed);
-            return `${u.pathname}${u.search}`;
-        } catch {
-            throw err(400, "MEDIA_URL_INVALID", `${label} URL is not valid.`);
-        }
-    }
+    const path = normalizeChatMediaContentPath(trimmed);
+    if (path) return path;
     throw err(400, "MEDIA_URL_INVALID", `${label} must be a completed chat media URL.`);
 }
 

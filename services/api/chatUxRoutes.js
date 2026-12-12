@@ -108,7 +108,7 @@ export function mountChatUxRoutes(app) {
             try {
                 const token = String(req.query?.token || "");
                 const personId = personIdFromUserId(req.consumerAuth.uid);
-                const attachment = completeChatMediaUpload(
+                const attachment = await completeChatMediaUpload(
                     req.params.uploadId,
                     personId,
                     token,
@@ -138,10 +138,10 @@ export function mountChatUxRoutes(app) {
     app.get("/api/chat/media/:uploadId/content", async (req, res) => {
         try {
             const token = String(req.query?.token || "");
-            const { buffer, mimeType, fileName } = getChatMediaContent(req.params.uploadId, token);
+            const { buffer, mimeType, fileName } = await getChatMediaContent(req.params.uploadId, token);
             res.setHeader("Content-Type", mimeType || "application/octet-stream");
             res.setHeader("Content-Length", String(buffer.length));
-            res.setHeader("Cache-Control", "private, max-age=3600");
+            res.setHeader("Cache-Control", token ? "private, max-age=3600" : "public, max-age=86400");
             if (fileName) {
                 res.setHeader("Content-Disposition", `inline; filename="${String(fileName).replace(/"/g, "")}"`);
             }
