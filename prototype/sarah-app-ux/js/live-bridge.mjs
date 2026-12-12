@@ -154,10 +154,14 @@ async function apiRequest(path, options = {}) {
     }
     return { data, status: res.status };
   } catch (err) {
+    const raw = String(err?.message || '');
+    const failedToFetch = /failed to fetch|networkerror|load failed/i.test(raw);
     const message =
       err?.name === 'AbortError'
         ? 'Request timed out. Check your connection and try again.'
-        : err.message || 'Network error';
+        : failedToFetch
+          ? 'Connection lost or the server is slow. Your post may still go through — wait a moment and refresh.'
+          : raw || 'Network error';
     if (!silent) console.warn('[SarahLive]', message);
     return { error: message, code: err?.name === 'AbortError' ? 'TIMEOUT' : undefined };
   } finally {
@@ -261,8 +265,20 @@ async function bootstrapConsumerProfile(extra = {}) {
   });
 }
 
-async function fetchConsumerProfile() {
-  return apiRequest('/api/users/profile', { silent: true });
+const CONSUMER_PROFILE_FRESH_MS = 90_000;
+let consumerProfileFetchedAt = 0;
+
+async function fetchConsumerProfile({ force = false } = {}) {
+  if (
+    !force &&
+    consumerProfile?.uid &&
+    Date.now() - consumerProfileFetchedAt < CONSUMER_PROFILE_FRESH_MS
+  ) {
+    return { data: { profile: consumerProfile }, status: 200 };
+  }
+  const res = await apiRequest('/api/users/profile', { silent: true, timeoutMs: 45_000 });
+  if (!res.error) consumerProfileFetchedAt = Date.now();
+  return res;
 }
 
 export async function uploadProfilePhoto(file) {
@@ -1790,7 +1806,7 @@ export async function fetchMyConsumerStatusPosts({ limit = 50 } = {}) {
   const params = new URLSearchParams();
   if (limit) params.set('limit', String(limit));
   const qs = params.toString() ? `?${params.toString()}` : '';
-  return apiRequest(`/api/network/v1/consumer-status-posts/mine${qs}`);
+  return apiRequest(`/api/network/v1/consumer-status-posts/mine${qs}`, { timeoutMs: 60_000 });
 }
 
 export async function reactToStatusFeedPost(postId) {
@@ -1841,13 +1857,16 @@ export async function ensureConsumerReady() {
   }
 }
 
-export async function createConsumerStatusPost(payload = {}) {
-  const ready = await ensureConsumerReady();
-  if (ready.error) return ready;
+export async function createConsumerStatusPost(payload = {}, { skipReady = false, timeoutMs = 120_000 } = {}) {
+  if (!skipReady) {
+    const ready = await ensureConsumerReady();
+    if (ready.error) return ready;
+  }
   let res = await apiRequest('/api/network/v1/consumer-status-posts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload || {}),
+    timeoutMs,
   });
   if (
     res.error &&
@@ -1871,6 +1890,7 @@ export async function createConsumerStatusPost(payload = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {}),
+      timeoutMs,
     });
   }
   if (!res.error) {
@@ -1889,6 +1909,7 @@ export async function updateConsumerStatusPost(postId, payload = {}) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload || {}),
+    timeoutMs: 60_000,
   });
   if (!res.error) {
     const post = res.data?.data?.post ?? res.data?.post;
@@ -2327,6 +2348,7 @@ export async function createChatMediaUpload(meta) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(meta || {}),
+    timeoutMs: 60_000,
   });
 }
 

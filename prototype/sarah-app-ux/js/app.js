@@ -4832,115 +4832,116 @@ async function submitCreatePost() {
     createPostSubmitLock = true;
     setCreatePostBusy(true, 'Posting…');
     setCreatePostStatus('Connecting…');
-    showProtoToast('Posting…', { ms: 5000 });
     let imageUrl = null;
     let videoUrl = null;
-    let optimisticId = '';
-    const work = async () => {
-      setCreatePostStatus('Checking sign-in…');
-      const session = await window.SarahLive.waitForLiveSession?.(12000);
-      if (session?.error) {
-        const msg = window.SarahLive.formatSarahApiError?.(session.error) || session.error;
-        setCreatePostStatus(msg);
-        showProtoToast(msg, { ms: 6000 });
-        if (session.code === 'AUTH_REQUIRED') setRoute('auth');
-        return;
-      }
-      setCreatePostStatus('Refreshing session…');
-      const tokenRefresh = await window.SarahLive.ensureFreshAuthToken?.();
-      if (tokenRefresh?.error) {
-        const msg = window.SarahLive.formatSarahApiError?.(tokenRefresh.error) || tokenRefresh.error;
-        setCreatePostStatus(msg);
-        showProtoToast(msg, { ms: 6000 });
-        if (tokenRefresh.code === 'AUTH_REQUIRED') setRoute('auth');
-        return;
-      }
-      setCreatePostStatus('Preparing your profile…');
-      const ready = await window.SarahLive.ensureConsumerReady?.();
-      if (ready?.error) {
-        const msg = window.SarahLive.formatSarahApiError?.(ready.error) || ready.error;
-        setCreatePostStatus(msg);
-        showProtoToast(msg || 'Sign in and complete your Sarah profile first.', { ms: 6000 });
-        if (ready.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
-        return;
-      }
-      setCreatePostStatus('Posting…');
-      const mediaSnapshot = createPostPendingMedia
-        ? { type: createPostPendingMedia.type, dataUrl: createPostPendingMedia.dataUrl, file: createPostPendingMedia.file }
-        : null;
-      optimisticId = prependOptimisticStatusPost({ text, media: mediaSnapshot });
-      refreshHomeAndProfileAfterPost();
-      let mediaFile = mediaSnapshot?.file;
-      if (mediaFile && mediaSnapshot?.type === 'image') {
-        try {
-          mediaFile = await compressImageForStatusUpload(mediaFile);
-        } catch {
-          mediaFile = mediaSnapshot.file;
-        }
-      }
-      if (mediaFile && window.SarahLive.uploadChatMedia) {
-        const up = await window.SarahLive.uploadChatMedia(mediaFile);
-        if (up.error) {
-          removeOptimisticStatusPost(optimisticId);
-          renderStatusPage();
-          const upMsg = window.SarahLive.formatSarahApiError?.(up.error) || up.error;
-          setCreatePostStatus(upMsg);
-          showProtoToast(upMsg, { ms: 7000 });
-          return;
-        }
-        const url = up.attachment?.url || '';
-        const kind = up.attachment?.kind || mediaSnapshot?.type;
-        if (kind === 'video') videoUrl = url;
-        else imageUrl = url;
-      }
-      const res = await window.SarahLive.createConsumerStatusPost({ body: text, imageUrl, videoUrl });
-      if (res.error) {
-        removeOptimisticStatusPost(optimisticId);
-        renderStatusPage();
-        const msg = window.SarahLive.formatSarahApiError?.(res.error) || res.error;
-        setCreatePostStatus(msg || 'Could not post');
-        showProtoToast(msg || 'Could not post', { ms: 7000 });
-        if (res.status === 404) {
-          setCreatePostStatus('Status posting API is not available yet. Ask support to deploy the latest API.');
-        }
-        if (res.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
-        return;
-      }
-      removeOptimisticStatusPost(optimisticId);
-      const createdRaw = res?.data?.post ?? res?.data?.data?.post;
-      if (createdRaw?.postId) upsertMyConsumerStatusPostRaw(createdRaw);
-      if (!prependLiveStatusPostFromApi(res)) {
-        liveStatusFeedPromise = null;
-        ensureLiveStatusFeed();
-      }
-      void refreshMyConsumerStatusPosts();
-      syncUserAvatars();
-      refreshHomeAndProfileAfterPost();
-      const inputEl = document.getElementById('createPostInput');
-      if (inputEl) inputEl.value = '';
-      clearCreatePostMedia();
-      setCreatePostStatus('');
-      closeCreatePostSheet();
-      showProtoToast('Posted to Status and your profile.');
-    };
+  let optimisticId = '';
+  let composerClosedEarly = false;
 
-    const timeout = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Posting timed out. Check connection and try again.')), 45000)
-    );
+  const finishPostUi = () => {
+    createPostSubmitLock = false;
+    setCreatePostBusy(false);
+    setCreatePostStatus('');
+    updateCreatePostSubmitState();
+  };
 
-    try {
-      await Promise.race([work(), timeout]);
-    } catch (err) {
-      removeOptimisticStatusPost(optimisticId);
-      renderStatusPage();
-      const msg = err?.message || 'Could not post. Check your connection.';
+  try {
+    setCreatePostStatus('Checking sign-in…');
+    const session = await window.SarahLive.waitForLiveSession?.(20_000);
+    if (session?.error) {
+      const msg = window.SarahLive.formatSarahApiError?.(session.error) || session.error;
       setCreatePostStatus(msg);
       showProtoToast(msg, { ms: 6000 });
-    } finally {
-      createPostSubmitLock = false;
-      setCreatePostBusy(false);
-      updateCreatePostSubmitState();
+      if (session.code === 'AUTH_REQUIRED') setRoute('auth');
+      return;
     }
+    setCreatePostStatus('Refreshing session…');
+    const tokenRefresh = await window.SarahLive.ensureFreshAuthToken?.();
+    if (tokenRefresh?.error) {
+      const msg = window.SarahLive.formatSarahApiError?.(tokenRefresh.error) || tokenRefresh.error;
+      setCreatePostStatus(msg);
+      showProtoToast(msg, { ms: 6000 });
+      if (tokenRefresh.code === 'AUTH_REQUIRED') setRoute('auth');
+      return;
+    }
+    setCreatePostStatus('Preparing your profile…');
+    const ready = await window.SarahLive.ensureConsumerReady?.();
+    if (ready?.error) {
+      const msg = window.SarahLive.formatSarahApiError?.(ready.error) || ready.error;
+      setCreatePostStatus(msg);
+      showProtoToast(msg || 'Sign in and complete your Sarah profile first.', { ms: 6000 });
+      if (ready.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
+      return;
+    }
+
+    const mediaSnapshot = createPostPendingMedia
+      ? { type: createPostPendingMedia.type, dataUrl: createPostPendingMedia.dataUrl, file: createPostPendingMedia.file }
+      : null;
+    optimisticId = prependOptimisticStatusPost({ text, media: mediaSnapshot });
+    refreshHomeAndProfileAfterPost();
+    const inputEl = document.getElementById('createPostInput');
+    if (inputEl) inputEl.value = '';
+    clearCreatePostMedia();
+    closeCreatePostSheet();
+    composerClosedEarly = true;
+    setCreatePostBusy(false);
+    showProtoToast('Posting in the background…', { ms: 4000 });
+
+    let mediaFile = mediaSnapshot?.file;
+    if (mediaFile && mediaSnapshot?.type === 'image') {
+      try {
+        mediaFile = await compressImageForStatusUpload(mediaFile);
+      } catch {
+        mediaFile = mediaSnapshot.file;
+      }
+    }
+    if (mediaFile && window.SarahLive.uploadChatMedia) {
+      const up = await window.SarahLive.uploadChatMedia(mediaFile, { timeoutMs: 180_000 });
+      if (up.error) {
+        removeOptimisticStatusPost(optimisticId);
+        renderStatusPage();
+        const upMsg = window.SarahLive.formatSarahApiError?.(up.error) || up.error;
+        showProtoToast(upMsg, { ms: 7000 });
+        return;
+      }
+      const url = up.attachment?.url || '';
+      const kind = up.attachment?.kind || mediaSnapshot?.type;
+      if (kind === 'video') videoUrl = url;
+      else imageUrl = url;
+    }
+    const res = await window.SarahLive.createConsumerStatusPost(
+      { body: text, imageUrl, videoUrl },
+      { skipReady: true, timeoutMs: 120_000 }
+    );
+    if (res.error) {
+      removeOptimisticStatusPost(optimisticId);
+      renderStatusPage();
+      const msg = window.SarahLive.formatSarahApiError?.(res.error) || res.error;
+      showProtoToast(msg || 'Could not post', { ms: 7000 });
+      if (res.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
+      return;
+    }
+    removeOptimisticStatusPost(optimisticId);
+    const createdRaw = res?.data?.post ?? res?.data?.data?.post;
+    if (createdRaw?.postId) upsertMyConsumerStatusPostRaw(createdRaw);
+    if (!prependLiveStatusPostFromApi(res)) {
+      liveStatusFeedPromise = null;
+      ensureLiveStatusFeed();
+    }
+    void refreshMyConsumerStatusPosts();
+    syncUserAvatars();
+    refreshHomeAndProfileAfterPost();
+    showProtoToast('Posted to Status and your profile.');
+  } catch (err) {
+    if (optimisticId) {
+      removeOptimisticStatusPost(optimisticId);
+      renderStatusPage();
+    }
+    const msg = err?.message || 'Could not post. Check your connection.';
+    showProtoToast(msg, { ms: 6000 });
+    if (!composerClosedEarly) setCreatePostStatus(msg);
+  } finally {
+    finishPostUi();
+  }
     return;
   }
 
