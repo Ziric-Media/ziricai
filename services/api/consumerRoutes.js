@@ -18,6 +18,7 @@ import {
 } from "../users/consumerGeoService.js";
 import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
 import { getPublicConsumerProfile } from "../users/consumerPublicProfileService.js";
+import { getGlobalUserVisualFields, resolveConsumerPhotoUrlForUid } from "../users/consumerAvatarService.js";
 import { searchPublicConsumers } from "../users/consumerSearchService.js";
 import {
     followConsumer,
@@ -103,12 +104,22 @@ export function mountConsumerRoutes(app) {
 
     app.get("/api/users/profile", requireConsumerScope(), async (req, res) => {
         try {
-            const [profile, preferences] = await Promise.all([
-                getConsumerProfile(req.consumerAuth.uid),
-                getConsumerPreferences(req.consumerAuth.uid),
+            const uid = req.consumerAuth.uid;
+            const [profile, preferences, visual, photoURL] = await Promise.all([
+                getConsumerProfile(uid),
+                getConsumerPreferences(uid),
+                getGlobalUserVisualFields(uid),
+                resolveConsumerPhotoUrlForUid(uid),
             ]);
-            const entitlementSnapshot = await getConsumerEntitlements(req.consumerAuth.uid);
-            res.json({ profile, preferences, entitlementSnapshot });
+            const entitlementSnapshot = await getConsumerEntitlements(uid);
+            const mergedProfile = profile
+                ? {
+                      ...profile,
+                      photoURL: photoURL || visual?.photoURL || profile.photoURL || null,
+                      coverURL: profile.coverURL || visual?.coverURL || null,
+                  }
+                : profile;
+            res.json({ profile: mergedProfile, preferences, entitlementSnapshot });
         } catch (err) {
             res.status(500).json({ error: err.message || "Failed to load profile" });
         }

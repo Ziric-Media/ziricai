@@ -2,7 +2,7 @@
  * Public consumer search (display names only).
  */
 import { listConsumerProfilesForPlatform } from "./consumerProfileService.js";
-import { getUserProfile } from "../auth/authService.js";
+import { resolveConsumerPhotoUrlForUid } from "./consumerAvatarService.js";
 import { countConsumerFollowers } from "./consumerFollowService.js";
 
 /**
@@ -20,15 +20,17 @@ export async function searchPublicConsumers({ q = "", limit = 20 } = {}) {
     const slice = matched.slice(0, cap);
     const rows = [];
     for (const p of slice) {
-        const global = await getUserProfile(p.uid).catch(() => null);
         const displayName =
             String(p.preferredName || p.firstName || p.fullName || "Member").trim() || "Member";
-        const followerCount = await countConsumerFollowers(p.uid);
+        const [followerCount, photoURL] = await Promise.all([
+            countConsumerFollowers(p.uid),
+            resolveConsumerPhotoUrlForUid(p.uid),
+        ]);
         rows.push({
             uid: p.uid,
             displayName,
             platformVerified: Boolean(p.platformVerified),
-            photoURL: global?.photoURL ? String(global.photoURL) : null,
+            photoURL: photoURL ? String(photoURL) : null,
             followerCount,
         });
     }

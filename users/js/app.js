@@ -93,7 +93,8 @@ function isPersonFeedPost(item) {
 function resolveFeedPostAvatarSrc(item) {
   if (!item) return prototypeAsset(SARAH_AVATAR_SRC);
   if (isPersonFeedPost(item)) {
-    const raw = String(item.avatar || item.authorPhotoUrl || '').trim();
+    const cachedUid = item.authorUid ? feedAuthorAvatarByUid.get(String(item.authorUid)) : '';
+    const raw = String(item.avatar || item.authorPhotoUrl || cachedUid || '').trim();
     if (raw) {
       if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
       const viaApi = resolveApiMediaUrl(raw);
@@ -726,6 +727,8 @@ loadPersistedMyStatusPosts();
 loadPersistedFollowingUids();
 let liveStatusFeedPromise = null;
 const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: false, nextOffset: null };
+/** @type {Map<string, string>} uid → photoURL */
+const feedAuthorAvatarByUid = new Map();
 const STATUS_FEED_PAGE_SIZE = 50;
 
 function statusPostTimeLabel(iso) {
@@ -1119,6 +1122,49 @@ function statusFeedHasSession() {
   return Boolean(window.SarahLive?.hasLiveSession?.() || window.SarahLive?.isSignedIn?.());
 }
 
+function patchLiveFeedAuthorAvatars(uid, photoURL) {
+  const id = String(uid || '').trim();
+  const url = String(photoURL || '').trim();
+  if (!id || !url || !liveStatusPosts?.length) return false;
+  const resolved = /^https?:\/\//i.test(url) ? url : resolveApiMediaUrl(url) || url;
+  let touched = false;
+  for (const p of liveStatusPosts) {
+    if (String(p.authorUid || '') !== id) continue;
+    if (p.avatar === resolved && p.authorPhotoUrl === url) continue;
+    p.avatar = resolved;
+    p.authorPhotoUrl = url;
+    touched = true;
+  }
+  return touched;
+}
+
+function hydrateFeedAuthorAvatars(posts) {
+  if (!window.SarahLive?.fetchPublicConsumerProfile || !posts?.length) return;
+  const need = new Set();
+  for (const p of posts) {
+    if (!isPersonFeedPost(p)) continue;
+    const uid = String(p.authorUid || '').trim();
+    if (!uid) continue;
+    const hasPhoto = String(p.avatar || p.authorPhotoUrl || feedAuthorAvatarByUid.get(uid) || '').trim();
+    if (!hasPhoto && !feedAuthorAvatarByUid.has(uid)) need.add(uid);
+  }
+  if (!need.size) return;
+  void Promise.all(
+    [...need].map(async (uid) => {
+      const res = await window.SarahLive.fetchPublicConsumerProfile(uid);
+      const profile = res.data?.profile ?? res.data?.data?.profile ?? null;
+      const photoURL = String(profile?.photoURL || '').trim();
+      feedAuthorAvatarByUid.set(uid, photoURL);
+      if (!photoURL) return;
+      const changed = patchLiveFeedAuthorAvatars(uid, photoURL);
+      if (!changed) return;
+      const route = parseLocationHash().route;
+      if (route === 'status') renderStatusPage();
+      else if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
+    })
+  );
+}
+
 function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
   if (!window.SarahLive?.isLiveEnabled?.() || !window.SarahLive?.fetchStatusFeed) return;
   if (liveStatusFeedPromise) return;
@@ -1187,6 +1233,7 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
         liveStatusPosts = mapped;
       }
       statusFeedLive.error = '';
+      hydrateFeedAuthorAvatars(mapped);
       const route = parseLocationHash().route;
       if (route === 'status') renderStatusPage();
       else if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);

@@ -8,7 +8,8 @@ import {
     inferChannelFromConversationId,
     resolveSarahAppUidFromRef,
 } from "../conversation/tenantConversationRef.js";
-import { hasAdminCredentials } from "../database/firestoreAdmin.js";
+import { getAdminFirestore, hasAdminCredentials } from "../database/firestoreAdmin.js";
+import { ROOT } from "../database/schema.js";
 
 /**
  * @param {object} [conv]
@@ -37,6 +38,34 @@ async function getAuthPhotoUrl(uid) {
     }
 }
 
+/**
+ * users/{uid} visual fields — Admin Firestore when available (needed when STORAGE_BACKEND=memory).
+ * @param {string} uid
+ */
+export async function getGlobalUserVisualFields(uid) {
+    const id = String(uid || "").trim();
+    if (!id) return { photoURL: null, coverURL: null };
+    if (hasAdminCredentials()) {
+        try {
+            const db = getAdminFirestore();
+            const snap = await db.doc(`${ROOT.USERS}/${id}`).get();
+            if (snap.exists) {
+                const data = snap.data() || {};
+                const photoURL = data.photoURL || data.photoUrl ? String(data.photoURL || data.photoUrl).trim() : null;
+                const coverURL = data.coverURL ? String(data.coverURL).trim() : null;
+                if (photoURL || coverURL) return { photoURL: photoURL || null, coverURL: coverURL || null };
+            }
+        } catch {
+            /* fall through */
+        }
+    }
+    const global = await getUserProfile(id);
+    return {
+        photoURL: global?.photoURL || global?.photoUrl ? String(global.photoURL || global.photoUrl).trim() : null,
+        coverURL: global?.coverURL ? String(global.coverURL).trim() : null,
+    };
+}
+
 function existingPhoto(conv = {}) {
     const url = conv.customerPhotoUrl || conv.avatarUrl || conv.photoURL;
     return url ? String(url).trim() : null;
@@ -61,14 +90,13 @@ export async function resolveConsumerPhotoUrl(conv = {}) {
 export async function resolveConsumerPhotoUrlForUid(uid) {
     if (!uid) return null;
     try {
-        const [consumer, global, authPhoto] = await Promise.all([
+        const [consumer, visual, authPhoto] = await Promise.all([
             getConsumerProfile(uid),
-            getUserProfile(uid),
+            getGlobalUserVisualFields(uid),
             getAuthPhotoUrl(uid),
         ]);
         return (
-            global?.photoURL ||
-            global?.photoUrl ||
+            visual?.photoURL ||
             consumer?.photoURL ||
             consumer?.photoUrl ||
             authPhoto ||

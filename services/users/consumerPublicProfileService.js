@@ -1,8 +1,8 @@
 /**
  * Public Sarah App consumer profile (no private fields).
  */
-import { getUserProfile } from "../auth/authService.js";
 import { getConsumerProfile } from "./consumerProfileService.js";
+import { getGlobalUserVisualFields, resolveConsumerPhotoUrlForUid } from "./consumerAvatarService.js";
 import { listConsumerPostsByAuthor, publicizeConsumerPost } from "../network/networkConsumerStatusPostService.js";
 import {
     countConsumerFollowers,
@@ -19,7 +19,11 @@ export async function getPublicConsumerProfile(uid, { viewerUid = null } = {}) {
     if (!id) {
         throw Object.assign(new Error("uid required"), { status: 400, code: "UID_REQUIRED" });
     }
-    const [consumer, global] = await Promise.all([getConsumerProfile(id), getUserProfile(id)]);
+    const [consumer, visual, photoURL] = await Promise.all([
+        getConsumerProfile(id),
+        getGlobalUserVisualFields(id),
+        resolveConsumerPhotoUrlForUid(id),
+    ]);
     if (!consumer) {
         throw Object.assign(new Error("Profile not found"), { status: 404, code: "PROFILE_NOT_FOUND" });
     }
@@ -44,8 +48,8 @@ export async function getPublicConsumerProfile(uid, { viewerUid = null } = {}) {
         country: consumer.country || null,
         city: consumer.city || null,
         platformVerified: Boolean(consumer.platformVerified),
-        photoURL: global?.photoURL ? String(global.photoURL) : null,
-        coverURL: consumer.coverURL || global?.coverURL ? String(consumer.coverURL || global.coverURL) : null,
+        photoURL: photoURL ? String(photoURL) : null,
+        coverURL: consumer.coverURL || visual?.coverURL ? String(consumer.coverURL || visual.coverURL) : null,
         followerCount,
         followingCount,
         viewerFollows,
