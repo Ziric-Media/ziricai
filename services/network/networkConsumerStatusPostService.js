@@ -94,6 +94,42 @@ export async function createConsumerStatusPost(uid, input = {}) {
     return publicizeConsumerPost(normPost(doc));
 }
 
+/**
+ * @param {string} uid
+ * @param {string} postId
+ * @param {{ body?: string }} input
+ */
+export async function updateConsumerStatusPost(uid, postId, input = {}) {
+    const id = String(postId || "").trim();
+    if (!id.startsWith("csp_")) throw err(400, "POST_ID_INVALID", "Invalid consumer post id.");
+    const existing = normPost(await postsCol.get(id));
+    if (!existing || existing.status !== "published") throw err(404, "NOT_FOUND", "Post not found.");
+    if (existing.authorUid !== uid) throw err(403, "FORBIDDEN", "You can only edit your own posts.");
+    const body = String(input?.body ?? existing.body ?? "").trim().slice(0, MAX_BODY);
+    const imageUrl = existing.imageUrl;
+    const videoUrl = existing.videoUrl;
+    if (!body && !imageUrl && !videoUrl) throw err(400, "POST_EMPTY", "Write something or keep media.");
+    const now = new Date().toISOString();
+    const doc = { ...existing, body, updatedAt: now };
+    await postsCol.put(id, doc, { merge: true });
+    return publicizeConsumerPost(normPost(doc));
+}
+
+/**
+ * @param {string} uid
+ * @param {string} postId
+ */
+export async function deleteConsumerStatusPost(uid, postId) {
+    const id = String(postId || "").trim();
+    if (!id.startsWith("csp_")) throw err(400, "POST_ID_INVALID", "Invalid consumer post id.");
+    const existing = normPost(await postsCol.get(id));
+    if (!existing || existing.status !== "published") throw err(404, "NOT_FOUND", "Post not found.");
+    if (existing.authorUid !== uid) throw err(403, "FORBIDDEN", "You can only delete your own posts.");
+    const now = new Date().toISOString();
+    await postsCol.put(id, { status: "deleted", updatedAt: now }, { merge: true });
+    return { postId: id, deleted: true };
+}
+
 export async function publicizeConsumerPost(post) {
     if (!post?.authorUid) return post;
     const meta = await authorPublicFields(post.authorUid);

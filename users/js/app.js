@@ -139,6 +139,7 @@ function persistFeedEngagement() {
         likeBump: eng.likeBump,
         likeApiSent: eng.likeApiSent,
         saved: eng.saved,
+        interested: eng.interested,
         commentExtra: eng.commentExtra,
         commentLiked: eng.commentLiked,
         userComments: eng.userComments,
@@ -159,6 +160,7 @@ function getFeedEngagement() {
       likeBump: saved.likeBump || {},
       likeApiSent: saved.likeApiSent || {},
       saved: saved.saved || {},
+      interested: saved.interested || {},
       commentExtra: saved.commentExtra || {},
       commentLiked: saved.commentLiked || {},
       userComments: saved.userComments || {},
@@ -224,6 +226,135 @@ function closeFeedCommentSheet() {
   document.body.classList.remove('is-feed-comment-open');
   document.getElementById('feedCommentInput')?.blur();
   feedCommentTarget = { postId: '', replyToId: '' };
+}
+
+let feedPostMoreTarget = { postId: '' };
+
+function isOwnFeedPost(postId) {
+  const item = findFeedItemById(postId);
+  const viewer = getViewerUid();
+  if (!item || !viewer) return false;
+  if (item.authorUid && String(item.authorUid) === viewer) return true;
+  return Boolean(
+    item.optimistic && (item.authorType === 'user' || item.authorType === 'creator' || !item.authorType)
+  );
+}
+
+function closeFeedPostMoreSheet() {
+  const sheet = document.getElementById('feedPostMoreSheet');
+  sheet?.classList.add('hidden');
+  sheet?.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('is-feed-post-more-open');
+  feedPostMoreTarget = { postId: '' };
+}
+
+function openFeedPostMoreSheet(postId) {
+  if (!postId) return;
+  const sheet = document.getElementById('feedPostMoreSheet');
+  const host = document.getElementById('feedPostMoreActions');
+  if (!sheet || !host) return;
+  feedPostMoreTarget = { postId };
+  const own = isOwnFeedPost(postId);
+  const title = document.getElementById('feedPostMoreTitle');
+  if (title) title.textContent = own ? 'Your post' : 'Post options';
+  const items = own
+    ? [
+        { action: 'edit', label: 'Edit post' },
+        { action: 'delete', label: 'Delete post', danger: true },
+      ]
+    : [
+        { action: 'save', label: 'Save post' },
+        { action: 'report', label: 'Report post' },
+        { action: 'interested', label: 'Interested in post' },
+      ];
+  host.innerHTML = [
+    ...items.map(
+      (it) =>
+        `<button type="button" class="feed-post-more-btn${it.danger ? ' feed-post-more-btn--danger' : ''}" role="menuitem" data-feed-post-more-action="${escapeHtml(it.action)}">${escapeHtml(it.label)}</button>`
+    ),
+    '<button type="button" class="feed-post-more-btn feed-post-more-btn--cancel" role="menuitem" data-feed-post-more-action="cancel">Cancel</button>',
+  ].join('');
+  blurActiveInput();
+  sheet.classList.remove('hidden');
+  sheet.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('is-feed-post-more-open');
+}
+
+function triggerFeedSaveEngage(postId) {
+  const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(postId) : postId.replace(/"/g, '\\"');
+  const card = document.querySelector(`.feed-card[data-feed-post-id="${esc}"]`);
+  const btn =
+    card?.querySelector('[data-feed-engage="save"]') ||
+    document.querySelector(`[data-feed-engage="save"][data-post-id="${postId}"]`);
+  if (btn) {
+    handleFeedEngageClick(btn);
+    return;
+  }
+  const eng = getFeedEngagement();
+  eng.saved[postId] = !eng.saved[postId];
+  persistFeedEngagement();
+  showProtoToast(eng.saved[postId] ? 'Saved to your list' : 'Removed from saved');
+  patchFeedCardEngage(postId);
+}
+
+function removePostFromAllSurfaces(postId) {
+  if (!postId) return;
+  if (liveStatusPosts) liveStatusPosts = liveStatusPosts.filter((p) => p.id !== postId);
+  const rt = getSarahRuntime();
+  if (Array.isArray(rt.userPosts)) rt.userPosts = rt.userPosts.filter((p) => p.id !== postId);
+  if (Array.isArray(myConsumerStatusPostsCache)) {
+    myConsumerStatusPostsCache = myConsumerStatusPostsCache.filter((p) => p.postId !== postId);
+    persistMyStatusPostsCache();
+  }
+  const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(postId) : postId.replace(/"/g, '\\"');
+  document.querySelector(`.feed-card[data-feed-post-id="${esc}"]`)?.remove();
+}
+
+async function deleteFeedPost(postId) {
+  if (!postId) return;
+  if (!window.confirm('Delete this post? This cannot be undone.')) return;
+  if (postId.startsWith('csp_') && isLiveEnabled() && window.SarahLive?.deleteConsumerStatusPost) {
+    const res = await window.SarahLive.deleteConsumerStatusPost(postId);
+    if (res?.error) {
+      showProtoToast(
+        window.SarahLive.formatSarahApiError?.(res.error) || res.error || 'Could not delete this post',
+        { ms: 5000 }
+      );
+      return;
+    }
+  }
+  removePostFromAllSurfaces(postId);
+  refreshHomeAndProfileAfterPost();
+  showProtoToast('Post deleted');
+}
+
+function handleFeedPostMoreAction(action) {
+  const postId = feedPostMoreTarget.postId;
+  closeFeedPostMoreSheet();
+  if (!postId || action === 'cancel') return;
+  if (action === 'edit') {
+    openCreatePostSheetForEdit(postId);
+    return;
+  }
+  if (action === 'delete') {
+    void deleteFeedPost(postId);
+    return;
+  }
+  if (action === 'save') {
+    triggerFeedSaveEngage(postId);
+    return;
+  }
+  if (action === 'report') {
+    showProtoToast('Thanks — we received your report.');
+    return;
+  }
+  if (action === 'interested') {
+    const eng = getFeedEngagement();
+    eng.interested = eng.interested || {};
+    eng.interested[postId] = !eng.interested[postId];
+    persistFeedEngagement();
+    showProtoToast(eng.interested[postId] ? "We'll show you more like this" : 'Interest removed');
+  }
 }
 
 async function submitFeedCommentFromSheet() {
@@ -1091,6 +1222,8 @@ function renderFeedCard(item, { instagram = true } = {}) {
   const avatarSrc = escapeHtml(resolveFeedPostAvatarSrc(item));
   const counts = feedEngagementCounts(item);
   const postId = item.id || `post-${escapeHtml(item.author)}-${escapeHtml(item.time)}`;
+  const authorUidAttr = item.authorUid ? ` data-author-uid="${escapeHtml(String(item.authorUid))}"` : '';
+  const moreBtn = `<button type="button" class="feed-card-more" data-feed-more="1" data-post-id="${escapeHtml(postId)}" aria-label="More options" aria-haspopup="dialog">⋯</button>`;
   const mediaSrc = item.video || item.image;
   let media = '';
   if (item.video) {
@@ -1123,13 +1256,13 @@ function renderFeedCard(item, { instagram = true } = {}) {
       : '';
   if (instagram) {
     return `
-      <article class="feed-card feed-card--ig" data-feed-post-id="${escapeHtml(postId)}">
+      <article class="feed-card feed-card--ig" data-feed-post-id="${escapeHtml(postId)}"${authorUidAttr}>
         <header class="feed-card-head">
           <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
           </div>
-          <button type="button" class="feed-card-more" aria-label="More options">⋯</button>
+          ${moreBtn}
         </header>
         ${media}
         <footer class="feed-engage feed-engage--ig text-action">
@@ -1143,14 +1276,14 @@ function renderFeedCard(item, { instagram = true } = {}) {
       </article>`;
   }
   return `
-      <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}">
+      <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}"${authorUidAttr}>
         <header class="feed-card-head">
           <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
             <div class="feed-card-time text-timestamp">${timeMeta}</div>
           </div>
-          <button type="button" class="feed-card-more" aria-label="More options">⋯</button>
+          ${moreBtn}
         </header>
         ${bodyBlock && !mediaSrc ? bodyBlock : ''}
         ${media}
@@ -2364,6 +2497,21 @@ function wireFeedEngageButtons(root) {
         console.warn('[Status] engage', err);
         showProtoToast('Could not complete that action. Try again.', { ms: 4000 });
       }
+    });
+  });
+  wireFeedMoreButtons(root);
+}
+
+function wireFeedMoreButtons(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-feed-more]').forEach((btn) => {
+    if (btn.dataset.moreWired === '1') return;
+    btn.dataset.moreWired = '1';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const postId = btn.dataset.postId || btn.closest('[data-feed-post-id]')?.dataset.feedPostId;
+      if (postId) openFeedPostMoreSheet(postId);
     });
   });
 }
@@ -4545,9 +4693,10 @@ function setProfileAvatarUploading(uploading) {
   document.getElementById('profileAvatarPick')?.classList.toggle('is-uploading', Boolean(uploading));
 }
 
-function openCreatePostSheet() {
+function openCreatePostSheet({ mode = 'create', body = '' } = {}) {
   const sheet = document.getElementById('createPostSheet');
   if (!sheet) return;
+  if (mode === 'create') createPostEditPostId = '';
   syncUserAvatars();
   if (!createPostBusy) createPostSubmitLock = false;
   setCreatePostBusy(false);
@@ -4557,9 +4706,13 @@ function openCreatePostSheet() {
   sheet.classList.remove('hidden');
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('is-create-post-open');
+  const title = document.getElementById('createPostTitle');
+  const submit = document.getElementById('createPostSubmit');
+  if (title) title.textContent = mode === 'edit' ? 'Edit post' : 'New status';
+  if (submit) submit.textContent = mode === 'edit' ? 'Save' : 'Post';
   const input = document.getElementById('createPostInput');
   if (input) {
-    input.value = '';
+    input.value = mode === 'edit' ? String(body || '') : '';
     input.removeAttribute('readonly');
     if (!shouldDeferSheetAutofocus()) {
       requestAnimationFrame(() => input.focus({ preventScroll: true }));
@@ -4576,6 +4729,11 @@ function closeCreatePostSheet() {
   document.body.classList.remove('is-create-post-open');
   document.getElementById('createPostInput')?.blur();
   clearCreatePostMedia();
+  createPostEditPostId = '';
+  const title = document.getElementById('createPostTitle');
+  const submit = document.getElementById('createPostSubmit');
+  if (title) title.textContent = 'New status';
+  if (submit) submit.textContent = 'Post';
 }
 
 function prependLiveStatusPostFromApi(res) {
@@ -4589,6 +4747,53 @@ function prependLiveStatusPostFromApi(res) {
 }
 
 let createPostSubmitLock = false;
+let createPostEditPostId = '';
+
+function openCreatePostSheetForEdit(postId) {
+  const item = findFeedItemById(postId);
+  if (!item) {
+    showProtoToast('Could not load that post to edit.');
+    return;
+  }
+  createPostEditPostId = postId;
+  openCreatePostSheet({ mode: 'edit', body: item.body || '' });
+}
+
+async function applyFeedPostEdit(postId, text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) {
+    showProtoToast('Write something to save your edit.');
+    return false;
+  }
+  if (postId.startsWith('csp_') && isLiveEnabled() && window.SarahLive?.updateConsumerStatusPost) {
+    const res = await window.SarahLive.updateConsumerStatusPost(postId, { body: trimmed });
+    if (res?.error) {
+      showProtoToast(window.SarahLive.formatSarahApiError?.(res.error) || res.error || 'Could not save edit', {
+        ms: 5000,
+      });
+      return false;
+    }
+    const raw = res.data?.post ?? res.data?.data?.post;
+    if (raw?.postId) {
+      upsertMyConsumerStatusPostRaw(raw);
+      if (liveStatusPosts) {
+        const mapped = mapLiveStatusPost(raw);
+        liveStatusPosts = liveStatusPosts.map((p) => (p.id === mapped.id ? { ...p, ...mapped, body: mapped.body } : p));
+      }
+    } else if (liveStatusPosts) {
+      liveStatusPosts = liveStatusPosts.map((p) => (p.id === postId ? { ...p, body: trimmed } : p));
+    }
+    return true;
+  }
+  const rt = getSarahRuntime();
+  if (Array.isArray(rt.userPosts)) {
+    rt.userPosts = rt.userPosts.map((p) => (p.id === postId ? { ...p, body: trimmed } : p));
+  }
+  if (liveStatusPosts) {
+    liveStatusPosts = liveStatusPosts.map((p) => (p.id === postId ? { ...p, body: trimmed } : p));
+  }
+  return true;
+}
 
 async function submitCreatePost() {
   if (createPostSubmitLock) {
@@ -4600,6 +4805,22 @@ async function submitCreatePost() {
   const hasMedia = Boolean(createPostPendingMedia?.file || createPostPendingMedia?.dataUrl);
   if (!text && !hasMedia) {
     showProtoToast('Add text or a photo to post.');
+    return;
+  }
+
+  if (createPostEditPostId) {
+    createPostSubmitLock = true;
+    setCreatePostBusy(true, 'Saving…');
+    const edited = await applyFeedPostEdit(createPostEditPostId, text);
+    createPostSubmitLock = false;
+    setCreatePostBusy(false);
+    if (!edited) return;
+    const editedId = createPostEditPostId;
+    createPostEditPostId = '';
+    closeCreatePostSheet();
+    patchFeedCardEngage(editedId);
+    refreshHomeAndProfileAfterPost();
+    showProtoToast('Post updated');
     return;
   }
 
@@ -4740,6 +4961,15 @@ function bindCreatePostUi() {
 
   document.querySelectorAll('[data-feed-comment-close]').forEach((el) => {
     el.addEventListener('click', closeFeedCommentSheet);
+  });
+
+  document.querySelectorAll('[data-feed-post-more-close]').forEach((el) => {
+    el.addEventListener('click', closeFeedPostMoreSheet);
+  });
+  document.getElementById('feedPostMoreActions')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-feed-post-more-action]');
+    if (!btn) return;
+    handleFeedPostMoreAction(btn.dataset.feedPostMoreAction || '');
   });
   document.getElementById('feedCommentInput')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {

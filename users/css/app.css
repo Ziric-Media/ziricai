@@ -9776,21 +9776,41 @@ body.is-feed-comment-open .proto-toast {
   flex-wrap: wrap;
   gap: 6px;
   padding-top: 10px;
+  justify-content: flex-start;
 }
 
-.profile-public-identity-row .profile-name {
+.profile-public-name-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   line-height: 1.2;
+  max-width: 100%;
 }
 
-.profile-public-identity-row .badge-check {
-  margin-top: 2px;
+.profile-public-name-line > [data-profile-name] {
+  font-size: inherit;
+  font-weight: inherit;
 }
 
-.profile-public-identity-row .badge-check-img {
-  width: 1.05em;
-  height: 1.05em;
+.profile-public-verified {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.profile-public-verified .badge-check,
+.profile-public-verified .badge-check-img {
+  width: 1em;
+  height: 1em;
+  min-width: 22px;
+  min-height: 22px;
+  max-width: 28px;
+  max-height: 28px;
   object-fit: contain;
+  vertical-align: middle;
   background: transparent;
 }
 
@@ -9813,17 +9833,74 @@ body.is-feed-comment-open .proto-toast {
 
 .profile-media-upload-btn--cover {
   position: absolute;
-  left: 12px;
+  right: 12px;
+  left: auto;
   bottom: 12px;
   z-index: 3;
 }
 
 .profile-media-upload-btn--avatar {
   position: absolute;
-  left: 50%;
-  bottom: -6px;
-  transform: translateX(-50%);
+  right: -2px;
+  left: auto;
+  bottom: 2px;
+  transform: none;
   z-index: 2;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.profile-media-upload-btn--avatar .icon-svg {
+  width: 18px;
+  height: 18px;
+}
+
+.feed-post-more-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.feed-post-more-btn {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  padding: 14px 12px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.feed-post-more-btn:hover {
+  background: #f1f5f9;
+}
+
+.feed-post-more-btn--danger {
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.feed-post-more-btn--danger:hover {
+  background: #fee2e2;
+}
+
+.feed-post-more-btn--cancel {
+  margin-top: 6px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  background: transparent;
+}
+
+body.is-feed-post-more-open {
+  overflow: hidden;
 }
 
 .profile-public-stats {

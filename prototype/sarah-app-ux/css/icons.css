@@ -69,11 +69,11 @@
 
 .view--status .feed-card--ig .feed-card-author .badge-check-img,
 .view--status .feed-card--ig .feed-card-author .badge-check svg {
-  width: 1.05em;
-  height: 1.05em;
-  max-width: 24px;
-  max-height: 24px;
-  vertical-align: -0.12em;
+  width: 1.2em;
+  height: 1.2em;
+  max-width: 28px;
+  max-height: 28px;
+  vertical-align: -0.14em;
 }
 
 .feed-card--ig .feed-card-author .badge-check {

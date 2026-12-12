@@ -1880,6 +1880,38 @@ export async function createConsumerStatusPost(payload = {}) {
   return res;
 }
 
+export async function updateConsumerStatusPost(postId, payload = {}) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Post id required.', code: 'POST_ID_REQUIRED' };
+  const res = await apiRequest(`/api/network/v1/consumer-status-posts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+  if (!res.error) {
+    const post = res.data?.data?.post ?? res.data?.post;
+    return { data: { post }, status: res.status };
+  }
+  return res;
+}
+
+export async function deleteConsumerStatusPost(postId) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Post id required.', code: 'POST_ID_REQUIRED' };
+  const res = await apiRequest(`/api/network/v1/consumer-status-posts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.error) {
+    const data = res.data?.data ?? res.data;
+    return { data, status: res.status };
+  }
+  return res;
+}
+
 export async function uploadProfileCover(file) {
   if (!file) return { error: 'Choose an image file.' };
   const form = new FormData();
@@ -2480,6 +2512,8 @@ function mountPublicApi() {
     ensureConsumerReady,
     formatSarahApiError,
     createConsumerStatusPost,
+    updateConsumerStatusPost,
+    deleteConsumerStatusPost,
     createStatusFeedComment,
     uploadChatMedia,
     signOut: signOutUser,

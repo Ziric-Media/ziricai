@@ -17,6 +17,8 @@ import {
 } from "../network/networkStatusPostService.js";
 import {
     createConsumerStatusPost,
+    updateConsumerStatusPost,
+    deleteConsumerStatusPost,
     createStatusFeedComment,
     listConsumerPostsByAuthor,
     listMergedPublicStatusFeed,
@@ -152,6 +154,30 @@ export function mountNetworkPresenceRoutes(app, deps = {}) {
             const post = await createConsumerStatusPost(uid, req.body || {});
             auditLog("consumer_status_post_created", { uid, postId: post.postId });
             res.status(201).json({ ok: true, data: { post } });
+        } catch (err) {
+            fail(res, err, "POST_FAILED");
+        }
+    });
+
+    app.patch("/api/network/v1/consumer-status-posts/:postId", consumerGuard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth?.uid;
+            const postId = String(req.params.postId || "");
+            const post = await updateConsumerStatusPost(uid, postId, req.body || {});
+            auditLog("consumer_status_post_updated", { uid, postId: post.postId });
+            res.json({ ok: true, data: { post } });
+        } catch (err) {
+            fail(res, err, "POST_FAILED");
+        }
+    });
+
+    app.delete("/api/network/v1/consumer-status-posts/:postId", consumerGuard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth?.uid;
+            const postId = String(req.params.postId || "");
+            const result = await deleteConsumerStatusPost(uid, postId);
+            auditLog("consumer_status_post_deleted", { uid, postId: result.postId });
+            res.json({ ok: true, data: result });
         } catch (err) {
             fail(res, err, "POST_FAILED");
         }

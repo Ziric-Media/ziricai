@@ -980,13 +980,17 @@
                 height="96"
                 onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg';}"
               />
-              <button type="button" class="profile-media-upload-btn profile-media-upload-btn--avatar" id="profileAvatarUploadBtn" hidden>Upload</button>
+              <button type="button" class="profile-media-upload-btn profile-media-upload-btn--avatar" id="profileAvatarUploadBtn" hidden aria-label="Change profile photo">
+              <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            </button>
             </div>
             <input type="file" id="profileCoverInput" accept="image/jpeg,image/png,image/webp" hidden />
             <input type="file" id="profileAvatarInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
-            <div class="profile-identity-row profile-public-identity-row">
-              <h1 class="profile-name profile-public-name" data-profile-name data-profile-kind="persona">Spencer</h1>
-              <span class="profile-public-verified" id="profilePersonaVerifiedBadge" hidden></span>
+            <div class="profile-public-identity-row">
+              <h1 class="profile-name profile-public-name profile-public-name-line" data-profile-kind="persona">
+                <span data-profile-name>Spencer</span>
+                <span class="profile-public-verified" id="profilePersonaVerifiedBadge" hidden></span>
+              </h1>
             </div>
             <p class="profile-public-stats" id="profileFollowerCount" aria-live="polite"></p>
             <div class="profile-follow-actions" id="profileFollowActions" hidden>
@@ -1262,6 +1266,19 @@
         <p class="create-post-status hidden" id="createPostStatus" role="status"></p>
         <p class="create-post-hint">Visible on Status and your profile. Companies post from their portal.</p>
         <input type="file" id="createPostMediaInput" accept="image/*,video/*" hidden />
+      </div>
+    </div>
+
+    <div class="proto-sheet feed-post-more-sheet hidden" id="feedPostMoreSheet" role="dialog" aria-labelledby="feedPostMoreTitle" aria-hidden="true">
+      <div class="proto-sheet-backdrop" data-feed-post-more-close tabindex="-1"></div>
+      <div class="proto-sheet-panel feed-post-more-panel">
+        <header class="proto-sheet-head">
+          <h2 id="feedPostMoreTitle">Post options</h2>
+          <button type="button" class="ui-back-btn ui-back-btn--plain" data-feed-post-more-close aria-label="Close">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="feed-post-more-actions" id="feedPostMoreActions" role="menu"></div>
       </div>
     </div>
 
