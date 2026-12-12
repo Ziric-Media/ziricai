@@ -4,6 +4,8 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-12 | `recovery/sarah-tasks-integration` | `b2c57c3` | Status feed avatars + cross-user post media + quieter feed refresh (SW v103); Railway + Sarah deploy |
+| 2026-12-12 | `recovery/sarah-tasks-integration` | `fa25dca` | SN-02 Network core APIs + Sarah profile @handle UI; SN-01 docs approved; Railway + Sarah deploy |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `aa815c3` | Status ⋮ post menu (edit/delete/save/report), profile badge + upload layout, consumer post PATCH/DELETE |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `fd23e15` | Profile cover/avatar, compose on profile, public profile URL, feed shuffle, approved badge |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `81b1467` | Profile vs Settings, USD billing display, geo→News, MC consumer verification badge |
