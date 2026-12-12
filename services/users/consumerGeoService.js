@@ -1,6 +1,7 @@
 /**
  * Infer consumer country/region for Sarah News and profile defaults.
  */
+import { Country } from "country-state-city";
 
 /** @type {Record<string, string>} ISO-3166 alpha-2 → Sarah News region id */
 const COUNTRY_TO_PRIMARY_REGION = {
@@ -27,6 +28,16 @@ const COUNTRY_TO_PRIMARY_REGION = {
     CI: "africa",
     CM: "africa",
     RW: "africa",
+    IN: "world",
+    PK: "world",
+    BD: "world",
+    LK: "world",
+    US: "world",
+    GB: "world",
+    AU: "world",
+    CA: "world",
+    FR: "world",
+    DE: "world",
 };
 
 /** @type {Record<string, string>} IANA timezone prefix hints */
@@ -35,35 +46,31 @@ const TZ_COUNTRY_HINTS = [
     { re: /^Africa\/(Harare|Maputo)/i, code: "ZW", name: "Zimbabwe" },
     { re: /^Africa\/(Lusaka|Blantyre)/i, code: "ZM", name: "Zambia" },
     { re: /^Africa\/(Lagos|Accra|Nairobi|Kampala|Addis_Ababa|Cairo|Casablanca)/i, code: "NG", name: "Nigeria" },
+    { re: /^Asia\/(Kolkata|Calcutta)/i, code: "IN", name: "India" },
     { re: /^Europe\/(London|Dublin)/i, code: "GB", name: "United Kingdom" },
     { re: /^America\/(New_York|Chicago|Los_Angeles|Toronto)/i, code: "US", name: "United States" },
     { re: /^Australia\//i, code: "AU", name: "Australia" },
 ];
 
-const COUNTRY_NAMES = {
-    ZA: "South Africa",
-    ZW: "Zimbabwe",
-    ZM: "Zambia",
-    NG: "Nigeria",
-    GH: "Ghana",
-    KE: "Kenya",
-    US: "United States",
-    GB: "United Kingdom",
-    AU: "Australia",
-};
+function countryNameForCode(code) {
+    const c = String(code || "").trim().toUpperCase();
+    if (!c) return null;
+    return Country.getCountryByCode(c)?.name || null;
+}
 
 function normalizeCountryCode(raw) {
     const s = String(raw || "").trim();
     if (!s) return null;
     if (/^[a-z]{2}$/i.test(s)) return s.toUpperCase();
     const lower = s.toLowerCase();
-    for (const [code, name] of Object.entries(COUNTRY_NAMES)) {
-        if (name.toLowerCase() === lower) return code;
-    }
+    const all = Country.getAllCountries();
+    const exact = all.find((c) => c.name.toLowerCase() === lower);
+    if (exact) return exact.isoCode;
     if (/south africa/i.test(s)) return "ZA";
     if (/zimbabwe/i.test(s)) return "ZW";
     if (/zambia/i.test(s)) return "ZM";
     if (/nigeria/i.test(s)) return "NG";
+    if (/india/i.test(s)) return "IN";
     if (/united states|usa/i.test(s)) return "US";
     if (/united kingdom|britain/i.test(s)) return "GB";
     return null;
@@ -84,7 +91,7 @@ function countryFromLocale(locale) {
     if (!m) return null;
     const code = m[1].toUpperCase();
     if (code === "EN") return null;
-    const name = COUNTRY_NAMES[code] || code;
+    const name = countryNameForCode(code) || code;
     return { code, name, source: "locale" };
 }
 
@@ -92,11 +99,11 @@ function countryFromLocale(locale) {
  * @param {{ country?: string, timezone?: string, locale?: string }} hints
  */
 export function inferConsumerCountry(hints = {}) {
-    const existing = normalizeCountryCode(hints.country);
+    const existing = normalizeCountryCode(hints.countryCode || hints.country);
     if (existing) {
         return {
             code: existing,
-            name: COUNTRY_NAMES[existing] || hints.country,
+            name: countryNameForCode(existing) || hints.country || existing,
             source: "profile",
         };
     }
@@ -128,5 +135,5 @@ export function sarahNewsRegionsForCountryCode(countryCode) {
 export function countryDisplayNameForCode(code) {
     const c = normalizeCountryCode(code);
     if (!c) return null;
-    return COUNTRY_NAMES[c] || null;
+    return countryNameForCode(c);
 }

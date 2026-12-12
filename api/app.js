@@ -233,6 +233,7 @@ import { initEventSystem } from "../services/events/index.js";
 import { applyApiVersionHeader } from "../services/api/routeRegistry.js";
 import { mountCustomerOpsRoutes } from "../services/api/customerOpsRoutes.js";
 import { mountConsumerRoutes } from "../services/api/consumerRoutes.js";
+import { mountPublicGeoRoutes } from "../services/api/publicGeoRoutes.js";
 import { mountProfilePhotoRoutes } from "../services/api/profilePhotoRoutes.js";
 import { mountRevenueRoutes } from "../services/api/revenueRoutes.js";
 import { mountPlatformRevenueRoutes } from "../services/api/platformRevenueRoutes.js";
@@ -2762,6 +2763,7 @@ if (isFinanceAcceptanceRuntimeActive()) {
     console.error("[startup] Finance acceptance loopback mode active (memory + mock auth)");
 }
 
+mountPublicGeoRoutes(app);
 mountConsumerRoutes(app);
 mountProfilePhotoRoutes(app);
 mountRevenueRoutes(app);

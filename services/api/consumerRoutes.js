@@ -116,7 +116,14 @@ export function mountConsumerRoutes(app) {
 
     app.patch("/api/users/profile", requireConsumerScope(), async (req, res) => {
         try {
-            const profile = await updateConsumerProfile(req.consumerAuth.uid, req.body || {});
+            const uid = req.consumerAuth.uid;
+            const profile = await updateConsumerProfile(uid, req.body || {});
+            if (req.body?.onboardingCompletedAt) {
+                await ensureSarahNewsRegionsForConsumer(uid, {
+                    timezone: req.body?.timezone,
+                    locale: req.body?.locale,
+                });
+            }
             res.json({ profile });
         } catch (err) {
             res.status(err.status || 500).json({

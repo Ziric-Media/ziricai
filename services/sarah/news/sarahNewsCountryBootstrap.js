@@ -14,6 +14,7 @@ export async function ensureSarahNewsRegionsForConsumer(uid, hints = {}) {
     const [consumer, newsProfile] = await Promise.all([getConsumerProfile(uid), getSarahNewsProfile(uid)]);
     const inferred = inferConsumerCountry({
         country: consumer?.country,
+        countryCode: consumer?.countryCode,
         timezone: hints.timezone,
         locale: hints.locale || consumer?.locale,
     });

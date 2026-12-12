@@ -12,6 +12,10 @@ import {
     serverTimestamp,
 } from "../database/firestoreClient.js";
 import { ROOT } from "../database/schema.js";
+import {
+    validateConsumerRegistrationPatch,
+    consumerRegistrationStrictComplete,
+} from "./consumerRegistrationValidation.js";
 
 const memoryConsumerProfiles = new Map();
 const memoryConsumerPreferences = new Map();
@@ -23,9 +27,13 @@ export const CONSUMER_ACCOUNT_KIND = "consumer";
  */
 export function consumerRegistrationComplete(profile) {
     if (!profile) return false;
-    if (profile.onboardingCompletedAt) return true;
-    const required = ["firstName", "lastName", "city", "country"];
-    return required.every((key) => String(profile[key] || "").trim());
+    if (profile.onboardingCompletedAt) {
+        const legacy = ["firstName", "lastName", "city", "country"].every((key) =>
+            String(profile[key] || "").trim()
+        );
+        if (legacy) return true;
+    }
+    return consumerRegistrationStrictComplete(profile);
 }
 
 function normalizeKinds(profile) {
@@ -166,6 +174,10 @@ const PROFILE_PATCH_KEYS = new Set([
     "onboardingCompletedAt",
     "city",
     "country",
+    "countryCode",
+    "region",
+    "regionCode",
+    "phone",
 ]);
 
 /**
@@ -214,6 +226,22 @@ export async function updateConsumerProfile(uid, patch = {}) {
     const updates = {};
     for (const [key, value] of Object.entries(patch)) {
         if (PROFILE_PATCH_KEYS.has(key) || PROFILE_PATCH_KEYS_EXTRA.has(key)) updates[key] = value;
+    }
+    const onboardingIntent = Boolean(patch.onboardingCompletedAt);
+    if (onboardingIntent) {
+        const validated = validateConsumerRegistrationPatch({ ...current, ...updates, ...patch });
+        if (!validated.ok) {
+            throw Object.assign(new Error(validated.error || "Invalid registration details"), {
+                status: 400,
+                code: "REGISTRATION_INVALID",
+            });
+        }
+        const {
+            ok: _ok,
+            error: _err,
+            ...fields
+        } = validated;
+        Object.assign(updates, fields);
     }
     if (updates.firstName && !updates.preferredName && !patch.preferredName) {
         updates.preferredName = updates.firstName;
