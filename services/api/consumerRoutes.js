@@ -17,11 +17,25 @@ import {
     inferConsumerCountry,
 } from "../users/consumerGeoService.js";
 import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
+import { getPublicConsumerProfile } from "../users/consumerPublicProfileService.js";
 
 /**
  * @param {import('express').Express} app
  */
 export function mountConsumerRoutes(app) {
+    /** Public persona profile + status posts (no auth). */
+    app.get("/api/users/public/:uid", async (req, res) => {
+        try {
+            const data = await getPublicConsumerProfile(req.params.uid);
+            res.json({ ok: true, profile: data });
+        } catch (err) {
+            res.status(err.status || 500).json({
+                error: err.message || "Profile unavailable",
+                code: err.code || "PUBLIC_PROFILE_FAILED",
+            });
+        }
+    });
+
     /** First sign-in — creates userProfiles/{uid} (idempotent). */
     app.post("/api/users/bootstrap", requireFirebaseAuth(), async (req, res) => {
         try {

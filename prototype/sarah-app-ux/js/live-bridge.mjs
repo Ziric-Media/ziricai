@@ -1742,6 +1742,12 @@ export async function fetchStatusFeed({ limit = 40, offset = 0 } = {}) {
   return apiRequest(`/api/network/v1/status-feed${qs}`);
 }
 
+export async function fetchPublicConsumerProfile(uid) {
+  const id = String(uid || '').trim();
+  if (!id) return { error: 'Profile id required', code: 'UID_REQUIRED' };
+  return apiRequest(`/api/users/public/${encodeURIComponent(id)}`, { silent: true });
+}
+
 export async function fetchMyConsumerStatusPosts({ limit = 50 } = {}) {
   const ready = await ensureConsumerReady();
   if (ready.error) return ready;
@@ -2426,6 +2432,7 @@ function mountPublicApi() {
     signUp,
     patchConsumerProfile,
     detectConsumerCountry,
+    fetchPublicConsumerProfile,
     uploadProfilePhoto,
     uploadProfileCover,
     refreshConsumerProfile,

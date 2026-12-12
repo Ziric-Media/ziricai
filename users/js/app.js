@@ -33,7 +33,10 @@ const {
 } = window.SARAH_PROTOTYPE;
 
 const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) || '';
-const userVerifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.userVerifiedBadge) || verifiedBadge;
+const STATUS_FEED_SHUFFLE_MS = 30 * 60 * 1000;
+let activeProfileViewUid = null;
+let publicProfileViewCache = null;
+let publicProfileViewPromise = null;
 
 function viewerConsumerPlatformVerified() {
   const live = window.SarahLive?.getConsumerProfile?.();
@@ -517,7 +520,11 @@ async function refreshMyConsumerStatusPosts() {
       if (res?.error && res.status === 404) {
         /* API not deployed yet — profile still uses optimistic + status-feed posts */
       } else if (!res?.error) {
-        const posts = res.data?.data?.posts ?? res.data?.posts ?? [];
+        const posts =
+          res.data?.data?.posts ??
+          res.data?.posts ??
+          (Array.isArray(res.data?.data) ? res.data.data : null) ??
+          [];
         if (Array.isArray(posts)) myConsumerStatusPostsCache = posts;
       }
       renderProfileStatusPosts();
@@ -554,12 +561,38 @@ function buildStatusFeedMerged(tabId) {
     }
   }
   if (!merged.length) merged = statusFeedShowcasePosts(tabId);
+  const seedBucket = Math.floor(Date.now() / STATUS_FEED_SHUFFLE_MS);
+  const viewerUid = getViewerUid();
+  const isOwnViewerPost = (p) =>
+    Boolean(p?.optimistic && (p.authorType === 'user' || p.authorType === 'creator')) ||
+    (viewerUid && p?.authorUid && String(p.authorUid) === viewerUid);
+  const pinned = merged.filter(isOwnViewerPost);
+  const pool = merged.filter((p) => !isOwnViewerPost(p));
+  const shuffledPool = seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`);
+  merged = [...pinned, ...shuffledPool];
   const q = statusFeedQuery.trim().toLowerCase();
   const filtered = merged.filter((p) => feedMatchesQuery(p, q));
   if (filtered.length) return filtered;
   if (q) return filtered;
-  const pad = statusFeedShowcasePosts(tabId, { target: 12 });
+  const pad = seededShuffleFeedPosts(statusFeedShowcasePosts(tabId, { target: 12 }), `${tabId}:pad:${seedBucket}`);
   return pad.length ? pad : feedPool.slice(0, 12);
+}
+
+function seededShuffleFeedPosts(list, seedKey) {
+  const arr = [...(list || [])];
+  let h = 2166136261;
+  const sk = String(seedKey || 'feed');
+  for (let i = 0; i < sk.length; i++) {
+    h ^= sk.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    h ^= i;
+    h = Math.imul(h, 16777619);
+    const j = Math.abs(h) % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 function getStatusTimelinePosts(tabId = activeFeedTab) {
@@ -981,12 +1014,7 @@ function renderFeedCommentsSection(item, totalComments, postId) {
 /** Same card markup as Status timeline (`#feedList`). */
 function renderFeedCard(item, { instagram = true } = {}) {
   const sponsored = item.sponsored ? '<span class="feed-sponsored">Sponsored</span>' : '';
-  const personPost = isPersonFeedPost(item);
-  const verified = item.verified
-    ? personPost
-      ? userVerifiedBadge
-      : verifiedBadge
-    : '';
+  const verified = item.verified ? verifiedBadge : '';
   const avatarFallback = personPost
     ? SARAH_AVATAR_SRC
     : (item.avatarKey && COMPANY_AVATARS?.[item.avatarKey]) ||
@@ -2882,10 +2910,35 @@ function parseLocationHash() {
     return { route: 'profile', msPanel: 'home', companyId: null, profileKind: 'business', profilePanel };
   }
   if (raw === 'profile') {
-    return { route: 'profile', msPanel: 'home', companyId: null, profileKind: loadStoredProfileKind(), profilePanel: 'public' };
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: loadStoredProfileKind(),
+      profilePanel: 'public',
+      profileViewUid: null,
+    };
+  }
+  if (raw.startsWith('profile/u/')) {
+    const profileViewUid = decodeURIComponent(raw.slice('profile/u/'.length).split('/')[0] || '').trim();
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: 'persona',
+      profilePanel: 'public',
+      profileViewUid: profileViewUid || null,
+    };
   }
   if (raw.startsWith('profile/') && !raw.startsWith('profile/business')) {
-    return { route: 'profile', msPanel: 'home', companyId: null, profileKind: 'persona', profilePanel: 'public' };
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: 'persona',
+      profilePanel: 'public',
+      profileViewUid: null,
+    };
   }
   if (raw.startsWith('chat-thread/')) {
     const personalThreadId = decodeURIComponent(raw.slice('chat-thread/'.length)).trim();
@@ -4627,10 +4680,18 @@ function bindCreatePostUi() {
     void submitFeedCommentFromSheet();
   });
 
+  document.getElementById('createPostPickGallery')?.addEventListener('click', () => {
+    const input = document.getElementById('createPostMediaInput');
+    if (!input) return;
+    input.removeAttribute('capture');
+    input.accept = 'image/*,video/*';
+    input.click();
+  });
   document.getElementById('createPostPickImage')?.addEventListener('click', () => {
     createPostMediaPick = 'image';
     const input = document.getElementById('createPostMediaInput');
     if (!input) return;
+    input.removeAttribute('capture');
     input.accept = 'image/*';
     input.click();
   });
@@ -4638,6 +4699,7 @@ function bindCreatePostUi() {
     createPostMediaPick = 'video';
     const input = document.getElementById('createPostMediaInput');
     if (!input) return;
+    input.removeAttribute('capture');
     input.accept = 'video/*';
     input.click();
   });
@@ -16901,10 +16963,39 @@ async function refreshCompanyFollowerCountFromServer(companyId) {
   if (isCompanyFollowed(id) && Number(fc) < 1) setCompanyFollowerCount(id, 1);
 }
 
-function profileHashFor(kind, panel) {
+function profileHashFor(kind, panel, viewUid = null) {
   const pub = panel !== 'account';
   if (kind === 'business') return pub ? 'profile/business' : 'profile/business/account';
+  if (pub && viewUid && String(viewUid).trim()) {
+    return `profile/u/${encodeURIComponent(String(viewUid).trim())}`;
+  }
   return pub ? 'profile' : 'profile/account';
+}
+
+function isOwnPersonaProfileView() {
+  const uid = getViewerUid();
+  if (!activeProfileViewUid) return true;
+  return Boolean(uid && String(activeProfileViewUid) === String(uid));
+}
+
+async function ensurePublicProfileView(uid) {
+  const id = String(uid || '').trim();
+  if (!id) return null;
+  if (publicProfileViewCache?.uid === id) return publicProfileViewCache;
+  if (publicProfileViewPromise) return publicProfileViewPromise;
+  publicProfileViewPromise = (async () => {
+    const res = await window.SarahLive?.fetchPublicConsumerProfile?.(id);
+    if (res?.error) return null;
+    const profile = res.data?.profile ?? res.data?.data?.profile ?? res.profile;
+    if (profile?.uid) {
+      publicProfileViewCache = profile;
+      return profile;
+    }
+    return null;
+  })().finally(() => {
+    publicProfileViewPromise = null;
+  });
+  return publicProfileViewPromise;
 }
 
 function saveProfileKind(kind) {
@@ -16932,14 +17023,18 @@ function setProfileKind(kind, opts) {
   saveProfileKind(k);
   const preserve = opts && opts.preservePanel;
   if (!preserve) activeProfilePanel = 'public';
-  const hash = profileHashFor(k, activeProfilePanel);
+  const hash = profileHashFor(k, activeProfilePanel, isOwnPersonaProfileView() ? null : activeProfileViewUid);
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
 }
 
 function setProfilePanel(panel) {
   activeProfilePanel = panel === 'account' ? 'account' : 'public';
-  const hash = profileHashFor(activeProfileKind, activeProfilePanel);
+  const hash = profileHashFor(
+    activeProfileKind,
+    activeProfilePanel,
+    isOwnPersonaProfileView() ? null : activeProfileViewUid
+  );
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
   if (activeProfileKind === 'persona') {
@@ -17469,23 +17564,58 @@ async function refreshProfileSarahKnowledgeUi() {
 
 function renderProfilePersona(profilePanel) {
   activeProfilePanel = profilePanel === 'account' ? 'account' : 'public';
+  const parsed = parseLocationHash();
+  const requestedViewUid = parsed.profileViewUid ? String(parsed.profileViewUid).trim() : '';
+  activeProfileViewUid = requestedViewUid || null;
+  if (activeProfileViewUid && publicProfileViewCache && publicProfileViewCache.uid !== activeProfileViewUid) {
+    publicProfileViewCache = null;
+  }
+  if (!activeProfileViewUid) publicProfileViewCache = null;
+  if (activeProfilePanel === 'account' && !isOwnPersonaProfileView()) {
+    activeProfilePanel = 'public';
+  }
   applyProfileKindAndPanels();
 
   const p = MOCK_PROFILE || {};
+  const ownProfile = isOwnPersonaProfileView();
+  const composeBlock = document.getElementById('profilePublicComposeBlock');
+  const gearBtn = document.getElementById('profileOpenAccount');
+  if (composeBlock) composeBlock.hidden = !ownProfile;
+  if (gearBtn) gearBtn.hidden = !ownProfile;
+
   syncUserAvatars();
   applyStoredProfileMedia();
   const profile = window.SarahLive?.getConsumerProfile?.() || null;
-  const displayName = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
+  let displayName = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
+  let isVerified = viewerConsumerPlatformVerified();
+
+  if (!ownProfile && activeProfileViewUid) {
+    displayName = publicProfileViewCache?.displayName || 'Member';
+    isVerified = Boolean(publicProfileViewCache?.platformVerified);
+    void ensurePublicProfileView(activeProfileViewUid).then((pub) => {
+      if (!pub) return;
+      renderProfilePersona(activeProfilePanel);
+    });
+    if (publicProfileViewCache?.photoURL) {
+      document.querySelectorAll('[data-profile-avatar][data-profile-kind="persona"]').forEach((img) => {
+        img.src = resolveApiMediaUrl(publicProfileViewCache.photoURL) || img.src;
+      });
+    }
+    if (publicProfileViewCache?.coverURL) {
+      const cover = document.getElementById('profileCover');
+      if (cover) cover.src = resolveApiMediaUrl(publicProfileViewCache.coverURL) || cover.src;
+    }
+  }
+
   document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
     el.textContent = displayName;
   });
   document.querySelectorAll('[data-profile-account-name]').forEach((el) => {
-    el.textContent = displayName;
+    el.textContent = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
   });
-  const isVerified = viewerConsumerPlatformVerified();
   const verifiedHost = document.getElementById('profilePersonaVerifiedBadge');
   if (verifiedHost) {
-    verifiedHost.innerHTML = isVerified ? userVerifiedBadge : '';
+    verifiedHost.innerHTML = isVerified ? verifiedBadge : '';
     verifiedHost.hidden = !isVerified;
   }
   const contact = document.getElementById('profileContactLine');
@@ -17510,15 +17640,17 @@ function renderProfilePersona(profilePanel) {
     bio.hidden = !text;
   }
 
-  if (activeProfilePanel === 'account') {
+  if (activeProfilePanel === 'account' && ownProfile) {
     void refreshProfileSarahKnowledgeUi();
     void refreshSarahPlanUsageUi(['profile', 'account']);
     renderProfileAccountSections();
-  } else {
+  } else if (ownProfile) {
     void refreshSarahPlanUsageUi(['account']);
   }
-  if (!liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: true });
-  void refreshMyConsumerStatusPosts();
+  if (ownProfile && !liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: true });
+  if (ownProfile) {
+    void refreshMyConsumerStatusPosts().then(() => renderProfileStatusPosts());
+  }
   renderProfileStatusPosts();
 }
 
@@ -19797,15 +19929,40 @@ function syncUserAvatars() {
   });
 }
 
+function getProfileStatusPostCards() {
+  if (activeProfileViewUid && !isOwnPersonaProfileView()) {
+    const raw = publicProfileViewCache?.posts || [];
+    return raw.map((row) => mapLiveStatusPost(row));
+  }
+  let mine = collectViewerStatusPosts();
+  if (!mine.length && isLiveEnabled()) {
+    mine = getUserCreatedPosts();
+  }
+  if (!mine.length && isLiveEnabled() && statusFeedHasSession()) {
+    const uid = getViewerUid();
+    mine = (liveStatusPosts || []).filter(
+      (p) =>
+        p.authorUid === uid ||
+        (p.authorType === 'creator' &&
+          String(p.author || '').toLowerCase() === String(MOCK_USER.name || '').toLowerCase())
+    );
+  }
+  return mine;
+}
+
 function renderProfileStatusPosts() {
   const host = document.getElementById('profileStatusPosts');
   if (!host) return;
-  const mine = isLiveEnabled()
-    ? getMyLiveStatusPostsForProfile()
-    : getUserCreatedPosts();
+  const own = isOwnPersonaProfileView();
+  if (!own && activeProfileViewUid && !publicProfileViewCache && publicProfileViewPromise) {
+    host.innerHTML = '<p class="profile-status-empty">Loading posts…</p>';
+    return;
+  }
+  const mine = getProfileStatusPostCards();
   if (!mine.length) {
-    host.innerHTML =
-      '<p class="profile-status-empty">No status posts yet. Tap <strong>Write a status update</strong> above to share on Status.</p>';
+    host.innerHTML = own
+      ? '<p class="profile-status-empty">No posts yet. Tap <strong>Write a status update</strong> above to share on Status.</p>'
+      : '<p class="profile-status-empty">No public posts yet.</p>';
     return;
   }
   host.innerHTML = mine.map((p) => renderFeedCard(p)).join('');

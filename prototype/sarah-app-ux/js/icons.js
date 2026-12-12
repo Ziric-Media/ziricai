@@ -1,15 +1,8 @@
 window.SARAH_ICONS = {
   verifiedBadge:
-    '<span class="badge-check" title="Verified business" aria-label="Verified business">' +
+    '<span class="badge-check" title="Verified" aria-label="Verified">' +
     '<img class="badge-check-img" src="assets/verified-business-badge.jpg" alt="" decoding="async" />' +
     '</span>',
-
-  userVerifiedBadge:
-    '<span class="badge-check badge-check--user" title="Verified" aria-label="Verified">' +
-    '<svg class="badge-check-svg" viewBox="0 0 24 24" aria-hidden="true">' +
-    '<circle cx="12" cy="12" r="10" fill="#1d9bf0"/>' +
-    '<path d="M7 12.5l3 3 7-7.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '</svg></span>',
 
   bell:
     '<svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true">' +
