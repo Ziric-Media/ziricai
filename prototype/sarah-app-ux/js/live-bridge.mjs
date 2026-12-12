@@ -1823,6 +1823,25 @@ export async function reactToStatusFeedPost(postId) {
   return apiRequest(`/api/network/v1/status-posts/${encodeURIComponent(postId)}/react`, { method: 'POST' });
 }
 
+export async function fetchStatusFeedComments(postId, { limit = 200 } = {}) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Post id required', code: 'POST_ID_REQUIRED' };
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiRequest(`/api/network/v1/status-posts/${encodeURIComponent(id)}/comments${qs}`, {
+    silent: true,
+    timeoutMs: 45_000,
+  });
+  if (!res.error) {
+    const comments = res.data?.data?.comments ?? res.data?.comments ?? [];
+    return { data: { comments: Array.isArray(comments) ? comments : [] }, status: res.status };
+  }
+  return res;
+}
+
 export async function createStatusFeedComment(postId, payload = {}) {
   const body = String(payload.body || '').trim();
   if (!body) return { error: 'Comment is empty' };
@@ -2546,6 +2565,7 @@ function mountPublicApi() {
     createConsumerStatusPost,
     updateConsumerStatusPost,
     deleteConsumerStatusPost,
+    fetchStatusFeedComments,
     createStatusFeedComment,
     uploadChatMedia,
     signOut: signOutUser,

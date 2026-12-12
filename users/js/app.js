@@ -197,23 +197,246 @@ function refreshFeedEngageSurfaces(postId = '') {
   if (postId) patchFeedCardEngage(postId);
 }
 
-let feedCommentTarget = { postId: '', replyToId: '' };
+let feedCommentTarget = { postId: '', replyToId: '', replyToName: '' };
+/** @type {Map<string, object[]>} */
+const feedCommentsSheetCache = new Map();
 
-function openFeedCommentSheet(postId, replyToId = '') {
+function mapApiCommentRow(raw) {
+  if (!raw) return null;
+  const id = raw.commentId || raw.id;
+  if (!id) return null;
+  return {
+    id,
+    author: raw.authorName || raw.author || 'Member',
+    text: raw.body || raw.text || '',
+    avatarUrl: raw.authorPhotoUrl || raw.avatarUrl,
+    parentId: raw.parentCommentId || raw.parentId || null,
+    createdAt: raw.createdAt || null,
+    likes: Number(raw.likes) || 0,
+  };
+}
+
+function mergeFeedCommentsDeduped(lists = []) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const c of list || []) {
+      if (!c) continue;
+      const id = c.id || c.commentId;
+      const key = id || `${c.author}:${c.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: id || key,
+        author: c.author || c.authorName || 'Member',
+        text: c.text || c.body || '',
+        avatarUrl: c.avatarUrl || c.authorPhotoUrl,
+        parentId: c.parentId || c.parentCommentId || null,
+        createdAt: c.createdAt || null,
+        likes: Number(c.likes) || 0,
+      });
+    }
+  }
+  return out.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+}
+
+function collectFeedCommentsForPost(postId) {
+  const eng = getFeedEngagement();
+  const item = findFeedItemById(postId);
+  const cached = feedCommentsSheetCache.get(postId) || [];
+  const previews = item?.previewComments || [];
+  const userTop = eng.userComments[postId] || [];
+  const replies = eng.commentReplies[postId] || [];
+  return mergeFeedCommentsDeduped([cached, previews, userTop, replies]);
+}
+
+function findFeedCommentAuthorName(postId, commentId) {
+  const flat = collectFeedCommentsForPost(postId);
+  return flat.find((c) => c.id === commentId)?.author || 'Member';
+}
+
+function updateFeedCommentReplyBanner() {
+  const bar = document.getElementById('feedCommentReplyBar');
+  const label = document.getElementById('feedCommentReplyLabel');
+  const { replyToId, postId } = feedCommentTarget;
+  if (!bar) return;
+  if (replyToId && postId) {
+    const name = feedCommentTarget.replyToName || findFeedCommentAuthorName(postId, replyToId);
+    if (label) label.textContent = `Replying to ${name}`;
+    bar.classList.remove('hidden');
+  } else {
+    bar.classList.add('hidden');
+  }
+}
+
+function updateFeedCommentSubmitState() {
+  const input = document.getElementById('feedCommentInput');
+  const submit = document.getElementById('feedCommentSubmit');
+  const text = input?.value.trim() || '';
+  if (submit) submit.setAttribute('aria-disabled', text ? 'false' : 'true');
+}
+
+const FEED_COMMENT_HEART_ICON =
+  '<svg class="icon-svg icon-svg--heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+
+function renderFeedCommentSheetRow(c, postId, commentId, { isReply = false, likeSeed = 0, timeLabel = '' } = {}) {
+  const author = c.author || 'Someone';
+  const avatar = escapeHtml(feedCommentAvatarUrl(author, c));
+  const liked = feedCommentIsLiked(postId, commentId);
+  const likes = feedCommentLikeCount(postId, commentId, likeSeed);
+  const when = timeLabel || (c.createdAt ? statusPostTimeLabel(c.createdAt) : '');
+  return `<div class="feed-comment-sheet-row${isReply ? ' feed-comment-sheet-row--reply' : ''}" role="listitem" data-comment-id="${escapeHtml(commentId)}">
+    <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="36" height="36" loading="lazy" />
+    <div class="feed-comment-sheet-body">
+      <p class="feed-comment-sheet-line"><strong>${escapeHtml(author)}</strong>${escapeHtml(c.text || c.body || '')}</p>
+      <div class="feed-comment-sheet-meta text-action">
+        ${when ? `<span>${escapeHtml(when)}</span>` : ''}
+        ${likes > 0 ? `<span>${escapeHtml(String(likes))} like${likes === 1 ? '' : 's'}</span>` : ''}
+        <button type="button" data-feed-engage="comment-reply" data-post-id="${escapeHtml(postId)}" data-comment-id="${escapeHtml(commentId)}">Reply</button>
+      </div>
+    </div>
+    <button type="button" class="feed-comment-sheet-like${liked ? ' is-liked' : ''}" data-feed-engage="comment-like" data-post-id="${escapeHtml(postId)}" data-comment-id="${escapeHtml(commentId)}" aria-label="${liked ? 'Unlike comment' : 'Like comment'}">${FEED_COMMENT_HEART_ICON}</button>
+  </div>`;
+}
+
+function renderFeedCommentSheetThread(postId, comments) {
+  const eng = getFeedEngagement();
+  const replies = eng.commentReplies[postId] || [];
+  const flat = mergeFeedCommentsDeduped([comments, replies]);
+  const tops = flat.filter((c) => !c.parentId);
+  const byParent = new Map();
+  flat
+    .filter((c) => c.parentId)
+    .forEach((c) => {
+      const pid = c.parentId;
+      if (!byParent.has(pid)) byParent.set(pid, []);
+      byParent.get(pid).push(c);
+    });
+  if (!tops.length && flat.length) tops.push(...flat.filter((c) => !tops.includes(c)));
+
+  let html = '';
+  tops.forEach((c, i) => {
+    const commentId = String(c.id || feedCommentStableId(postId, c, i));
+    html += renderFeedCommentSheetRow(c, postId, commentId, { likeSeed: c.likes || 0 });
+    const children = byParent.get(c.id) || byParent.get(commentId) || [];
+    children.forEach((r) => {
+      const rid = String(r.id || feedCommentStableId(postId, r, i));
+      html += renderFeedCommentSheetRow(r, postId, rid, { isReply: true, likeSeed: r.likes || 0 });
+    });
+  });
+  return html;
+}
+
+function renderFeedCommentsSheetList(postId) {
+  const list = document.getElementById('feedCommentList');
+  const empty = document.getElementById('feedCommentEmpty');
+  const loading = document.getElementById('feedCommentLoading');
+  if (!list) return;
+  const comments = collectFeedCommentsForPost(postId);
+  const loadingVisible = loading && !loading.classList.contains('hidden');
+  if (!comments.length) {
+    list.innerHTML = '';
+    if (loadingVisible) {
+      empty?.classList.add('hidden');
+    } else {
+      loading?.classList.add('hidden');
+      empty?.classList.remove('hidden');
+    }
+  } else {
+    loading?.classList.add('hidden');
+    empty?.classList.add('hidden');
+    list.innerHTML = renderFeedCommentSheetThread(postId, comments);
+    wireFeedEngageButtons(list);
+  }
+}
+
+async function loadFeedCommentsForSheet(postId) {
+  const isLivePost = /^(stp_|csp_)/.test(postId);
+  if (!isLivePost || !window.SarahLive?.fetchStatusFeedComments) return;
+  const res = await window.SarahLive.fetchStatusFeedComments(postId, { limit: 200 });
+  if (res?.error) return;
+  const raw = res.data?.comments ?? res.data?.data?.comments ?? [];
+  const mapped = (raw || []).map(mapApiCommentRow).filter(Boolean);
+  if (mapped.length) {
+    feedCommentsSheetCache.set(postId, mapped);
+    if (liveStatusPosts) {
+      liveStatusPosts = liveStatusPosts.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              previewComments: mapped.slice(-4),
+              comments: Math.max(Number(p.comments) || 0, mapped.length),
+            }
+          : p
+      );
+    }
+  }
+}
+
+function appendCommentToFeedState(postId, mapped) {
+  if (!mapped) return;
+  const existing = feedCommentsSheetCache.get(postId) || [];
+  feedCommentsSheetCache.set(postId, mergeFeedCommentsDeduped([existing, [mapped]]));
+  if (liveStatusPosts) {
+    liveStatusPosts = liveStatusPosts.map((p) => {
+      if (p.id !== postId) return p;
+      const preview = [...(p.previewComments || []), mapped];
+      return {
+        ...p,
+        comments: (Number(p.comments) || 0) + 1,
+        previewComments: preview.slice(-4),
+      };
+    });
+  }
+}
+
+function setFeedCommentReplyTarget(replyToId = '', replyToName = '') {
+  feedCommentTarget.replyToId = replyToId || '';
+  feedCommentTarget.replyToName = replyToName || '';
+  updateFeedCommentReplyBanner();
+  const input = document.getElementById('feedCommentInput');
+  if (input && replyToId && !input.value.trim()) {
+    input.placeholder = 'Write a reply…';
+  } else if (input) {
+    input.placeholder = 'Add a comment…';
+  }
+}
+
+async function openFeedCommentSheet(postId, replyToId = '', replyToName = '') {
   if (!postId) return;
-  feedCommentTarget = { postId, replyToId: replyToId || '' };
+  feedCommentTarget = {
+    postId,
+    replyToId: replyToId || '',
+    replyToName: replyToName || (replyToId ? findFeedCommentAuthorName(postId, replyToId) : ''),
+  };
   const sheet = document.getElementById('feedCommentSheet');
   const input = document.getElementById('feedCommentInput');
   const title = document.getElementById('feedCommentTitle');
+  const loading = document.getElementById('feedCommentLoading');
+  const empty = document.getElementById('feedCommentEmpty');
   if (!sheet || !input) return;
   syncUserAvatars();
-  if (title) title.textContent = replyToId ? 'Write a reply' : 'Write a comment';
+  if (title) title.textContent = 'Comments';
   input.value = '';
+  input.placeholder = replyToId ? 'Write a reply…' : 'Add a comment…';
   input.removeAttribute('readonly');
   blurActiveInput();
   sheet.classList.remove('hidden');
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('is-feed-comment-open');
+  empty?.classList.add('hidden');
+  loading?.classList.remove('hidden');
+  const list = document.getElementById('feedCommentList');
+  if (list) list.innerHTML = '';
+  renderFeedCommentsSheetList(postId);
+  updateFeedCommentReplyBanner();
+  updateFeedCommentSubmitState();
+  void loadFeedCommentsForSheet(postId).then(() => {
+    if (feedCommentTarget.postId === postId) {
+      renderFeedCommentsSheetList(postId);
+      patchFeedCardEngage(postId);
+    }
+  });
   if (!shouldDeferSheetAutofocus()) {
     requestAnimationFrame(() => input.focus({ preventScroll: true }));
   }
@@ -225,7 +448,8 @@ function closeFeedCommentSheet() {
   sheet?.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('is-feed-comment-open');
   document.getElementById('feedCommentInput')?.blur();
-  feedCommentTarget = { postId: '', replyToId: '' };
+  feedCommentTarget = { postId: '', replyToId: '', replyToName: '' };
+  document.getElementById('feedCommentReplyBar')?.classList.add('hidden');
 }
 
 let feedPostMoreTarget = { postId: '' };
@@ -369,34 +593,30 @@ async function submitFeedCommentFromSheet() {
     if (isLivePost && window.SarahLive?.createStatusFeedComment) {
       const res = await window.SarahLive.createStatusFeedComment(postId, {
         body: text,
-        parentCommentId: replyToId || null,
+        parentCommentId: replyToId && String(replyToId).startsWith('csc_') ? replyToId : null,
       });
       if (res.error) {
         showProtoToast(window.SarahLive.formatSarahApiError?.(res.error) || 'Could not post comment');
         return;
       }
       const raw = res.data?.comment ?? res.data?.data?.comment;
-      if (raw && liveStatusPosts) {
-        const mapped = {
-          id: raw.commentId,
-          author: raw.authorName || 'Member',
-          text: raw.body || text,
-          avatarUrl: raw.authorPhotoUrl,
-          parentId: raw.parentCommentId || null,
-        };
-        liveStatusPosts = liveStatusPosts.map((p) => {
-          if (p.id !== postId) return p;
-          const preview = [...(p.previewComments || []), mapped];
-          return {
-            ...p,
-            comments: (Number(p.comments) || 0) + 1,
-            previewComments: preview,
-          };
-        });
-      }
-      closeFeedCommentSheet();
-      showProtoToast(replyToId ? 'Reply posted' : 'Comment posted');
+      const mapped = raw
+        ? mapApiCommentRow(raw) || {
+            id: raw.commentId,
+            author: raw.authorName || 'Member',
+            text: raw.body || text,
+            avatarUrl: raw.authorPhotoUrl,
+            parentId: raw.parentCommentId || null,
+            createdAt: raw.createdAt || new Date().toISOString(),
+          }
+        : null;
+      appendCommentToFeedState(postId, mapped);
+      if (input) input.value = '';
+      setFeedCommentReplyTarget();
+      updateFeedCommentSubmitState();
+      renderFeedCommentsSheetList(postId);
       patchFeedCardEngage(postId);
+      showProtoToast(replyToId ? 'Reply posted' : 'Comment posted');
       return;
     }
     const eng = getFeedEngagement();
@@ -422,7 +642,10 @@ async function submitFeedCommentFromSheet() {
     }
     eng.commentExtra[postId] = (Number(eng.commentExtra[postId]) || 0) + 1;
     persistFeedEngagement();
-    closeFeedCommentSheet();
+    if (input) input.value = '';
+    setFeedCommentReplyTarget();
+    updateFeedCommentSubmitState();
+    renderFeedCommentsSheetList(postId);
     showProtoToast(replyToId ? 'Reply posted' : 'Comment posted');
     patchFeedCardEngage(postId);
   } finally {
@@ -927,15 +1150,32 @@ function patchFeedCardEngage(postId) {
     return;
   }
   const counts = feedEngagementCounts(item);
+  const likeLabel = counts.liked ? 'Unlike' : 'Like';
   const stats = card.querySelector('.feed-stats');
   if (stats) stats.outerHTML = renderFeedStatsRow(counts);
   const footer = card.querySelector('.feed-engage');
   if (footer) {
-    const likeLabel = counts.liked ? 'Liked' : 'Like';
-    footer.innerHTML = `${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked)}${feedEngageButton('iconComment', 'Comment', postId, 'comment', false)}${feedEngageButton('iconShare', 'Share', postId, 'share', false)}`;
+    const footerLike = counts.liked ? 'Liked' : 'Like';
+    footer.innerHTML = `${feedEngageButton('iconHeart', footerLike, postId, 'like', counts.liked)}${feedEngageButton('iconComment', 'Comment', postId, 'comment', false)}${feedEngageButton('iconShare', 'Share', postId, 'share', false)}`;
   }
   const commentsWrap = card.querySelector('.feed-comments');
   if (commentsWrap) commentsWrap.outerHTML = renderFeedCommentsSection(item, counts.comments, postId);
+  const igLikes = card.querySelector('.feed-ig-likes');
+  if (igLikes && counts.likes) {
+    igLikes.textContent = `${formatFeedStatCount(counts.likes)} likes`;
+  } else if (igLikes && !counts.likes) {
+    igLikes.remove();
+  }
+  const igViewComments = card.querySelector('.feed-ig-view-comments');
+  if (igViewComments && counts.comments) {
+    igViewComments.textContent = `View all ${formatFeedStatCount(counts.comments)} comments`;
+  }
+  const igFooter = card.querySelector('.feed-engage--ig');
+  if (igFooter) {
+    const commentLabel = counts.comments ? `${counts.comments} comments` : 'Comment';
+    const saveLabel = counts.saved ? 'Unsave' : 'Save';
+    igFooter.innerHTML = `${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked, { iconOnly: true })}${feedEngageButton('iconComment', commentLabel, postId, 'comment', false, { iconOnly: true })}${feedEngageButton('iconBookmark', saveLabel, postId, 'save', counts.saved, { iconOnly: true })}`;
+  }
   wireFeedEngageButtons(card);
 }
 
@@ -1032,7 +1272,7 @@ function handleFeedEngageClick(btn) {
   }
   if (kind === 'comment') {
     blurActiveInput();
-    openFeedCommentSheet(postId);
+    void openFeedCommentSheet(postId);
     return;
   }
   if (kind === 'comment-like') {
@@ -1041,13 +1281,25 @@ function handleFeedEngageClick(btn) {
     const key = `${postId}:${commentId}`;
     eng.commentLiked[key] = !eng.commentLiked[key];
     persistFeedEngagement();
-    patchFeedCardEngage(postId);
+    if (feedCommentTarget.postId === postId && !document.getElementById('feedCommentSheet')?.classList.contains('hidden')) {
+      renderFeedCommentsSheetList(postId);
+    } else {
+      patchFeedCardEngage(postId);
+    }
     return;
   }
   if (kind === 'comment-reply') {
     const parentId = btn.dataset.commentId;
     if (!parentId) return;
-    openFeedCommentSheet(postId, parentId);
+    const sheetOpen =
+      feedCommentTarget.postId === postId &&
+      !document.getElementById('feedCommentSheet')?.classList.contains('hidden');
+    if (sheetOpen) {
+      setFeedCommentReplyTarget(parentId, findFeedCommentAuthorName(postId, parentId));
+      document.getElementById('feedCommentInput')?.focus();
+    } else {
+      void openFeedCommentSheet(postId, parentId);
+    }
     return;
   }
   if (kind === 'share') {
@@ -4972,11 +5224,16 @@ function bindCreatePostUi() {
     if (!btn) return;
     handleFeedPostMoreAction(btn.dataset.feedPostMoreAction || '');
   });
+  document.getElementById('feedCommentInput')?.addEventListener('input', () => updateFeedCommentSubmitState());
   document.getElementById('feedCommentInput')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submitFeedCommentFromSheet();
     }
+  });
+  document.getElementById('feedCommentReplyCancel')?.addEventListener('click', () => {
+    setFeedCommentReplyTarget();
+    document.getElementById('feedCommentInput')?.focus();
   });
   document.getElementById('createPostInput')?.addEventListener('input', () => updateCreatePostSubmitState());
   document.getElementById('createPostInput')?.addEventListener('keydown', (e) => {

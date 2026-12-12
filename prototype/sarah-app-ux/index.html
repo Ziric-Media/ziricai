@@ -1284,18 +1284,28 @@
 
     <div class="create-post-sheet feed-comment-sheet hidden" id="feedCommentSheet" role="dialog" aria-labelledby="feedCommentTitle" aria-hidden="true">
       <div class="create-post-backdrop" data-feed-comment-close tabindex="-1"></div>
-      <div class="create-post-panel feed-comment-panel">
-        <header class="create-post-head">
+      <div class="create-post-panel feed-comment-panel feed-comment-panel--ig">
+        <header class="create-post-head feed-comment-sheet-head">
           <button type="button" class="ui-back-btn ui-back-btn--plain" data-feed-comment-close aria-label="Close">
             <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
-          <h2 id="feedCommentTitle">Write a comment</h2>
-          <button type="button" class="create-post-submit" id="feedCommentSubmit">Post</button>
+          <h2 id="feedCommentTitle">Comments</h2>
+          <span class="feed-comment-head-spacer" aria-hidden="true"></span>
         </header>
-        <div class="create-post-body feed-comment-body">
-          <img class="avatar avatar-sm create-post-avatar" data-user-avatar src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
-          <textarea class="create-post-input" id="feedCommentInput" rows="3" maxlength="2000" placeholder="Write a comment…"></textarea>
+        <div class="feed-comment-sheet-list-wrap">
+          <div class="feed-comment-sheet-list" id="feedCommentList" role="list"></div>
+          <p class="feed-comment-sheet-empty hidden" id="feedCommentEmpty">No comments yet. Start the conversation.</p>
+          <p class="feed-comment-sheet-loading hidden" id="feedCommentLoading">Loading comments…</p>
         </div>
+        <div class="feed-comment-reply-bar hidden" id="feedCommentReplyBar">
+          <span id="feedCommentReplyLabel">Replying to someone</span>
+          <button type="button" class="feed-comment-reply-cancel" id="feedCommentReplyCancel" aria-label="Cancel reply">×</button>
+        </div>
+        <footer class="feed-comment-sheet-compose">
+          <img class="avatar avatar-sm feed-comment-sheet-compose-avatar" data-user-avatar src="assets/sarah-avatar.svg" alt="" width="36" height="36" />
+          <textarea class="feed-comment-sheet-input" id="feedCommentInput" rows="1" maxlength="2000" placeholder="Add a comment…" aria-label="Add a comment"></textarea>
+          <button type="button" class="feed-comment-sheet-post" id="feedCommentSubmit" aria-disabled="true">Post</button>
+        </footer>
       </div>
     </div>
 

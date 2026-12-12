@@ -20,6 +20,7 @@ import {
     updateConsumerStatusPost,
     deleteConsumerStatusPost,
     createStatusFeedComment,
+    listStatusFeedComments,
     listConsumerPostsByAuthor,
     listMergedPublicStatusFeed,
     reactToConsumerStatusPost,
@@ -180,6 +181,17 @@ export function mountNetworkPresenceRoutes(app, deps = {}) {
             res.json({ ok: true, data: result });
         } catch (err) {
             fail(res, err, "POST_FAILED");
+        }
+    });
+
+    app.get("/api/network/v1/status-posts/:postId/comments", consumerGuard, async (req, res) => {
+        try {
+            const postId = String(req.params.postId || "");
+            const limit = Number(req.query?.limit) || 200;
+            const comments = await listStatusFeedComments(postId, { limit });
+            res.json({ ok: true, data: { comments } });
+        } catch (err) {
+            fail(res, err, "COMMENT_FAILED");
         }
     });
 

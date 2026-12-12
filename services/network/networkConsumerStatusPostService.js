@@ -260,6 +260,43 @@ async function assertPublishedFeedPost(postId) {
  * @param {string} uid
  * @param {{ body?: string, parentCommentId?: string }} input
  */
+/**
+ * @param {string} postId
+ * @param {{ limit?: number }} opts
+ */
+export async function listStatusFeedComments(postId, { limit = 200 } = {}) {
+    const id = String(postId || "").trim();
+    await assertPublishedFeedPost(id);
+    const max = Math.min(Math.max(Number(limit) || 200, 1), 500);
+    const rows = await commentsCol.list({ limit: 2000 });
+    const filtered = rows
+        .filter((r) => r?.postId === id)
+        .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
+        .slice(0, max);
+    const authorCache = new Map();
+    const out = [];
+    for (const row of filtered) {
+        let meta = authorCache.get(row.authorUid);
+        if (!meta && row.authorUid) {
+            meta = await authorPublicFields(row.authorUid).catch(() => ({
+                authorName: "Member",
+                authorPhotoUrl: null,
+            }));
+            authorCache.set(row.authorUid, meta);
+        }
+        out.push({
+            commentId: row.commentId,
+            postId: row.postId,
+            body: row.body || "",
+            parentCommentId: row.parentCommentId || null,
+            createdAt: row.createdAt,
+            authorName: meta?.authorName || "Member",
+            authorPhotoUrl: meta?.authorPhotoUrl || null,
+        });
+    }
+    return out;
+}
+
 export async function createStatusFeedComment(postId, uid, input = {}) {
     const body = String(input?.body || "").trim().slice(0, 500);
     if (!body) throw err(400, "COMMENT_EMPTY", "Write a comment.");
