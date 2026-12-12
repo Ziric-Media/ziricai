@@ -1152,10 +1152,19 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
       statusFeedLive.loadingMore = false;
       statusFeedLive.loaded = true;
       if (res.error) {
-        statusFeedLive.error = res.error || 'Request failed';
+        const hadPosts = Boolean(liveStatusPosts?.length);
+        const transient =
+          res.code === 'TIMEOUT' ||
+          /connection lost|server is slow|timed out|network error|taking longer/i.test(String(res.error || ''));
         if (res.status === 401 || res.code === 'UNAUTHORIZED') {
           resetLiveStatusFeedCache();
+          return;
         }
+        if (hadPosts && transient) {
+          statusFeedLive.error = '';
+          return;
+        }
+        statusFeedLive.error = res.error || 'Request failed';
         if (!loadMore) liveStatusPosts = null;
         return;
       }
@@ -1549,9 +1558,11 @@ function renderFeedCard(item, { instagram = true } = {}) {
   const mediaSrc = item.video || item.image;
   let media = '';
   if (item.video) {
-    media = `<div class="feed-media feed-media--video"><video src="${escapeHtml(prototypeAsset(item.video))}" controls playsinline preload="metadata"></video></div>`;
+    const videoSrc = escapeHtml(resolveFeedMediaSrc(item.video) || prototypeAsset(item.video));
+    media = `<div class="feed-media feed-media--video"><video src="${videoSrc}" controls playsinline preload="metadata"></video></div>`;
   } else if (item.image) {
-    media = `<div class="feed-media"><img src="${escapeHtml(prototypeAsset(item.image))}" alt="" loading="lazy" referrerpolicy="no-referrer" ${profileImgOnError(item.imageFallback || '')} /></div>`;
+    const imgSrc = escapeHtml(resolveFeedMediaSrc(item.image) || prototypeAsset(item.image));
+    media = `<div class="feed-media"><img src="${imgSrc}" alt="" loading="lazy" referrerpolicy="no-referrer" ${profileImgOnError(item.imageFallback || '')} /></div>`;
   }
   const bodyBlock = item.body
     ? `<p class="feed-card-body text-post">${escapeHtml(item.body)}</p>`
@@ -9156,6 +9167,19 @@ function getCompanyProducts(company) {
   ];
 }
 
+function sameOriginApiPath(u) {
+  const origin = window.location.origin;
+  const apiHosts = new Set([
+    window.location.hostname,
+    'ziricai-production.up.railway.app',
+    'localhost',
+    '127.0.0.1',
+  ]);
+  if (!u.pathname.startsWith('/api/')) return null;
+  if (!apiHosts.has(u.hostname)) return null;
+  return `${origin}${u.pathname}${u.search}`;
+}
+
 /** Chat media + listing paths proxied on sarah.ziricai.com */
 function resolveApiMediaUrl(url) {
   const raw = String(url || '').trim();
@@ -9163,22 +9187,25 @@ function resolveApiMediaUrl(url) {
   try {
     const u = new URL(raw, window.location.origin);
     if (u.pathname.includes('/api/chat/media/') && u.pathname.includes('/content')) {
-      return `${window.location.origin}${u.pathname}`;
+      return sameOriginApiPath(u) || `${window.location.origin}${u.pathname}${u.search}`;
     }
     if (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.includes('/content')) {
-      return `${window.location.origin}${u.pathname}${u.search}`;
+      return sameOriginApiPath(u) || `${window.location.origin}${u.pathname}${u.search}`;
     }
+    const proxied = sameOriginApiPath(u);
+    if (proxied) return proxied;
   } catch {
     // ignore
   }
-  if (raw.startsWith('/api/chat/media/')) {
-    const path = raw.split('?')[0];
-    return `${window.location.origin}${path}`;
-  }
-  if (raw.startsWith('/api/network/v1/listing-media/')) {
+  if (raw.startsWith('/api/chat/media/') || raw.startsWith('/api/network/v1/listing-media/')) {
     return `${window.location.origin}${raw}`;
   }
   return raw;
+}
+
+function resolveFeedMediaSrc(url) {
+  const resolved = resolveApiMediaUrl(url);
+  return resolved || '';
 }
 
 const TENANT_MEMBER_AVATAR_FALLBACK = 'assets/sarah-avatar.svg';

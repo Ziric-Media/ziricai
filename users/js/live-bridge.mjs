@@ -129,7 +129,7 @@ export function formatSarahApiError(error) {
 }
 
 async function apiRequest(path, options = {}) {
-  const { silent = false, timeoutMs = 28000, __authRetry = false, ...fetchOptions } = options;
+  const { silent = false, timeoutMs = 28000, __authRetry = false, feedRequest = false, ...fetchOptions } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -160,7 +160,9 @@ async function apiRequest(path, options = {}) {
       err?.name === 'AbortError'
         ? 'Request timed out. Check your connection and try again.'
         : failedToFetch
-          ? 'Connection lost or the server is slow. Your post may still go through — wait a moment and refresh.'
+          ? options.feedRequest
+            ? 'Status is taking longer than usual. Pull to refresh in a moment.'
+            : 'Connection lost or the server is slow. Your post may still go through — wait a moment and refresh.'
           : raw || 'Network error';
     if (!silent) console.warn('[SarahLive]', message);
     return { error: message, code: err?.name === 'AbortError' ? 'TIMEOUT' : undefined };
@@ -1751,12 +1753,12 @@ export async function fetchChatConversations(filter = 'all') {
  * Public read: works signed out (the server only returns listed, non-suspended entries).
  */
 /** Live Status feed — tenant posts from Company Portal. */
-export async function fetchStatusFeed({ limit = 40, offset = 0 } = {}) {
+export async function fetchStatusFeed({ limit = 40, offset = 0, silent = true, timeoutMs = 60_000 } = {}) {
   const params = new URLSearchParams();
   if (limit) params.set('limit', String(limit));
   if (offset) params.set('offset', String(offset));
   const qs = params.toString() ? `?${params.toString()}` : '';
-  return apiRequest(`/api/network/v1/status-feed${qs}`);
+  return apiRequest(`/api/network/v1/status-feed${qs}`, { silent, timeoutMs, feedRequest: true });
 }
 
 export async function searchConsumers(q) {

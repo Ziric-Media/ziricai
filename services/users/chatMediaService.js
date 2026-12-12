@@ -11,9 +11,50 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /** @type {Map<string, object>} */
 const uploads = new Map();
 
+function signingSecret() {
+    return String(process.env.CHAT_MEDIA_SIGNING_SECRET || "chat-media-dev-secret");
+}
+
 function signToken(uploadId, personId, expiresAt) {
-    const secret = String(process.env.CHAT_MEDIA_SIGNING_SECRET || "chat-media-dev-secret");
-    return createHmac("sha256", secret).update(`${uploadId}:${personId}:${expiresAt}`).digest("hex");
+    return createHmac("sha256", signingSecret()).update(`${uploadId}:${personId}:${expiresAt}`).digest("hex");
+}
+
+const STATUS_FEED_MEDIA_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Long-lived token so Status feed viewers can load another user's published attachment. */
+export function signStatusFeedMediaToken(uploadId) {
+    const id = String(uploadId || "").trim();
+    const expiresAt = Math.floor((Date.now() + STATUS_FEED_MEDIA_TTL_MS) / 1000);
+    const sig = createHmac("sha256", signingSecret())
+        .update(`status-feed:${id}:${expiresAt}`)
+        .digest("hex");
+    return `${expiresAt}.${sig}`;
+}
+
+export function verifyStatusFeedMediaToken(uploadId, token) {
+    const id = String(uploadId || "").trim();
+    const raw = String(token || "").trim();
+    const dot = raw.indexOf(".");
+    if (!id || dot <= 0) return false;
+    const expiresAt = Number(raw.slice(0, dot));
+    const sig = raw.slice(dot + 1);
+    if (!expiresAt || !sig || expiresAt * 1000 < Date.now()) return false;
+    const expected = createHmac("sha256", signingSecret())
+        .update(`status-feed:${id}:${expiresAt}`)
+        .digest("hex");
+    return sig === expected;
+}
+
+export function appendStatusFeedTokenToChatMediaUrl(pathOrUrl) {
+    const trimmed = String(pathOrUrl || "").trim();
+    if (!trimmed) return trimmed;
+    const pathOnly = trimmed.split("?")[0];
+    if (!pathOnly.includes("/api/chat/media/") || !pathOnly.includes("/content")) return trimmed;
+    const match = pathOnly.match(/\/api\/chat\/media\/([^/]+)\/content/);
+    if (!match) return trimmed;
+    const uploadId = decodeURIComponent(match[1]);
+    const token = signStatusFeedMediaToken(uploadId);
+    return `${pathOnly}?token=${encodeURIComponent(token)}`;
 }
 
 /**
@@ -121,11 +162,23 @@ export function parseChatMediaTokenFromUrl(url) {
  */
 export async function getChatMediaContent(uploadId, token) {
     const id = String(uploadId || "").trim();
+    const tokenStr = String(token || "");
+    if (tokenStr && verifyStatusFeedMediaToken(id, tokenStr)) {
+        const stored = await readChatMediaBlob(id);
+        if (stored?.bytes?.length) {
+            return {
+                buffer: stored.bytes,
+                mimeType: stored.meta.mimeType,
+                fileName: stored.meta.fileName,
+            };
+        }
+        throw Object.assign(new Error("Attachment not found"), { status: 404, code: "ATTACHMENT_NOT_FOUND" });
+    }
     const record = uploads.get(id);
     if (record?.purpose) {
         throw Object.assign(new Error("Attachment not found"), { status: 404, code: "ATTACHMENT_NOT_FOUND" });
     }
-    if (token && record?.token && record.token !== token) {
+    if (tokenStr && record?.token && record.token !== tokenStr && !verifyStatusFeedMediaToken(id, tokenStr)) {
         throw Object.assign(new Error("Forbidden"), { status: 403, code: "ATTACHMENT_FORBIDDEN" });
     }
     if (record?.status === "ready" && record.buffer) {

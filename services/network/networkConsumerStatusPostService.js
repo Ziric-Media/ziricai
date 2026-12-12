@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { NETWORK_COLLECTIONS } from "../database/schema.js";
 import { createNetworkCollection } from "./networkCollectionStore.js";
 import { getConsumerProfile } from "../users/consumerProfileService.js";
-import { getUserProfile } from "../auth/authService.js";
+import { resolveConsumerPhotoUrlForUid } from "../users/consumerAvatarService.js";
+import { appendStatusFeedTokenToChatMediaUrl } from "../users/chatMediaService.js";
 import { getPublishedStatusPost, listPublicStatusFeed } from "./networkStatusPostService.js";
 
 const postsCol = createNetworkCollection(NETWORK_COLLECTIONS.CONSUMER_STATUS_POSTS);
@@ -60,15 +61,23 @@ function normPost(doc) {
     };
 }
 
+function withSignedStatusFeedMedia(post) {
+    if (!post) return post;
+    const next = { ...post };
+    if (next.imageUrl) next.imageUrl = appendStatusFeedTokenToChatMediaUrl(next.imageUrl);
+    if (next.videoUrl) next.videoUrl = appendStatusFeedTokenToChatMediaUrl(next.videoUrl);
+    return next;
+}
+
 async function authorPublicFields(uid) {
     const key = String(uid || "").trim();
     const hit = key ? authorMetaCache.get(key) : null;
     if (hit && Date.now() - hit.at < AUTHOR_META_CACHE_MS) return hit.meta;
-    const [consumer, global] = await Promise.all([getConsumerProfile(uid), getUserProfile(uid)]);
+    const consumer = await getConsumerProfile(uid).catch(() => null);
     if (!consumer) throw err(404, "CONSUMER_PROFILE_NOT_FOUND", "Sarah App profile required.");
     const name =
         String(consumer.preferredName || consumer.firstName || consumer.fullName || "Member").trim() || "Member";
-    const photoURL = global?.photoURL ? String(global.photoURL) : null;
+    const photoURL = (await resolveConsumerPhotoUrlForUid(uid)) || null;
     const meta = {
         authorName: name,
         authorPhotoUrl: photoURL,
@@ -104,7 +113,7 @@ export async function createConsumerStatusPost(uid, input = {}) {
         updatedAt: now,
     };
     await postsCol.put(postId, doc, { merge: false });
-    return { ...normPost(doc), ...authorMeta, publisherType: "user" };
+    return withSignedStatusFeedMedia({ ...normPost(doc), ...authorMeta, publisherType: "user" });
 }
 
 /**
@@ -144,9 +153,9 @@ export async function deleteConsumerStatusPost(uid, postId) {
 }
 
 export async function publicizeConsumerPost(post) {
-    if (!post?.authorUid) return post;
+    if (!post?.authorUid) return withSignedStatusFeedMedia(post);
     const meta = await authorPublicFields(post.authorUid);
-    return { ...post, ...meta, publisherType: "user" };
+    return withSignedStatusFeedMedia({ ...post, ...meta, publisherType: "user" });
 }
 
 export async function listConsumerPostsByAuthor(uid, { limit = 50 } = {}) {
@@ -187,7 +196,7 @@ export async function listConsumerPostsForPublicFeed({ limit = 40 } = {}) {
             }));
             authorCache.set(p.authorUid, meta);
         }
-        out.push({ ...p, ...meta, publisherType: "user" });
+        out.push(withSignedStatusFeedMedia({ ...p, ...meta, publisherType: "user" }));
     }
     return out;
 }
