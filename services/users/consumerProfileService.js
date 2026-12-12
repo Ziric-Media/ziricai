@@ -328,3 +328,9 @@ export async function listConsumerProfilesForPlatform({ limit: capArg = 500 } = 
     const snap = await db.collection(ROOT.USER_PROFILES).limit(cap).get();
     return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
 }
+
+/** Tests / memory mode only. */
+export function clearConsumerProfilesForPlatformTests() {
+    memoryConsumerProfiles.clear();
+    memoryConsumerPreferences.clear();
+}

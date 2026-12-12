@@ -15,6 +15,7 @@ const COPY_PATHS = [
   'js/app.js',
   'js/boot-inline.js',
   'js/live-bridge.mjs',
+  'js/consumer-registration-geo.mjs',
   'js/mock-data.js',
   'js/icons.js',
   'js/sarah-news.js',

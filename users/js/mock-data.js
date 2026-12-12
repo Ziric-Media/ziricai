@@ -240,6 +240,8 @@ window.SARAH_PROTOTYPE = {
         { label: 'Personal information', detail: 'Name, email, phone', action: 'personal-info' },
         { label: 'Login & security', detail: 'Password and sign-in', action: 'security' },
         { label: 'Sign out', detail: 'End session on this device', action: 'sign-out' },
+        { label: 'Sarah Network profile', detail: '@handle, headline, and visibility', action: 'network-profile' },
+        { label: 'Profile delegates', detail: 'Who can post on your behalf', action: 'network-delegates' },
         { label: 'Privacy controls', detail: 'Status visibility and sharing', action: 'privacy' },
         { label: 'Blocked accounts', detail: 'Accounts you have blocked', action: 'blocked' },
         { label: 'Notification preferences', detail: 'Organisations, announcements, Sarah Work, reminders', action: 'notif-prefs' },

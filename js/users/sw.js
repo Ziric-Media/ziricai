@@ -2,7 +2,7 @@
  * Sarah App PWA — precache shell; API always network.
  * Never cache /api/* or authenticated responses.
  */
-const STATIC_CACHE = 'sarah-app-static-v99';
+const STATIC_CACHE = 'sarah-app-static-v101';
 
 /** Shell only — large / lazy scripts are cached on first use via fetch handler. */
 const PRECACHE = [
@@ -21,6 +21,7 @@ const PRECACHE = [
   '/js/mock-data.js',
   '/js/app.js',
   '/js/live-bridge.mjs',
+  '/js/consumer-registration-geo.mjs',
   '/js/sarah-tasks.mjs',
   '/js/sarah-tasks-catalog.mjs',
   '/js/sarah-task-workspace.mjs',

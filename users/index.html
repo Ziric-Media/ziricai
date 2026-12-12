@@ -56,29 +56,29 @@
   <meta name="apple-mobile-web-app-title" content="Sarah" />
   <title>Sarah</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="assets/favicon.png?v=083b3a60a817-653ae0d5" type="image/png" />
+  <link rel="icon" href="assets/favicon.png?v=61518180e575-4949a798" type="image/png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/design-system.css?v=083b3a60a817-c380f4b7" />
-  <link rel="stylesheet" href="css/icons.css?v=083b3a60a817-c380f4b7" />
-  <link rel="stylesheet" href="css/app.css?v=083b3a60a817-c380f4b7" />
+  <link rel="stylesheet" href="css/design-system.css?v=61518180e575-e271c7f4" />
+  <link rel="stylesheet" href="css/icons.css?v=61518180e575-e271c7f4" />
+  <link rel="stylesheet" href="css/app.css?v=61518180e575-e271c7f4" />
   <link rel="stylesheet" href="css/sc-call.css" />
   <link rel="stylesheet" href="css/st-tasks.css" />
-  <script src="js/boot-inline.js?v=083b3a60a817-c380f4b7"></script>
-<script src="js/site-config.js?v=083b3a60a817-c380f4b7"></script>
+  <script src="js/boot-inline.js?v=61518180e575-e271c7f4"></script>
+<script src="js/site-config.js?v=61518180e575-e271c7f4"></script>
 </head>
 <body>
   <div id="appBootSplash" class="app-boot-splash" role="status" aria-live="polite" aria-busy="true" aria-label="Loading Sarah">
-    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="Sarah" width="104" height="104" decoding="async" />
+    <img class="app-boot-splash__logo sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="Sarah" width="104" height="104" decoding="async" />
     <p class="app-boot-splash__brand">Powered by ZiricAI</p>
   </div>
   <div class="app-frame">
     <!-- Welcome -->
     <section class="view" data-view="welcome">
       <div class="welcome-hero">
-        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="Sarah" width="72" height="72" /></div>
+        <div class="logo-ring"><img class="sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="Sarah" width="72" height="72" /></div>
         <h1>Sarah</h1>
         <p>Your personal AI world — discover businesses, stay in control.</p>
         <div class="welcome-features">
@@ -130,12 +130,14 @@
           <label><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" required /></label>
           <button type="submit" class="btn btn-primary" style="width:100%">Sign in</button>
         </form>
-        <form id="signUpPanel" class="auth-form hidden">
-          <label><span>First name</span><input class="input" name="firstName" type="text" placeholder="Spencer" autocomplete="given-name" required /></label>
-          <label><span>Surname</span><input class="input" name="lastName" type="text" placeholder="Mokoena" autocomplete="family-name" required /></label>
-          <label><span>Email</span><input class="input" name="email" type="email" placeholder="you@example.com" autocomplete="email" required /></label>
-          <label><span>City</span><input class="input" name="city" type="text" placeholder="Johannesburg" autocomplete="address-level2" required /></label>
-          <label><span>Country</span><input class="input" name="country" type="text" placeholder="South Africa" autocomplete="country-name" required /></label>
+        <form id="signUpPanel" class="auth-form auth-form--registration-geo hidden">
+          <label><span>Name</span><input class="input" name="firstName" type="text" placeholder="John" autocomplete="given-name" required minlength="2" /></label>
+          <label><span>Surname</span><input class="input" name="lastName" type="text" placeholder="Doe" autocomplete="family-name" required minlength="2" /></label>
+          <label><span>Email address</span><input class="input" name="email" type="email" placeholder="you@example.com" autocomplete="email" required /></label>
+          <label><span>Phone number</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+27 82 000 0000" required /></label>
+          <label><span>Country</span><select class="input" name="countryCode" data-geo="country" required></select></label>
+          <label data-geo-region-wrap hidden><span>Province / state / region</span><select class="input" name="regionCode" data-geo="region"></select></label>
+          <label><span>City</span><select class="input" name="city" data-geo="city" required disabled></select></label>
           <label><span>Password</span><input class="input" name="password" type="password" minlength="6" autocomplete="new-password" required /></label>
           <label class="consent-row">
             <input type="checkbox" name="popia" required />
@@ -154,16 +156,16 @@
         <span style="width:48px" aria-hidden="true"></span>
       </div>
       <div class="screen-body">
-        <p class="auth-live-hint" id="registerDetailsHint">Sarah uses these details to greet you and personalise help. They sync to My Knowledge when you save.</p>
+        <p class="auth-live-hint" id="registerDetailsHint">All fields are required. Sarah greets you by your first name and uses your country to tailor News and local guidance.</p>
         <p class="auth-status" id="registerDetailsStatus" role="status"></p>
-        <form id="registerDetailsForm" class="auth-form">
-          <label><span>First name</span><input class="input" name="firstName" type="text" autocomplete="given-name" required /></label>
-          <label><span>Surname</span><input class="input" name="lastName" type="text" autocomplete="family-name" required /></label>
-          <label><span>Email</span><input class="input" name="email" type="email" autocomplete="email" readonly /></label>
-          <label><span>City</span><input class="input" name="city" type="text" autocomplete="address-level2" required /></label>
-          <label><span>Country</span><input class="input" name="country" type="text" autocomplete="country-name" required /></label>
-          <label><span>Area or timezone note <span style="font-weight:400;color:var(--color-text-secondary)">(optional)</span></span><input class="input" name="locationNote" type="text" placeholder="Suburb, province, timezone…" /></label>
-          <label><span>Preferred language <span style="font-weight:400;color:var(--color-text-secondary)">(optional)</span></span><input class="input" name="preferredLanguage" type="text" placeholder="e.g. English" /></label>
+        <form id="registerDetailsForm" class="auth-form auth-form--registration-geo">
+          <label><span>Name</span><input class="input" name="firstName" type="text" placeholder="John" autocomplete="given-name" required minlength="2" /></label>
+          <label><span>Surname</span><input class="input" name="lastName" type="text" placeholder="Doe" autocomplete="family-name" required minlength="2" /></label>
+          <label><span>Email address</span><input class="input" name="email" type="email" autocomplete="email" readonly required /></label>
+          <label><span>Phone number</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+27 82 000 0000" required /></label>
+          <label><span>Country</span><select class="input" name="countryCode" data-geo="country" required></select></label>
+          <label data-geo-region-wrap hidden><span>Province / state / region</span><select class="input" name="regionCode" data-geo="region"></select></label>
+          <label><span>City</span><select class="input" name="city" data-geo="city" required disabled></select></label>
           <button type="submit" class="btn btn-primary" style="width:100%">Save and continue</button>
         </form>
       </div>
@@ -183,7 +185,7 @@
               <div class="snews-loading-visual" aria-hidden="true">
                 <div class="snews-loading-ring"></div>
                 <div class="snews-loading-ring snews-loading-ring--pulse"></div>
-                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="40" height="40" />
+                <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="40" height="40" />
               </div>
               <p class="snews-loading-title">Preparing Sarah News…</p>
               <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
@@ -363,7 +365,7 @@
               <span class="ms-ring ms-ring--outer" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--mid" aria-hidden="true"></span>
               <span class="ms-ring ms-ring--inner" aria-hidden="true"></span>
-              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="Personal Sarah" width="120" height="120" />
+              <img class="ms-avatar-main sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="Personal Sarah" width="120" height="120" />
             </div>
             <p class="ms-greeting-bubble"></p>
             <button type="button" class="st-home-entry st-home-entry--learning" id="msHomeSarahLearningCard" aria-label="Sarah Learning">
@@ -415,7 +417,7 @@
           <p class="st-tasks-learning-link"><button type="button" class="ms-link-btn" data-ms-drawer-panel="learning">Tutoring and study programmes live under Sarah Learning →</button></p>
           <div id="stWorkSurface" class="st-surface-panel" data-st-surface-panel="work">
             <article class="st-tasks-tip st-tasks-tip--module">
-              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="36" height="36" />
+              <img class="st-tasks-tip-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="36" height="36" />
               <p><strong>Sarah Tasks.</strong> General responsibilities Sarah manages for you — reminders, preparation and follow-ups.</p>
             </article>
             <p class="ms-work-quota st-quota hidden" id="msWorkQuota" role="status" hidden aria-hidden="true"></p>
@@ -975,11 +977,11 @@
                 data-profile-avatar
                 data-user-avatar
                 data-profile-kind="persona"
-                src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5"
+                src="assets/sarah-avatar.svg?v=61518180e575-4949a798"
                 alt=""
                 width="96"
                 height="96"
-                onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5';}"
+                onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=61518180e575-4949a798';}"
               />
               <button type="button" class="profile-media-upload-btn profile-media-upload-btn--avatar" id="profileAvatarUploadBtn" hidden aria-label="Change profile photo">
               <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -993,6 +995,10 @@
                 <span class="profile-public-verified" id="profilePersonaVerifiedBadge" hidden></span>
               </h1>
             </div>
+            <p class="profile-handle profile-handle--persona" id="profilePersonaHandle" hidden></p>
+            <p class="profile-bio profile-bio--headline" id="profilePersonaHeadline" hidden></p>
+            <p class="profile-bio profile-bio--public" id="profilePersonaPublicBio" hidden></p>
+            <div class="profile-network-switcher hidden" id="profileNetworkSwitcher" aria-label="Profiles on this account"></div>
             <p class="profile-public-stats" id="profileFollowerCount" aria-live="polite"></p>
             <div class="profile-follow-actions" id="profileFollowActions" hidden>
               <button type="button" class="profile-follow-btn" id="profileFollowBtn">Follow</button>
@@ -1005,7 +1011,7 @@
             </header>
             <div class="profile-status-compose profile-status-compose--hero">
               <button type="button" class="profile-status-compose-btn" data-create-post-open aria-label="Write a status update">
-                <img class="avatar avatar-sm profile-status-compose-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="44" height="44" />
+                <img class="avatar avatar-sm profile-status-compose-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="44" height="44" />
                 <span class="profile-status-compose-copy">
                   <span class="profile-status-compose-label">Write a status update</span>
                   <span class="profile-status-compose-sub">Photo, video, or text</span>
@@ -1057,11 +1063,11 @@
                     data-profile-avatar
                     data-user-avatar
                     data-profile-kind="persona"
-                    src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5"
+                    src="assets/sarah-avatar.svg?v=61518180e575-4949a798"
                     alt=""
                     width="96"
                     height="96"
-                    onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5';}"
+                    onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/sarah-avatar.svg?v=61518180e575-4949a798';}"
                   />
                   <span class="profile-prefs-avatar-edit" aria-hidden="true">
                     <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -1254,7 +1260,7 @@
           <button type="button" class="create-post-submit" id="createPostSubmit" aria-disabled="true">Post</button>
         </header>
         <div class="create-post-body">
-          <img class="avatar avatar-sm create-post-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="40" height="40" />
+          <img class="avatar avatar-sm create-post-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="40" height="40" />
           <textarea class="create-post-input" id="createPostInput" rows="4" maxlength="5000" placeholder="What do you want to share?"></textarea>
         </div>
         <div class="create-post-preview hidden" id="createPostPreview"></div>
@@ -1303,7 +1309,7 @@
           <button type="button" class="feed-comment-reply-cancel" id="feedCommentReplyCancel" aria-label="Cancel reply">×</button>
         </div>
         <footer class="feed-comment-sheet-compose">
-          <img class="avatar avatar-sm feed-comment-sheet-compose-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="36" height="36" />
+          <img class="avatar avatar-sm feed-comment-sheet-compose-avatar" data-user-avatar src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="36" height="36" />
           <textarea class="feed-comment-sheet-input" id="feedCommentInput" rows="1" maxlength="2000" placeholder="Add a comment…" aria-label="Add a comment"></textarea>
           <button type="button" class="feed-comment-sheet-post" id="feedCommentSubmit" aria-disabled="true">Post</button>
         </footer>
@@ -1370,7 +1376,7 @@
           <span class="nav-sarah-app-ring nav-sarah-app-ring--outer"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--mid"></span>
           <span class="nav-sarah-app-ring nav-sarah-app-ring--inner"></span>
-          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="22" height="22" decoding="async" />
+          <img class="nav-sarah-app-icon sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="22" height="22" decoding="async" />
         </span>
       </span>
       My Sarah
@@ -1407,16 +1413,17 @@
       }
     }
     </script>
-  <script src="js/ziricai-config.js?v=083b3a60a817-c380f4b7"></script>
-  <script type="module" src="js/live-bridge.mjs?v=083b3a60a817-c380f4b7"></script>
+  <script src="js/ziricai-config.js?v=61518180e575-e271c7f4"></script>
+  <script type="module" src="js/live-bridge.mjs?v=61518180e575-e271c7f4"></script>
+  <script type="module" src="js/consumer-registration-geo.mjs"></script>
   <!-- Classic scripts (mock UI works on file://; live Sarah needs http + API) -->
-  <script src="js/icons.js?v=083b3a60a817-c380f4b7"></script>
-  <script src="js/mock-data.js?v=083b3a60a817-c380f4b7"></script>
-  <script src="js/thread-rich-text.js?v=083b3a60a817-c380f4b7"></script>
-  <script src="js/sarah-behavior-options.js?v=083b3a60a817-c380f4b7"></script>
-  <script src="js/sarah-news.js?v=083b3a60a817-c380f4b7"></script>
+  <script src="js/icons.js?v=61518180e575-e271c7f4"></script>
+  <script src="js/mock-data.js?v=61518180e575-e271c7f4"></script>
+  <script src="js/thread-rich-text.js?v=61518180e575-e271c7f4"></script>
+  <script src="js/sarah-behavior-options.js?v=61518180e575-e271c7f4"></script>
+  <script src="js/sarah-news.js?v=61518180e575-e271c7f4"></script>
   <script src="js/vox-pronunciation.js"></script>
-  <script src="js/app.js?v=083b3a60a817-c380f4b7"></script>
+  <script src="js/app.js?v=61518180e575-e271c7f4"></script>
   <script defer>
     (function () {
       if (!('serviceWorker' in navigator)) return;
@@ -1483,7 +1490,7 @@
       <div class="psi-narration-avatar-stage" id="psiNarrationAvatarStage">
         <span class="psi-narration-ring psi-narration-ring--a" aria-hidden="true"></span>
         <span class="psi-narration-ring psi-narration-ring--b" aria-hidden="true"></span>
-        <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=083b3a60a817-653ae0d5" alt="" width="120" height="120" decoding="async" />
+        <img class="psi-narration-avatar sarah-brand-img" src="assets/sarah-avatar.svg?v=61518180e575-4949a798" alt="" width="120" height="120" decoding="async" />
       </div>
       <div class="psi-narration-preparing hidden" id="psiNarrationLoading" role="status" aria-live="polite">
         <div class="psi-narration-preparing-eq" aria-hidden="true">

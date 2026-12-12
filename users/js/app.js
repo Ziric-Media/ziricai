@@ -35,7 +35,13 @@ const {
 const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) || '';
 const STATUS_FEED_SHUFFLE_MS = 30 * 60 * 1000;
 let activeProfileViewUid = null;
+let activeProfileViewHandle = null;
 let publicProfileViewCache = null;
+let publicNetworkPersonCache = null;
+let publicNetworkPersonPromise = null;
+let networkPersonProfileCache = null;
+let networkPersonProfilePromise = null;
+let accountNetworkProfilesCache = null;
 let publicProfileViewPromise = null;
 
 function viewerConsumerPlatformVerified() {
@@ -729,6 +735,31 @@ function statusPostTimeLabel(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+/** Facebook-style timestamp directly under the author name. */
+function feedPostTimeUnderName(item) {
+  const iso = item?.publishedAt || item?.createdAt || null;
+  if (iso) {
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime())) {
+      const now = new Date();
+      const timePart = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      if (d.toDateString() === now.toDateString()) return timePart;
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (d.toDateString() === yesterday.toDateString()) return `Yesterday at ${timePart}`;
+      return d.toLocaleString(undefined, {
+        month: 'long',
+        day: 'numeric',
+        year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    }
+  }
+  const fallback = String(item?.time || '').trim();
+  return fallback || 'Just now';
+}
+
 function mapLivePreviewComments(preview) {
   return (preview || []).map((c) => ({
     id: c.commentId,
@@ -781,6 +812,7 @@ function mapLiveStatusPost(p) {
           : resolveApiMediaUrl(p.authorPhotoUrl) || null
         : null,
       time: statusPostTimeLabel(p.publishedAt || p.createdAt),
+      publishedAt: p.publishedAt || p.createdAt || null,
       tab: 'for-you',
       sponsored: false,
       verified:
@@ -799,6 +831,7 @@ function mapLiveStatusPost(p) {
     video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
     avatar: p.logoUrl ? resolveListingMediaUrl(p.logoUrl) : null,
     time: statusPostTimeLabel(p.createdAt),
+    publishedAt: p.publishedAt || p.createdAt || null,
     tab: 'for-you',
     sponsored: Boolean(p.boosted),
     verified: true,
@@ -1509,7 +1542,9 @@ function renderFeedCard(item, { instagram = true } = {}) {
   const likeLabel = counts.liked ? 'Unlike' : 'Like';
   const commentLabel = counts.comments ? `${counts.comments} comments` : 'Comment';
   const saveLabel = counts.saved ? 'Unsave' : 'Save';
-  const timeMeta = instagram ? escapeHtml(item.time || '') : `${escapeHtml(item.time)}${item.authorType ? ` · ${escapeHtml(item.authorType)}` : ''}`;
+  const timeMeta = instagram
+    ? escapeHtml(feedPostTimeUnderName(item))
+    : `${escapeHtml(item.time)}${item.authorType ? ` · ${escapeHtml(item.authorType)}` : ''}`;
   const captionBlock =
     item.body && (mediaSrc || instagram)
       ? `<p class="feed-card-caption text-post"><strong>${escapeHtml(item.author)}</strong> ${escapeHtml(item.body)}</p>`
@@ -1531,6 +1566,7 @@ function renderFeedCard(item, { instagram = true } = {}) {
           <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
+            <div class="feed-card-time text-timestamp feed-card-time--under-name">${timeMeta}</div>
           </div>
           ${moreBtn}
         </header>
@@ -1551,7 +1587,7 @@ function renderFeedCard(item, { instagram = true } = {}) {
           <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
-            <div class="feed-card-time text-timestamp">${timeMeta}</div>
+            <div class="feed-card-time text-timestamp feed-card-time--under-name">${timeMeta}</div>
           </div>
           ${moreBtn}
         </header>
@@ -3438,6 +3474,20 @@ function parseLocationHash() {
       profileViewUid: null,
     };
   }
+  if (raw.startsWith('profile/h/')) {
+    const profileViewHandle = decodeURIComponent(raw.slice('profile/h/'.length).split('/')[0] || '')
+      .trim()
+      .toLowerCase();
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: 'persona',
+      profilePanel: 'public',
+      profileViewUid: null,
+      profileViewHandle: profileViewHandle || null,
+    };
+  }
   if (raw.startsWith('profile/u/')) {
     const profileViewUid = decodeURIComponent(raw.slice('profile/u/'.length).split('/')[0] || '').trim();
     return {
@@ -3447,6 +3497,7 @@ function parseLocationHash() {
       profileKind: 'persona',
       profilePanel: 'public',
       profileViewUid: profileViewUid || null,
+      profileViewHandle: null,
     };
   }
   if (raw.startsWith('profile/') && !raw.startsWith('profile/business')) {
@@ -4643,6 +4694,7 @@ function buildUserFeedPost(body, media) {
     verified: viewerConsumerPlatformVerified(),
     avatar: getEffectiveUserAvatar(),
     time: 'Just now',
+    publishedAt: new Date().toISOString(),
     body: body || '',
     image: media?.type === 'image' ? media.dataUrl : null,
     video: media?.type === 'video' ? media.dataUrl : null,
@@ -4805,6 +4857,7 @@ function prependOptimisticStatusPost({ text, media }) {
     likes: 0,
     comments: 0,
     time: 'Just now',
+    publishedAt: new Date().toISOString(),
     tab: 'for-you',
     sponsored: false,
     verified: false,
@@ -6163,8 +6216,13 @@ function consumerDisplayFirstName(profile) {
 
 function consumerRegistrationComplete(profile) {
   if (!profile) return false;
-  if (profile.onboardingCompletedAt) return true;
-  const required = ['firstName', 'lastName', 'city', 'country'];
+  if (profile.onboardingCompletedAt) {
+    const legacy = ['firstName', 'lastName', 'city', 'country'].every((key) =>
+      String(profile[key] || '').trim()
+    );
+    if (legacy) return true;
+  }
+  const required = ['firstName', 'lastName', 'phone', 'city', 'country', 'countryCode'];
   return required.every((key) => String(profile[key] || '').trim());
 }
 
@@ -6237,11 +6295,68 @@ function populateRegisterDetailsForm(profile) {
       window.SarahLive?.getConsumerProfile?.()?.email ||
       ''
   );
-  set('city', profile.city || '');
-  set('country', profile.country || '');
-  const local = loadPersonalIdentity();
-  set('locationNote', local.locationNote || '');
-  set('preferredLanguage', local.preferredLanguage || '');
+  set('phone', profile.phone || '');
+}
+
+function ensureSignUpGeoPickers() {
+  const form = document.getElementById('signUpPanel');
+  if (!form) return;
+  void window.SarahRegistrationGeo?.bindConsumerRegistrationGeo?.(form, {});
+}
+
+function buildConsumerRegistrationPatch(validated) {
+  return {
+    firstName: validated.firstName,
+    lastName: validated.lastName,
+    preferredName: validated.firstName,
+    fullName: [validated.firstName, validated.lastName].join(' ').trim(),
+    phone: validated.phone,
+    countryCode: validated.countryCode,
+    country: validated.country,
+    regionCode: validated.regionCode || null,
+    region: validated.region || null,
+    city: validated.city,
+    onboardingCompletedAt: new Date().toISOString(),
+    locale: navigator.language || undefined,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
+async function saveConsumerRegistrationFromForm(form, { statusEl } = {}) {
+  const setStatus = (msg) => {
+    if (statusEl) statusEl.textContent = msg || '';
+  };
+  if (!window.SarahLive?.patchConsumerProfile) {
+    setStatus('Live API is required to save your details.');
+    return { error: 'Live API unavailable' };
+  }
+  const validated = window.SarahRegistrationGeo?.validateConsumerRegistrationForm?.(form);
+  if (!validated?.ok) {
+    setStatus(validated?.error || 'Please complete all required fields.');
+    return { error: validated?.error };
+  }
+  setStatus('Saving…');
+  const session = await window.SarahLive.waitForLiveSession?.(12000);
+  if (session?.error) {
+    setStatus(session.error);
+    return { error: session.error };
+  }
+  const ready = await window.SarahLive.ensureConsumerReady?.();
+  if (ready?.error) {
+    setStatus(ready.error);
+    return { error: ready.error };
+  }
+  await window.SarahLive.ensureFreshAuthToken?.();
+  const res = await window.SarahLive.patchConsumerProfile(buildConsumerRegistrationPatch(validated));
+  if (res.error) {
+    setStatus(res.error);
+    return { error: res.error };
+  }
+  const profile = res.data?.profile || window.SarahLive.getConsumerProfile();
+  applyConsumerProfileToUi(profile);
+  await syncConsumerProfileToPersonalKnowledge(profile, { preferredLanguage: navigator.language || '' });
+  setStatus('');
+  return { profile };
 }
 
 function renderRegisterDetails() {
@@ -6255,6 +6370,13 @@ function renderRegisterDetails() {
     return;
   }
   populateRegisterDetailsForm(profile);
+  const regForm = document.getElementById('registerDetailsForm');
+  void window.SarahRegistrationGeo?.bindConsumerRegistrationGeo?.(regForm, {
+    country: profile.country,
+    countryCode: profile.countryCode,
+    regionCode: profile.regionCode,
+    city: profile.city,
+  });
   const statusEl = document.getElementById('registerDetailsStatus');
   if (statusEl) statusEl.textContent = '';
   if (window.SarahLive?.ensureConsumerReady) {
@@ -17580,9 +17702,12 @@ async function refreshCompanyFollowerCountFromServer(companyId) {
   if (isCompanyFollowed(id) && Number(fc) < 1) setCompanyFollowerCount(id, 1);
 }
 
-function profileHashFor(kind, panel, viewUid = null) {
+function profileHashFor(kind, panel, viewUid = null, viewHandle = null) {
   const pub = panel !== 'account';
   if (kind === 'business') return pub ? 'profile/business' : 'profile/business/account';
+  if (pub && viewHandle && String(viewHandle).trim()) {
+    return `profile/h/${encodeURIComponent(String(viewHandle).trim().toLowerCase())}`;
+  }
   if (pub && viewUid && String(viewUid).trim()) {
     return `profile/u/${encodeURIComponent(String(viewUid).trim())}`;
   }
@@ -17591,8 +17716,333 @@ function profileHashFor(kind, panel, viewUid = null) {
 
 function isOwnPersonaProfileView() {
   const uid = getViewerUid();
+  if (activeProfileViewHandle) return false;
   if (!activeProfileViewUid) return true;
   return Boolean(uid && String(activeProfileViewUid) === String(uid));
+}
+
+function networkPersonLiveActive() {
+  return Boolean(statusFeedLiveMode() && window.SarahLive?.isSignedIn?.());
+}
+
+function invalidateNetworkPersonProfileCache() {
+  networkPersonProfileCache = null;
+  networkPersonProfilePromise = null;
+  accountNetworkProfilesCache = null;
+}
+
+async function ensureNetworkPersonProfile() {
+  if (!networkPersonLiveActive() || !window.SarahLive?.fetchPersonNetworkProfile) return null;
+  if (networkPersonProfileCache) return networkPersonProfileCache;
+  if (networkPersonProfilePromise) return networkPersonProfilePromise;
+  networkPersonProfilePromise = (async () => {
+    const res = await window.SarahLive.fetchPersonNetworkProfile();
+    if (res?.error) return null;
+    networkPersonProfileCache = res.profile || null;
+    return networkPersonProfileCache;
+  })().finally(() => {
+    networkPersonProfilePromise = null;
+  });
+  return networkPersonProfilePromise;
+}
+
+async function ensureAccountNetworkProfiles() {
+  if (!networkPersonLiveActive() || !window.SarahLive?.fetchAccountNetworkProfiles) return [];
+  if (accountNetworkProfilesCache) return accountNetworkProfilesCache;
+  const res = await window.SarahLive.fetchAccountNetworkProfiles();
+  accountNetworkProfilesCache = res?.error ? [] : res.profiles || [];
+  return accountNetworkProfilesCache;
+}
+
+async function ensurePublicNetworkPerson(handle) {
+  const h = String(handle || '').trim().replace(/^@+/, '').toLowerCase();
+  if (!h || !window.SarahLive?.fetchPublicPersonByHandle) return null;
+  if (publicNetworkPersonCache?.handle === h) return publicNetworkPersonCache;
+  if (publicNetworkPersonPromise) return publicNetworkPersonPromise;
+  publicNetworkPersonPromise = (async () => {
+    const res = await window.SarahLive.fetchPublicPersonByHandle(h);
+    if (res?.error) return null;
+    const person = res.person ? { ...res.person, handle: h } : null;
+    if (person) publicNetworkPersonCache = person;
+    return person;
+  })().finally(() => {
+    publicNetworkPersonPromise = null;
+  });
+  return publicNetworkPersonPromise;
+}
+
+const NETWORK_VISIBILITY_OPTIONS = [
+  { value: 'public', label: 'Everyone' },
+  { value: 'followers', label: 'Followers' },
+  { value: 'connections', label: 'Connections' },
+  { value: 'private', label: 'Only me' },
+];
+
+function networkVisibilityLabel(value) {
+  return NETWORK_VISIBILITY_OPTIONS.find((o) => o.value === value)?.label || value || 'Everyone';
+}
+
+function renderProfilePersonaNetworkFields({ ownProfile, networkProfile, publicPerson }) {
+  const handleEl = document.getElementById('profilePersonaHandle');
+  const headlineEl = document.getElementById('profilePersonaHeadline');
+  const publicBioEl = document.getElementById('profilePersonaPublicBio');
+
+  let handle = null;
+  let headline = null;
+  let bio = null;
+  if (publicPerson) {
+    handle = publicPerson.handle;
+    headline = publicPerson.headline;
+    bio = publicPerson.bio;
+  } else if (networkProfile) {
+    handle = networkProfile.handle;
+    headline = networkProfile.headline;
+    bio = networkProfile.bio;
+  }
+
+  if (handleEl) {
+    if (ownProfile && networkPersonLiveActive() && !handle) {
+      handleEl.hidden = false;
+      handleEl.innerHTML =
+        '<button type="button" class="profile-handle--cta" id="profilePersonaClaimHandle">Claim your @handle on Sarah Network</button>';
+      handleEl.querySelector('#profilePersonaClaimHandle')?.addEventListener('click', () => openNetworkProfileEditorSheet());
+    } else if (handle) {
+      handleEl.hidden = false;
+      handleEl.textContent = `@${handle}`;
+      handleEl.classList.remove('profile-handle--cta');
+    } else {
+      handleEl.hidden = true;
+      handleEl.textContent = '';
+    }
+  }
+  if (headlineEl) {
+    const text = headline ? String(headline).trim() : '';
+    headlineEl.textContent = text;
+    headlineEl.hidden = !text;
+  }
+  if (publicBioEl) {
+    const text = bio ? String(bio).trim() : '';
+    publicBioEl.textContent = text;
+    publicBioEl.hidden = !text;
+  }
+}
+
+async function renderProfileNetworkSwitcher() {
+  const host = document.getElementById('profileNetworkSwitcher');
+  if (!host) return;
+  if (!isOwnPersonaProfileView() || !networkPersonLiveActive()) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  const profiles = await ensureAccountNetworkProfiles();
+  const delegates = profiles.filter((p) => p.relationship === 'delegate');
+  if (!delegates.length) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  host.classList.remove('hidden');
+  const chips = [
+    `<button type="button" class="profile-network-chip is-active" data-profile-chip="person">My profile</button>`,
+    ...delegates.map(
+      (p) =>
+        `<button type="button" class="profile-network-chip profile-network-chip--delegate" data-profile-chip="${escapeHtml(p.snId)}" data-profile-kind="${escapeHtml(p.kind || 'person')}">${
+          p.handle ? `@${escapeHtml(p.handle)}` : escapeHtml(p.displayName || 'Delegated')
+        } <span aria-hidden="true">· delegate</span></button>`
+    ),
+  ];
+  host.innerHTML = chips.join('');
+  host.querySelectorAll('[data-profile-chip]').forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', () => {
+      const chip = btn.dataset.profileChip;
+      if (chip === 'person') {
+        activeProfileViewHandle = null;
+        activeProfileViewUid = null;
+        publicNetworkPersonCache = null;
+        location.hash = 'profile';
+        return;
+      }
+      if (btn.dataset.profileKind === 'org') {
+        showProtoToast('Open Company Portal to manage this organisation profile.');
+        goHomePanelOrganisations();
+        return;
+      }
+      showProtoToast('Delegated person profiles use the same @handle as the owner on Sarah Network.');
+    });
+  });
+}
+
+function goHomePanelOrganisations() {
+  setRoute('home');
+  setMySarahPanel('organisations');
+  closeMsDrawer();
+}
+
+function openNetworkProfileEditorSheet() {
+  if (!networkPersonLiveActive()) {
+    showProtoToast('Sign in to edit your Sarah Network profile.');
+    return;
+  }
+  void (async () => {
+    const current = (await ensureNetworkPersonProfile()) || {};
+    const vis = current.visibilityDefaults || {};
+    const fieldsHtml = ['headline', 'bio', 'location']
+      .map(
+        (key) => `<label for="net-vis-${key}">${key === 'location' ? 'City & country' : key.charAt(0).toUpperCase() + key.slice(1)} visibility</label>
+        <select id="net-vis-${key}" data-vis-key="${key}">
+          ${NETWORK_VISIBILITY_OPTIONS.map(
+            (o) => `<option value="${o.value}" ${(vis[key] || 'public') === o.value ? 'selected' : ''}>${o.label}</option>`
+          ).join('')}
+        </select>`
+      )
+      .join('');
+    openProfileAccountDetailSheet(
+      'Sarah Network profile',
+      `<form class="profile-network-form" id="networkProfileForm">
+        <p class="profile-network-hint">One profile for personal and public presence — control what others see with visibility.</p>
+        <label for="net-handle">@handle</label>
+        <input type="text" id="net-handle" autocomplete="username" value="${escapeHtml(current.handle || '')}" placeholder="e.g. alex_jhb" />
+        <p class="profile-network-hint">3–30 characters: letters, numbers, underscores.</p>
+        <label for="net-headline">Headline</label>
+        <input type="text" id="net-headline" maxlength="120" value="${escapeHtml(current.headline || '')}" />
+        <label for="net-bio">Bio</label>
+        <textarea id="net-bio" maxlength="2000">${escapeHtml(current.bio || '')}</textarea>
+        <h3 style="font-size:14px;margin:16px 0 8px;">Default visibility</h3>
+        ${fieldsHtml}
+      </form>`,
+      {
+        primaryLabel: 'Save',
+        onPrimary: () => void saveNetworkProfileFromSheet(),
+      }
+    );
+  })();
+}
+
+async function saveNetworkProfileFromSheet() {
+  const handleInput = document.getElementById('net-handle');
+  const headline = document.getElementById('net-headline')?.value?.trim() ?? '';
+  const bio = document.getElementById('net-bio')?.value?.trim() ?? '';
+  const visibilityDefaults = {};
+  document.querySelectorAll('#networkProfileForm [data-vis-key]').forEach((sel) => {
+    visibilityDefaults[sel.dataset.visKey] = sel.value;
+  });
+  if (!window.SarahLive?.patchPersonNetworkProfile) return;
+  const patchRes = await window.SarahLive.patchPersonNetworkProfile({
+    headline: headline || null,
+    bio: bio || null,
+    visibilityDefaults,
+  });
+  if (patchRes?.error) {
+    showProtoToast(formatSarahLiveError(patchRes) || patchRes.error);
+    return;
+  }
+  networkPersonProfileCache = patchRes.profile || networkPersonProfileCache;
+  const newHandle = handleInput?.value?.trim();
+  const prior = networkPersonProfileCache?.handle;
+  if (newHandle && newHandle.replace(/^@+/, '').toLowerCase() !== String(prior || '').toLowerCase()) {
+    const claimRes = await window.SarahLive.claimPersonNetworkHandle(newHandle);
+    if (claimRes?.error) {
+      showProtoToast(formatSarahLiveError(claimRes) || claimRes.error);
+    } else {
+      networkPersonProfileCache = claimRes.profile || networkPersonProfileCache;
+      accountNetworkProfilesCache = null;
+      showProtoToast(`Your handle is @${claimRes.handle || newHandle}`);
+    }
+  } else {
+    showProtoToast('Network profile saved.');
+  }
+  renderProfilePersona(activeProfilePanel);
+}
+
+function formatSarahLiveError(res) {
+  if (!res) return '';
+  if (res.error && typeof res.error === 'object') return res.error.message || res.error.code || '';
+  return String(res.error || res.message || '');
+}
+
+function openNetworkDelegatesSheet() {
+  if (!networkPersonLiveActive()) {
+    showProtoToast('Sign in to manage profile delegates.');
+    return;
+  }
+  void (async () => {
+    const pack = (await window.SarahLive.fetchNetworkDelegations()) || {};
+    if (pack.error) {
+      showProtoToast(formatSarahLiveError(pack) || pack.error);
+      return;
+    }
+    const me = (await ensureNetworkPersonProfile()) || {};
+    const granted = pack.granted || [];
+    const received = pack.received || [];
+    const grantRows = granted.length
+      ? granted
+          .map(
+            (d) =>
+              `<li><strong>${escapeHtml((d.roles || []).join(', '))}</strong> · ${escapeHtml(d.granteeUid || '')}
+                <button type="button" class="ms-link-btn" data-revoke-delegation="${escapeHtml(d.delegationId)}">Revoke</button></li>`
+          )
+          .join('')
+      : '<li>No active delegates.</li>';
+    const receivedRows = received.length
+      ? received
+          .map(
+            (d) =>
+              `<li><strong>${escapeHtml((d.roles || []).join(', '))}</strong> on ${escapeHtml(d.targetSnId || '')}</li>`
+          )
+          .join('')
+      : '<li>No delegated access.</li>';
+    openProfileAccountDetailSheet(
+      'Profile delegates',
+      `<p class="profile-network-hint">Delegates can act on your behalf (posting and inbox scopes ship in later phases).</p>
+      <h3 style="font-size:14px;">People you trust</h3>
+      <ul class="profile-prefs-list">${grantRows}</ul>
+      <h3 style="font-size:14px;">Access you hold for others</h3>
+      <ul class="profile-prefs-list">${receivedRows}</ul>
+      <form class="profile-network-form" id="networkDelegateForm">
+        <label for="net-delegate-uid">Grantee user id</label>
+        <input type="text" id="net-delegate-uid" placeholder="Firebase uid of manager" />
+        <label><input type="checkbox" id="net-delegate-profile" checked /> Profile delegate (post on my behalf)</label>
+        <label><input type="checkbox" id="net-delegate-inbox" /> Inbox delegate</label>
+      </form>`,
+      {
+        primaryLabel: 'Add delegate',
+        onPrimary: () => void saveNetworkDelegateFromSheet(me.snId),
+      }
+    );
+    document.querySelectorAll('[data-revoke-delegation]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-revoke-delegation');
+        const res = await window.SarahLive.revokeNetworkDelegation(id);
+        if (res?.error) showProtoToast(formatSarahLiveError(res) || res.error);
+        else {
+          showProtoToast('Delegate removed.');
+          openNetworkDelegatesSheet();
+        }
+      });
+    });
+  })();
+}
+
+async function saveNetworkDelegateFromSheet(targetSnId) {
+  const granteeUid = document.getElementById('net-delegate-uid')?.value?.trim();
+  const roles = [];
+  if (document.getElementById('net-delegate-profile')?.checked) roles.push('profile_delegate');
+  if (document.getElementById('net-delegate-inbox')?.checked) roles.push('inbox_delegate');
+  if (!granteeUid) {
+    showProtoToast('Enter the grantee user id.');
+    return;
+  }
+  const res = await window.SarahLive.createNetworkDelegation({ targetSnId, granteeUid, roles });
+  if (res?.error) {
+    showProtoToast(formatSarahLiveError(res) || res.error);
+    return;
+  }
+  showProtoToast('Delegate added.');
+  accountNetworkProfilesCache = null;
+  openNetworkDelegatesSheet();
 }
 
 async function ensurePublicProfileView(uid) {
@@ -17640,7 +18090,17 @@ function setProfileKind(kind, opts) {
   saveProfileKind(k);
   const preserve = opts && opts.preservePanel;
   if (!preserve) activeProfilePanel = 'public';
-  const hash = profileHashFor(k, activeProfilePanel, isOwnPersonaProfileView() ? null : activeProfileViewUid);
+  if (k === 'persona' && !opts?.keepView) {
+    activeProfileViewUid = null;
+    activeProfileViewHandle = null;
+    publicNetworkPersonCache = null;
+  }
+  const hash = profileHashFor(
+    k,
+    activeProfilePanel,
+    isOwnPersonaProfileView() ? null : activeProfileViewUid,
+    isOwnPersonaProfileView() ? null : activeProfileViewHandle
+  );
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
 }
@@ -17650,7 +18110,8 @@ function setProfilePanel(panel) {
   const hash = profileHashFor(
     activeProfileKind,
     activeProfilePanel,
-    isOwnPersonaProfileView() ? null : activeProfileViewUid
+    isOwnPersonaProfileView() ? null : activeProfileViewUid,
+    isOwnPersonaProfileView() ? null : activeProfileViewHandle
   );
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
@@ -17931,10 +18392,20 @@ async function handleProfileAccountAction(action) {
         onPrimary: () => setRoute('auth'),
       });
       break;
+    case 'network-profile':
+      openNetworkProfileEditorSheet();
+      break;
+    case 'network-delegates':
+      openNetworkDelegatesSheet();
+      break;
     case 'privacy':
       openProfileAccountDetailSheet('Privacy controls', `
         <p>Your <strong>Status</strong> posts use the audience you pick when you create them (public, connections, or only you).</p>
-        <p>Business subscriptions never share your details until you approve a consent prompt.</p>`);
+        <p>Your <strong>Sarah Network profile</strong> uses default visibility for headline, bio, and location — edit under <strong>Sarah Network profile</strong>.</p>
+        <p>Business subscriptions never share your details until you approve a consent prompt.</p>`, {
+        primaryLabel: 'Edit network profile',
+        onPrimary: () => openNetworkProfileEditorSheet(),
+      });
       break;
     case 'blocked':
       openProfileAccountDetailSheet('Blocked accounts', `
@@ -18183,11 +18654,17 @@ function renderProfilePersona(profilePanel) {
   activeProfilePanel = profilePanel === 'account' ? 'account' : 'public';
   const parsed = parseLocationHash();
   const requestedViewUid = parsed.profileViewUid ? String(parsed.profileViewUid).trim() : '';
+  const requestedHandle = parsed.profileViewHandle ? String(parsed.profileViewHandle).trim().toLowerCase() : '';
   activeProfileViewUid = requestedViewUid || null;
+  activeProfileViewHandle = requestedHandle || null;
   if (activeProfileViewUid && publicProfileViewCache && publicProfileViewCache.uid !== activeProfileViewUid) {
     publicProfileViewCache = null;
   }
+  if (activeProfileViewHandle && publicNetworkPersonCache?.handle !== activeProfileViewHandle) {
+    publicNetworkPersonCache = null;
+  }
   if (!activeProfileViewUid) publicProfileViewCache = null;
+  if (!activeProfileViewHandle) publicNetworkPersonCache = null;
   if (activeProfilePanel === 'account' && !isOwnPersonaProfileView()) {
     activeProfilePanel = 'public';
   }
@@ -18202,13 +18679,40 @@ function renderProfilePersona(profilePanel) {
   document.getElementById('profileCoverUploadBtn')?.toggleAttribute('hidden', !ownProfile);
   document.getElementById('profileAvatarUploadBtn')?.toggleAttribute('hidden', !ownProfile);
   const followActions = document.getElementById('profileFollowActions');
-  if (followActions) followActions.hidden = ownProfile || !activeProfileViewUid;
+  if (followActions) followActions.hidden = ownProfile || (!activeProfileViewUid && !activeProfileViewHandle);
 
   syncUserAvatars();
   applyStoredProfileMedia();
   const profile = window.SarahLive?.getConsumerProfile?.() || null;
   let displayName = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
   let isVerified = viewerConsumerPlatformVerified();
+  let networkProfile = null;
+  let publicPerson = null;
+
+  if (ownProfile && networkPersonLiveActive()) {
+    void ensureNetworkPersonProfile().then((np) => {
+      networkPersonProfileCache = np;
+      renderProfilePersonaNetworkFields({ ownProfile: true, networkProfile: np, publicPerson: null });
+      void renderProfileNetworkSwitcher();
+    });
+  } else {
+    renderProfilePersonaNetworkFields({ ownProfile, networkProfile: networkPersonProfileCache, publicPerson: null });
+  }
+
+  if (!ownProfile && activeProfileViewHandle) {
+    displayName = publicNetworkPersonCache?.displayName || 'Member';
+    publicPerson = publicNetworkPersonCache;
+    renderProfilePersonaNetworkFields({ ownProfile: false, networkProfile: null, publicPerson });
+    void ensurePublicNetworkPerson(activeProfileViewHandle).then((person) => {
+      if (!person) return;
+      renderProfilePersonaNetworkFields({ ownProfile: false, networkProfile: null, publicPerson: person });
+      if (person.displayName) {
+        document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
+          el.textContent = person.displayName;
+        });
+      }
+    });
+  }
 
   if (!ownProfile && activeProfileViewUid) {
     displayName = publicProfileViewCache?.displayName || 'Member';
@@ -20712,8 +21216,10 @@ function initAuthTabs() {
       const which = tab.dataset.authTab;
       signIn?.classList.toggle('hidden', which !== 'signin');
       signUp?.classList.toggle('hidden', which !== 'signup');
+      if (which === 'signup') ensureSignUpGeoPickers();
     });
   });
+  ensureSignUpGeoPickers();
 }
 
 function setAuthStatus(message) {
@@ -20750,26 +21256,40 @@ function bindSarahLiveAuth() {
 
   document.getElementById('signUpPanel')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const form = e.target;
+    const fd = new FormData(form);
     if (!fd.get('popia')) {
       setAuthStatus('Please accept the privacy terms.');
       return;
     }
+    const validated = window.SarahRegistrationGeo?.validateConsumerRegistrationForm?.(form);
+    if (!validated?.ok) {
+      setAuthStatus(validated?.error || 'Please complete all required fields.');
+      return;
+    }
+    const email = String(fd.get('email') || '').trim();
+    const password = String(fd.get('password') || '');
+    if (!email || !password) {
+      setAuthStatus('Email and password are required.');
+      return;
+    }
     setAuthStatus('Creating account…');
-    const res = await window.SarahLive.signUp({
-      email: fd.get('email'),
-      password: fd.get('password'),
-      firstName: fd.get('firstName'),
-      lastName: fd.get('lastName'),
-      city: fd.get('city'),
-      country: fd.get('country'),
-    });
+    const res = await window.SarahLive.signUp({ email, password });
     if (res.error) {
       setAuthStatus(res.error);
       return;
     }
+    setAuthStatus('Saving your details…');
+    const saved = await saveConsumerRegistrationFromForm(form, { statusEl: null });
+    if (saved.error) {
+      setAuthStatus(saved.error);
+      setRoute('register-details');
+      return;
+    }
     setAuthStatus('');
-    await routeAfterConsumerAuth(res.profile);
+    showProtoToast('Account created.');
+    setRoute('home');
+    void renderSarahHomeIntelligence();
   });
 
   document.getElementById('registerDetailsForm')?.addEventListener('submit', async (e) => {
@@ -20779,47 +21299,8 @@ function bindSarahLiveAuth() {
       return;
     }
     const status = document.getElementById('registerDetailsStatus');
-    const fd = new FormData(e.target);
-    const firstName = String(fd.get('firstName') || '').trim();
-    const lastName = String(fd.get('lastName') || '').trim();
-    const city = String(fd.get('city') || '').trim();
-    const country = String(fd.get('country') || '').trim();
-    const locationNote = String(fd.get('locationNote') || '').trim();
-    const preferredLanguage = String(fd.get('preferredLanguage') || '').trim();
-    if (!firstName || !lastName || !city || !country) {
-      if (status) status.textContent = 'Please complete all required fields.';
-      return;
-    }
-    if (status) status.textContent = 'Saving…';
-    const session = await window.SarahLive.waitForLiveSession?.(12000);
-    if (session?.error) {
-      if (status) status.textContent = session.error;
-      return;
-    }
-    const ready = await window.SarahLive.ensureConsumerReady?.();
-    if (ready?.error) {
-      if (status) status.textContent = ready.error;
-      return;
-    }
-    await window.SarahLive.ensureFreshAuthToken?.();
-    const patch = {
-      firstName,
-      lastName,
-      preferredName: firstName,
-      fullName: [firstName, lastName].join(' ').trim(),
-      city,
-      country,
-      onboardingCompletedAt: new Date().toISOString(),
-    };
-    const res = await window.SarahLive.patchConsumerProfile(patch);
-    if (res.error) {
-      if (status) status.textContent = res.error;
-      return;
-    }
-    const profile = res.data?.profile || window.SarahLive.getConsumerProfile();
-    applyConsumerProfileToUi(profile);
-    await syncConsumerProfileToPersonalKnowledge(profile, { locationNote, preferredLanguage });
-    if (status) status.textContent = '';
+    const saved = await saveConsumerRegistrationFromForm(e.target, { statusEl: status });
+    if (saved.error) return;
     showProtoToast('Your details are saved.');
     setRoute('home');
     void renderSarahHomeIntelligence();
@@ -20832,6 +21313,8 @@ function bindSarahLiveAuth() {
       .then(async () => {
         const prof = profile || window.SarahLive.getConsumerProfile?.() || null;
         if (user && prof) applyConsumerProfileToUi(prof);
+        invalidateNetworkPersonProfileCache();
+        publicNetworkPersonCache = null;
         if (!user) {
           clearLivePersonalSarahState();
         } else {

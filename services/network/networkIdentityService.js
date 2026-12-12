@@ -48,6 +48,9 @@ const memoryStore = {
         memRefs.set(refDocId, data);
         return null;
     },
+    async deleteRef(refDocId) {
+        memRefs.delete(refDocId);
+    },
 };
 
 const firestoreStore = {
@@ -74,6 +77,9 @@ const firestoreStore = {
             tx.create(ref, data);
             return null;
         });
+    },
+    async deleteRef() {
+        /* production handles are not deleted in SN-02 */
     },
 };
 
@@ -213,6 +219,138 @@ export async function getOrgEntityByCompanyId(companyId) {
     if (!cid) return null;
     const ref = await store().getRef(refDocId(SN_ID_KINDS.ORGANISATION, cid));
     return ref?.snId ? store().getEntity(ref.snId) : null;
+}
+
+/**
+ * Idempotently create (or return) the person entity for a Sarah App consumer uid.
+ * @param {string} uid Firebase Auth uid
+ * @param {{ displayName?: string, status?: string }} [input]
+ */
+export async function ensurePersonEntity(uid, input = {}) {
+    const id = String(uid || "").trim();
+    if (!id) {
+        throw Object.assign(new Error("uid is required."), { status: 400, code: "UID_REQUIRED" });
+    }
+    const s = store();
+    const key = refDocId(SN_ID_KINDS.PERSON, id);
+    const timestamp = nowIso();
+
+    let snId = (await s.getRef(key))?.snId || null;
+    if (!snId) {
+        const candidate = mintSnId(SN_ID_KINDS.PERSON);
+        const existing = await s.createRefIfAbsent(key, {
+            snId: candidate,
+            kind: SN_ID_KINDS.PERSON,
+            uid: id,
+            createdAt: timestamp,
+        });
+        snId = existing?.snId || candidate;
+    }
+
+    const current = await s.getEntity(snId);
+    if (!current) {
+        const entity = {
+            snId,
+            kind: SN_ID_KINDS.PERSON,
+            entityKind: "person",
+            status: input.status || NETWORK_ENTITY_STATUSES.DRAFT,
+            version: 1,
+            schemaVersion: NETWORK_ENTITIES.SCHEMA_VERSION,
+            refs: { uid: id },
+            displayName: input.displayName || "Member",
+            handle: null,
+            verification: { state: "unverified" },
+            createdAt: timestamp,
+            updatedAt: timestamp,
+        };
+        await s.putEntity(entity);
+        return entity;
+    }
+
+    const patch = {};
+    if (input.displayName && input.displayName !== current.displayName) patch.displayName = input.displayName;
+    if (
+        input.status &&
+        input.status !== current.status &&
+        current.status !== NETWORK_ENTITY_STATUSES.SUSPENDED
+    ) {
+        patch.status = input.status;
+    }
+    if (!Object.keys(patch).length) return current;
+    const next = { ...current, ...patch, version: (current.version || 1) + 1, updatedAt: timestamp };
+    await s.putEntity(next);
+    return next;
+}
+
+/** @param {string} uid */
+export async function getPersonEntityByUid(uid) {
+    const id = String(uid || "").trim();
+    if (!id) return null;
+    const ref = await store().getRef(refDocId(SN_ID_KINDS.PERSON, id));
+    return ref?.snId ? store().getEntity(ref.snId) : null;
+}
+
+/**
+ * Patch fields on the person entity (handle, status, displayName, …).
+ * @param {string} uid
+ * @param {object} fields
+ */
+export async function patchPersonEntity(uid, fields = {}) {
+    const current = await getPersonEntityByUid(uid);
+    if (!current) {
+        throw Object.assign(new Error("Person entity not found."), { status: 404, code: "ENTITY_NOT_FOUND" });
+    }
+    const allowed = ["displayName", "handle", "status", "verification"];
+    const patch = {};
+    for (const key of allowed) {
+        if (fields[key] !== undefined) patch[key] = fields[key];
+    }
+    if (!Object.keys(patch).length) return current;
+    const next = {
+        ...current,
+        ...patch,
+        version: (current.version || 1) + 1,
+        updatedAt: nowIso(),
+    };
+    await store().putEntity(next);
+    return next;
+}
+
+/** @param {string} normalizedHandle lowercase handle (no @) */
+export async function getSnIdByNetworkHandle(normalizedHandle) {
+    const h = String(normalizedHandle || "").trim().toLowerCase();
+    if (!h) return null;
+    const ref = await store().getRef(refDocId("handle", h));
+    return ref?.snId || null;
+}
+
+/**
+ * Reserve or release a global handle → snId mapping (create-if-absent).
+ * @returns {Promise<string|null>} existing snId if handle already taken by another entity
+ */
+export async function claimNetworkHandleRef(normalizedHandle, snId) {
+    const h = String(normalizedHandle || "").trim().toLowerCase();
+    if (!h || !isValidSnId(snId)) {
+        throw Object.assign(new Error("Invalid handle claim."), { status: 400, code: "HANDLE_INVALID" });
+    }
+    const existing = await store().createRefIfAbsent(refDocId("handle", h), {
+        snId,
+        kind: "handle",
+        handle: h,
+        createdAt: nowIso(),
+    });
+    if (existing && existing.snId !== snId) return existing.snId;
+    return null;
+}
+
+/** @param {string} normalizedHandle */
+export async function releaseNetworkHandleRef(normalizedHandle, snId) {
+    const h = String(normalizedHandle || "").trim().toLowerCase();
+    if (!h) return;
+    const ref = await store().getRef(refDocId("handle", h));
+    if (ref?.snId === snId && typeof store().deleteRef === "function") {
+        await store().deleteRef(refDocId("handle", h));
+    }
 }
 
 /** Best-effort hook for provisioning/publish paths — never throws. */

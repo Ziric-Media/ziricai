@@ -1719,22 +1719,13 @@ export async function signIn(email, password) {
   }
 }
 
-export async function signUp({ email, password, firstName, lastName, city, country }) {
+export async function signUp({ email, password }) {
   if (!auth) return { error: 'Live mode not available' };
   try {
     const cred = await createUserWithEmailAndPassword(auth, String(email).trim(), password);
     signedInUser = cred.user;
-    const first = String(firstName || '').trim();
-    const last = String(lastName || '').trim();
-    const fullName = [first, last].filter(Boolean).join(' ');
     await ensureConsumerProfile({
       email: String(email).trim(),
-      firstName: first || undefined,
-      lastName: last || undefined,
-      preferredName: first || undefined,
-      fullName: fullName || undefined,
-      city: String(city || '').trim() || undefined,
-      country: String(country || '').trim() || undefined,
     });
     await checkApiHealth();
     return { user: cred.user, profile: consumerProfile };
@@ -2273,6 +2264,87 @@ export async function updateOrganisationPreferences(snId, prefs) {
   return out.error ? out : { prefs: out.data?.prefs };
 }
 
+/** SN-02 — individual network profile (person entity + visibility defaults). */
+export async function fetchPersonNetworkProfile() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/me/person-profile', { silent: true }));
+  return out.error ? out : { profile: out.data?.profile || null };
+}
+
+export async function patchPersonNetworkProfile(patch) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(
+    await apiRequest('/api/network/v1/me/person-profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch && typeof patch === 'object' ? patch : {}),
+    })
+  );
+  return out.error ? out : { profile: out.data?.profile || null };
+}
+
+export async function claimPersonNetworkHandle(handle) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(
+    await apiRequest('/api/network/v1/me/handle', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: String(handle || '').trim() }),
+    })
+  );
+  return out.error ? out : { handle: out.data?.handle, profile: out.data?.profile || null };
+}
+
+export async function fetchAccountNetworkProfiles() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/me/profiles', { silent: true }));
+  return out.error ? out : { profiles: out.data?.profiles || [] };
+}
+
+export async function fetchPublicPersonByHandle(handle) {
+  const h = String(handle || '').trim().replace(/^@+/, '');
+  if (!h) return { error: 'Handle required', code: 'HANDLE_INVALID' };
+  const out = normaliseNetworkResult(
+    await apiRequest(`/api/network/v1/people/${encodeURIComponent(h)}`, { silent: true })
+  );
+  return out.error ? out : { person: out.data?.person || null };
+}
+
+export async function fetchNetworkDelegations() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/me/delegations', { silent: true }));
+  return out.error ? out : { granted: out.data?.granted || [], received: out.data?.received || [] };
+}
+
+export async function createNetworkDelegation(payload) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(
+    await apiRequest('/api/network/v1/me/delegations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload && typeof payload === 'object' ? payload : {}),
+    })
+  );
+  return out.error ? out : { delegation: out.data?.delegation || null };
+}
+
+export async function revokeNetworkDelegation(delegationId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(delegationId || '').trim();
+  if (!id) return { error: 'Delegation id required', code: 'DELEGATION_ID_REQUIRED' };
+  const out = normaliseNetworkResult(
+    await apiRequest(`/api/network/v1/me/delegations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  );
+  return out.error ? out : { delegation: out.data?.delegation || null };
+}
+
 /** Unsubscribe (back to following) and revoke the standing consent grant. */
 export async function unsubscribeFromEntity(snId, grantId = null) {
   const out = await setEntityRelationship(snId, 'unsubscribe');
@@ -2597,6 +2669,14 @@ function mountPublicApi() {
     markNotificationsRead,
     registerPushDevice,
     updateOrganisationPreferences,
+    fetchPersonNetworkProfile,
+    patchPersonNetworkProfile,
+    claimPersonNetworkHandle,
+    fetchAccountNetworkProfiles,
+    fetchPublicPersonByHandle,
+    fetchNetworkDelegations,
+    createNetworkDelegation,
+    revokeNetworkDelegation,
     setEntityRelationship,
     subscribeToEntity,
     unsubscribeFromEntity,

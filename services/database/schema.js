@@ -291,6 +291,10 @@ export const NETWORK_COLLECTIONS = {
     PUSH_DEVICES: "networkPushDevices",
     /** SNA-01E — per-consumer global notification prefs (push + quiet hours). */
     CONSUMER_NOTIFICATION_PREFS: "networkConsumerNotificationPrefs",
+    /** SN-02 — per-consumer network identity extension (handle visibility defaults; 1:1 with uid). */
+    PERSON_PROFILES: "networkPersonProfiles",
+    /** SN-02 — scoped delegate grants (person or org snId). */
+    DELEGATIONS: "networkDelegations",
     /** RS02 — consumer Sarah subscription (sku + billing period). */
     CONSUMER_SUBSCRIPTIONS: "networkConsumerSubscriptions",
     CONSUMER_CHECKOUT_SESSIONS: "networkConsumerCheckoutSessions",

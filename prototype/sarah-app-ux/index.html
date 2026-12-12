@@ -129,12 +129,14 @@
           <label><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" required /></label>
           <button type="submit" class="btn btn-primary" style="width:100%">Sign in</button>
         </form>
-        <form id="signUpPanel" class="auth-form hidden">
-          <label><span>First name</span><input class="input" name="firstName" type="text" placeholder="Spencer" autocomplete="given-name" required /></label>
-          <label><span>Surname</span><input class="input" name="lastName" type="text" placeholder="Mokoena" autocomplete="family-name" required /></label>
-          <label><span>Email</span><input class="input" name="email" type="email" placeholder="you@example.com" autocomplete="email" required /></label>
-          <label><span>City</span><input class="input" name="city" type="text" placeholder="Johannesburg" autocomplete="address-level2" required /></label>
-          <label><span>Country</span><input class="input" name="country" type="text" placeholder="South Africa" autocomplete="country-name" required /></label>
+        <form id="signUpPanel" class="auth-form auth-form--registration-geo hidden">
+          <label><span>Name</span><input class="input" name="firstName" type="text" placeholder="John" autocomplete="given-name" required minlength="2" /></label>
+          <label><span>Surname</span><input class="input" name="lastName" type="text" placeholder="Doe" autocomplete="family-name" required minlength="2" /></label>
+          <label><span>Email address</span><input class="input" name="email" type="email" placeholder="you@example.com" autocomplete="email" required /></label>
+          <label><span>Phone number</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+27 82 000 0000" required /></label>
+          <label><span>Country</span><select class="input" name="countryCode" data-geo="country" required></select></label>
+          <label data-geo-region-wrap hidden><span>Province / state / region</span><select class="input" name="regionCode" data-geo="region"></select></label>
+          <label><span>City</span><select class="input" name="city" data-geo="city" required disabled></select></label>
           <label><span>Password</span><input class="input" name="password" type="password" minlength="6" autocomplete="new-password" required /></label>
           <label class="consent-row">
             <input type="checkbox" name="popia" required />
@@ -153,16 +155,16 @@
         <span style="width:48px" aria-hidden="true"></span>
       </div>
       <div class="screen-body">
-        <p class="auth-live-hint" id="registerDetailsHint">Sarah uses these details to greet you and personalise help. They sync to My Knowledge when you save.</p>
+        <p class="auth-live-hint" id="registerDetailsHint">All fields are required. Sarah greets you by your first name and uses your country to tailor News and local guidance.</p>
         <p class="auth-status" id="registerDetailsStatus" role="status"></p>
-        <form id="registerDetailsForm" class="auth-form">
-          <label><span>First name</span><input class="input" name="firstName" type="text" autocomplete="given-name" required /></label>
-          <label><span>Surname</span><input class="input" name="lastName" type="text" autocomplete="family-name" required /></label>
-          <label><span>Email</span><input class="input" name="email" type="email" autocomplete="email" readonly /></label>
-          <label><span>City</span><input class="input" name="city" type="text" autocomplete="address-level2" required /></label>
-          <label><span>Country</span><input class="input" name="country" type="text" autocomplete="country-name" required /></label>
-          <label><span>Area or timezone note <span style="font-weight:400;color:var(--color-text-secondary)">(optional)</span></span><input class="input" name="locationNote" type="text" placeholder="Suburb, province, timezone…" /></label>
-          <label><span>Preferred language <span style="font-weight:400;color:var(--color-text-secondary)">(optional)</span></span><input class="input" name="preferredLanguage" type="text" placeholder="e.g. English" /></label>
+        <form id="registerDetailsForm" class="auth-form auth-form--registration-geo">
+          <label><span>Name</span><input class="input" name="firstName" type="text" placeholder="John" autocomplete="given-name" required minlength="2" /></label>
+          <label><span>Surname</span><input class="input" name="lastName" type="text" placeholder="Doe" autocomplete="family-name" required minlength="2" /></label>
+          <label><span>Email address</span><input class="input" name="email" type="email" autocomplete="email" readonly required /></label>
+          <label><span>Phone number</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+27 82 000 0000" required /></label>
+          <label><span>Country</span><select class="input" name="countryCode" data-geo="country" required></select></label>
+          <label data-geo-region-wrap hidden><span>Province / state / region</span><select class="input" name="regionCode" data-geo="region"></select></label>
+          <label><span>City</span><select class="input" name="city" data-geo="city" required disabled></select></label>
           <button type="submit" class="btn btn-primary" style="width:100%">Save and continue</button>
         </form>
       </div>
@@ -992,6 +994,10 @@
                 <span class="profile-public-verified" id="profilePersonaVerifiedBadge" hidden></span>
               </h1>
             </div>
+            <p class="profile-handle profile-handle--persona" id="profilePersonaHandle" hidden></p>
+            <p class="profile-bio profile-bio--headline" id="profilePersonaHeadline" hidden></p>
+            <p class="profile-bio profile-bio--public" id="profilePersonaPublicBio" hidden></p>
+            <div class="profile-network-switcher hidden" id="profileNetworkSwitcher" aria-label="Profiles on this account"></div>
             <p class="profile-public-stats" id="profileFollowerCount" aria-live="polite"></p>
             <div class="profile-follow-actions" id="profileFollowActions" hidden>
               <button type="button" class="profile-follow-btn" id="profileFollowBtn">Follow</button>
@@ -1408,6 +1414,7 @@
     </script>
   <script src="js/ziricai-config.js"></script>
   <script type="module" src="js/live-bridge.mjs"></script>
+  <script type="module" src="js/consumer-registration-geo.mjs"></script>
   <!-- Classic scripts (mock UI works on file://; live Sarah needs http + API) -->
   <script src="js/icons.js"></script>
   <script src="js/mock-data.js"></script>

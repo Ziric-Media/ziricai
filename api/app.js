@@ -249,6 +249,7 @@ import { mountNetworkConnectionRoutes } from "../services/api/networkConnectionR
 import { mountNetworkPlatformRoutes } from "../services/api/networkPlatformRoutes.js";
 import { mountNetworkTrustRoutes } from "../services/api/networkTrustRoutes.js";
 import { mountNetworkPresenceRoutes } from "../services/api/networkPresenceRoutes.js";
+import { mountNetworkPersonRoutes } from "../services/api/networkPersonRoutes.js";
 import { mountEducationRoutes } from "../services/api/educationRoutes.js";
 import { mountPlatformEducationRoutes } from "../services/api/platformEducationRoutes.js";
 import { mountSachAccountingRoutes } from "../services/api/sachAccountingRoutes.js";
@@ -2780,6 +2781,7 @@ mountNetworkConnectionRoutes(app);
 mountNetworkPlatformRoutes(app);
 mountNetworkTrustRoutes(app);
 mountNetworkPresenceRoutes(app);
+mountNetworkPersonRoutes(app);
 mountEducationRoutes(app);
 mountPlatformEducationRoutes(app);
 mountSachAccountingRoutes(app);
