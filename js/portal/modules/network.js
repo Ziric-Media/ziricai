@@ -102,11 +102,19 @@ function brandingMediaField(id, label, urlValue, { disabled = false, hint = '', 
 }
 
 function galleryRowHtml(g, ro) {
-  return `<div class="snet-repeat-row snet-repeat-row--gallery" data-gal-row>
-    <div class="snet-repeat-img">${imageUploadControlHtml(g.imageUrl || '', { disabled: ro, variant: 'tile' })}</div>
-    <input type="text" data-gal-caption value="${escapeHtml(g.caption || '')}" placeholder="Caption (optional)" ${ro ? 'disabled' : ''} />
-    ${ro ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-gal-remove>Remove</button>`}
-  </div>`;
+  return `<article class="snet-gallery-item snet-repeat-row snet-repeat-row--gallery" data-gal-row>
+    <div class="snet-gallery-photo">
+      ${imageUploadControlHtml(g.imageUrl || '', { disabled: ro, variant: 'tile', showUrl: false })}
+      ${
+        ro
+          ? ''
+          : `<button type="button" class="snet-gallery-remove" data-gal-remove aria-label="Remove photo" title="Remove">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>`
+      }
+    </div>
+    <input type="text" class="snet-gallery-caption" data-gal-caption value="${escapeHtml(g.caption || '')}" placeholder="Caption (optional)" ${ro ? 'disabled' : ''} />
+  </article>`;
 }
 
 function productRowHtml(pr, ro) {
@@ -207,8 +215,8 @@ function galleryProductsHtml(p, ro) {
       icon: 'fa-images',
       title: 'Gallery',
       hint: 'Extra photos customers see on your Discover profile.',
-      body: `<div id="nlGalleryList" class="snet-repeat-list">${galRows || '<div class="snet-empty snet-empty--inline">No gallery images yet.</div>'}</div>
-        ${ro ? '' : '<button type="button" class="btn btn-secondary btn-sm" id="nlGalleryAdd">Add image</button>'}`,
+      body: `<div id="nlGalleryList" class="snet-gallery-grid">${galRows || '<div class="snet-gallery-empty">No gallery images yet. Add photos to show a mosaic on your Discover profile.</div>'}</div>
+        ${ro ? '' : '<div class="snet-gallery-toolbar"><button type="button" class="btn btn-secondary btn-sm" id="nlGalleryAdd"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add image</button></div>'}`,
     })}
     ${sectionCard({
       icon: 'fa-box',
@@ -851,7 +859,7 @@ function bind(container, companyId, listing, opts = {}) {
     const wrap = document.createElement('div');
     wrap.innerHTML = galleryRowHtml({ imageUrl: '', caption: '' }, false);
     const row = wrap.firstElementChild;
-    host.querySelector('.snet-empty')?.remove();
+    host.querySelector('.snet-gallery-empty, .snet-empty')?.remove();
     host.appendChild(row);
     row.querySelector('[data-gal-remove]')?.addEventListener('click', () => row.remove());
     wireUploads();
