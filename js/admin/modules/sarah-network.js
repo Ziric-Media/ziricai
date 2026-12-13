@@ -181,37 +181,46 @@ async function openEntityDrawer(snId) {
   const canSuspend = canMc('network.entities.write');
 
   bodyEl.innerHTML = `
-    <div class="snet-drawer-section">
-      ${isVerified ? verifiedBlueBadgeHtml() : verificationBadge(ent.verification)}
+    <div class="snet-drawer-section snet-drawer-section--summary">
+      <div class="snet-drawer-kpi-value">${isVerified ? verifiedBlueBadgeHtml() : verificationBadge(ent.verification)}</div>
       <div class="snet-drawer-kpis">
-        <div><span class="label">Status</span>${statusBadge(ent.status === 'listed' ? 'active' : ent.status)}</div>
-        <div><span class="label">Discover</span><span class="value">${ent.listed ? 'Listed' : 'Not listed'} · ${escapeHtml(ent.discoverability)}</span></div>
-        <div><span class="label">Agent</span><span class="value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'None')}</span></div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Status</span>
+          <div class="snet-drawer-kpi-value">${statusBadge(ent.status === 'listed' ? 'active' : ent.status)}</div>
+        </div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Discover</span>
+          <div class="snet-drawer-kpi-value">${ent.listed ? 'Listed' : 'Not listed'} · ${escapeHtml(ent.discoverability)}</div>
+        </div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Agent</span>
+          <div class="snet-drawer-kpi-value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'None')}</div>
+        </div>
       </div>
     </div>
     ${
       canVerify
-        ? `<div class="snet-drawer-section snet-drawer-actions">
+        ? `<div class="snet-drawer-section snet-drawer-section--trust">
         <h4>Trust</h4>
-        <p class="panel-hint">Grant the blue verified badge after you confirm identity or registration details.</p>
+        <p class="snet-drawer-hint">Grant the blue verified badge after you confirm identity or registration details.</p>
         <div class="snet-drawer-action-row">
           <button type="button" class="btn btn-primary btn-sm" data-snet-grant-badge data-sn-id="${escapeHtml(snId)}" data-case-id="${escapeHtml(openCase?.caseId || '')}">
             <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Grant blue badge
           </button>
         </div>
-        ${
+        <p class="snet-drawer-footnote">${
           openCase
-            ? `<p class="panel-hint">Open case <code>${escapeHtml(openCase.caseId)}</code> (${escapeHtml(openCase.status.replace(/_/g, ' '))}).</p>`
-            : '<p class="panel-hint">No open case yet — Grant badge will open an officer case automatically.</p>'
-        }
+            ? `Open case <code>${escapeHtml(openCase.caseId)}</code> (${escapeHtml(openCase.status.replace(/_/g, ' '))}).`
+            : 'No open case yet — Grant badge will open an officer case automatically.'
+        }</p>
       </div>`
         : isVerified
-          ? `<div class="snet-drawer-section"><p class="panel-hint">This entity already has the verified badge on Sarah Discover.</p></div>`
+          ? `<div class="snet-drawer-section"><p class="snet-drawer-hint">This entity already has the verified badge on Sarah Discover.</p></div>`
           : ''
     }
     ${
       canSuspend
-        ? `<div class="snet-drawer-section">
+        ? `<div class="snet-drawer-section snet-drawer-section--status">
         <h4>Entity status</h4>
         <button type="button" class="btn ${ent.status === 'suspended' ? 'btn-primary' : 'btn-danger'} btn-sm" data-snet-drawer-status="${ent.status === 'suspended' ? 'reinstate' : 'suspend'}" data-sn-id="${escapeHtml(snId)}">
           ${ent.status === 'suspended' ? 'Reinstate entity' : 'Suspend entity'}
