@@ -26,7 +26,7 @@
   var prodApiBase = isSarahHost ? '' : 'https://ziricai-production.up.railway.app';
   var existing = window.__ZIRICAI_CONFIG__ || {};
 
-  window.__ZIRICAI_CONFIG__ = Object.assign(
+  var merged = Object.assign(
     {
       /** Set false to force mock-only Personal Sarah */
       prototypeLive: true,
@@ -48,4 +48,13 @@
     },
     existing
   );
+  // prepare:users may set apiBase to "" for Sarah Netlify; empty must not override local :3000 API.
+  if (isLocal && (!merged.apiBase || String(merged.apiBase).trim() === '')) {
+    merged.apiBase = devApiBase;
+    merged.sites = merged.sites || {};
+    if (!merged.sites.api || String(merged.sites.api).trim() === '') {
+      merged.sites.api = devApiBase;
+    }
+  }
+  window.__ZIRICAI_CONFIG__ = merged;
 })();

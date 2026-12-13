@@ -4654,6 +4654,12 @@ function getRoute() {
 
 function goToMySarahHome(prompt) {
   snaActiveTab = 'all';
+  setMsHomeCardMode('chat');
+  try {
+    sessionStorage.setItem(MS_LAST_PANEL_KEY, 'home');
+  } catch {
+    /* ignore */
+  }
   setMySarahPanel('home', prompt || '');
 }
 
@@ -21550,16 +21556,8 @@ function init() {
       markControlTapPending(btn);
       const target = btn.dataset.route || 'welcome';
       if (target === 'home') {
-        let panel = 'home';
-        try {
-          panel = sessionStorage.getItem(MS_LAST_PANEL_KEY) || 'home';
-        } catch {
-          /* ignore */
-        }
-        if (panel === 'tasks') {
-          showWorkTasksHub('');
-          return;
-        }
+        goToMySarahHome('');
+        return;
       }
       setRoute(target);
     });
