@@ -399,6 +399,16 @@ export async function openNetworkVerificationCase(snId) {
   });
 }
 
+/** Open officer case if needed, verify entity, persist blue badge (audited). */
+export async function grantNetworkEntityVerification(snId, body) {
+  return request(`/api/platform/network/v1/entities/${encodeURIComponent(snId)}/verification/grant`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+    silent: true,
+  });
+}
+
 /** body: { action: 'suspend' | 'reinstate', reason } */
 export async function changeNetworkEntityStatus(snId, body) {
   return request(`/api/platform/network/v1/entities/${encodeURIComponent(snId)}/status`, {

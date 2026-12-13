@@ -14,7 +14,7 @@ import {
   downloadNetworkEvidenceFile,
   fetchNetworkEntities,
   fetchNetworkEntity,
-  openNetworkVerificationCase,
+  grantNetworkEntityVerification,
   fetchNetworkModeration,
   fetchNetworkRoles,
   fetchNetworkSearchConfig,
@@ -73,7 +73,9 @@ let moderationFilter = 'open';
 
 function errText(res) {
   const e = res?.error;
-  return typeof e === 'object' && e ? e.message || e.code || 'Request failed' : e || 'Request failed';
+  if (typeof e === 'object' && e) return e.message || e.code || 'Request failed';
+  if (typeof e === 'string') return e;
+  return 'Request failed';
 }
 
 function body(res) {
@@ -133,26 +135,38 @@ function findDecidableCase(cases = []) {
   return cases.find((c) => open.has(c.status)) || null;
 }
 
-async function runVerifyCase(caseId, checks = VERIFICATION_CHECK_OPTIONS) {
-  const detail = await fetchNetworkVerificationCase(caseId);
+async function promptGrantVerificationModal(caseId = '') {
+  const detail = caseId ? await fetchNetworkVerificationCase(caseId) : { data: null };
   const evidence = detail?.error ? null : body(detail)?.case?.evidenceRefs || [];
-  const result = await openDecisionModal({
+  return openDecisionModal({
     title: 'Grant blue verification badge',
-    lead: 'Consumers see the verified badge on Discover and Status. Record what you checked — this is audited.',
-    confirmLabel: 'Grant badge',
-    noteLabel: 'Approval note (audited)',
+    lead: 'Consumers see the verified badge on Discover and Status. Confirm what you checked — this is audited and saved to the database.',
+    confirmLabel: 'Verify now',
+    noteLabel: 'Approval note (audited, min 3 characters)',
+    minNote: 3,
     evidence,
     caseId,
-    checks,
+    checks: VERIFICATION_CHECK_OPTIONS,
+    defaultCheckedChecks: ['operator_attestation', 'ownership_confirmed'],
   });
-  if (!result) return false;
-  const res = await decideNetworkVerification(caseId, { action: 'verify', note: result.note, checks: result.checks });
+}
+
+async function grantBlueBadgeForEntity(snId, displayName, caseId = '') {
+  const modal = await promptGrantVerificationModal(caseId || undefined);
+  if (!modal) return false;
+  const res = await grantNetworkEntityVerification(snId, { note: modal.note, checks: modal.checks });
   if (res.error) {
     showToast(errText(res), 'error');
     return false;
   }
-  showToast('Blue verification badge granted', 'success');
-  return true;
+  const payload = body(res);
+  const name = payload?.displayName || displayName || 'Entity';
+  if (payload?.alreadyVerified) {
+    showToast(`${name} was already verified`, 'success');
+  } else {
+    showToast(`${name} verified — blue badge is live on Discover`, 'success');
+  }
+  return payload?.verification === 'verified' || payload?.alreadyVerified;
 }
 
 async function openEntityDrawer(snId) {
@@ -181,37 +195,46 @@ async function openEntityDrawer(snId) {
   const canSuspend = canMc('network.entities.write');
 
   bodyEl.innerHTML = `
-    <div class="snet-drawer-section">
-      ${isVerified ? verifiedBlueBadgeHtml() : verificationBadge(ent.verification)}
+    <div class="snet-drawer-section snet-drawer-section--summary">
+      <div class="snet-drawer-kpi-value">${isVerified ? verifiedBlueBadgeHtml() : verificationBadge(ent.verification)}</div>
       <div class="snet-drawer-kpis">
-        <div><span class="label">Status</span>${statusBadge(ent.status === 'listed' ? 'active' : ent.status)}</div>
-        <div><span class="label">Discover</span><span class="value">${ent.listed ? 'Listed' : 'Not listed'} · ${escapeHtml(ent.discoverability)}</span></div>
-        <div><span class="label">Agent</span><span class="value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'None')}</span></div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Status</span>
+          <div class="snet-drawer-kpi-value">${statusBadge(ent.status === 'listed' ? 'active' : ent.status)}</div>
+        </div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Discover</span>
+          <div class="snet-drawer-kpi-value">${ent.listed ? 'Listed' : 'Not listed'} · ${escapeHtml(ent.discoverability)}</div>
+        </div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Agent</span>
+          <div class="snet-drawer-kpi-value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'None')}</div>
+        </div>
       </div>
     </div>
     ${
       canVerify
-        ? `<div class="snet-drawer-section snet-drawer-actions">
+        ? `<div class="snet-drawer-section snet-drawer-section--trust">
         <h4>Trust</h4>
-        <p class="panel-hint">Grant the blue verified badge after you confirm identity or registration details.</p>
+        <p class="snet-drawer-hint">Grant the blue verified badge after you confirm identity or registration details.</p>
         <div class="snet-drawer-action-row">
           <button type="button" class="btn btn-primary btn-sm" data-snet-grant-badge data-sn-id="${escapeHtml(snId)}" data-case-id="${escapeHtml(openCase?.caseId || '')}">
             <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Grant blue badge
           </button>
         </div>
-        ${
+        <p class="snet-drawer-footnote">${
           openCase
-            ? `<p class="panel-hint">Open case <code>${escapeHtml(openCase.caseId)}</code> (${escapeHtml(openCase.status.replace(/_/g, ' '))}).</p>`
-            : '<p class="panel-hint">No open case yet — Grant badge will open an officer case automatically.</p>'
-        }
+            ? `Open case <code>${escapeHtml(openCase.caseId)}</code> (${escapeHtml(openCase.status.replace(/_/g, ' '))}).`
+            : 'No open case yet — Grant badge will open an officer case automatically.'
+        }</p>
       </div>`
         : isVerified
-          ? `<div class="snet-drawer-section"><p class="panel-hint">This entity already has the verified badge on Sarah Discover.</p></div>`
+          ? `<div class="snet-drawer-section"><p class="snet-drawer-hint">This entity already has the verified badge on Sarah Discover.</p></div>`
           : ''
     }
     ${
       canSuspend
-        ? `<div class="snet-drawer-section">
+        ? `<div class="snet-drawer-section snet-drawer-section--status">
         <h4>Entity status</h4>
         <button type="button" class="btn ${ent.status === 'suspended' ? 'btn-primary' : 'btn-danger'} btn-sm" data-snet-drawer-status="${ent.status === 'suspended' ? 'reinstate' : 'suspend'}" data-sn-id="${escapeHtml(snId)}">
           ${ent.status === 'suspended' ? 'Reinstate entity' : 'Suspend entity'}
@@ -253,22 +276,7 @@ async function openEntityDrawer(snId) {
   bodyEl.querySelector('[data-snet-grant-badge]')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    let caseId = btn.dataset.caseId;
-    if (!caseId) {
-      const opened = await openNetworkVerificationCase(snId);
-      if (opened.error) {
-        showToast(errText(opened), 'error');
-        btn.disabled = false;
-        return;
-      }
-      caseId = body(opened)?.case?.caseId;
-    }
-    if (!caseId) {
-      showToast('Could not open verification case', 'error');
-      btn.disabled = false;
-      return;
-    }
-    const ok = await runVerifyCase(caseId);
+    const ok = await grantBlueBadgeForEntity(snId, ent.displayName, openCase?.caseId || '');
     btn.disabled = false;
     if (ok) {
       await openEntityDrawer(snId);
@@ -330,7 +338,7 @@ function evidenceItemHtml(ev, caseId = '') {
  * Small accessible form modal for audited decisions.
  * Resolves `{ note, checks }` on confirm or `null` when cancelled.
  * @param {{ title: string, lead?: string, noteLabel?: string, noteRequired?: boolean, minNote?: number,
- *           checks?: string[]|null, evidence?: object[]|null, confirmLabel?: string, danger?: boolean }} opts
+ *           checks?: string[]|null, defaultCheckedChecks?: string[], evidence?: object[]|null, confirmLabel?: string, danger?: boolean }} opts
  */
 function openDecisionModal({
   title,
@@ -339,11 +347,13 @@ function openDecisionModal({
   noteRequired = true,
   minNote = 1,
   checks = null,
+  defaultCheckedChecks = [],
   evidence = null,
   caseId = '',
   confirmLabel = 'Confirm',
   danger = false,
 }) {
+  const checkedSet = new Set(defaultCheckedChecks || []);
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay open';
@@ -352,7 +362,9 @@ function openDecisionModal({
       ? `<div class="form-group"><label>Checks performed (at least one to verify)</label>${checks
           .map(
             (c) =>
-              `<label style="display:block;font-weight:400;"><input type="checkbox" name="snetCheck" value="${escapeHtml(c)}"> ${escapeHtml(c.replace(/_/g, ' '))}</label>`
+              `<label style="display:block;font-weight:400;"><input type="checkbox" name="snetCheck" value="${escapeHtml(c)}"${
+                checkedSet.has(c) ? ' checked' : ''
+              }> ${escapeHtml(c.replace(/_/g, ' '))}</label>`
           )
           .join('')}</div>`
       : '';
@@ -955,6 +967,8 @@ function bind(container) {
           evidence,
           caseId: btn.dataset.caseId,
           checks: action === 'verify' ? known : null,
+          defaultCheckedChecks: action === 'verify' ? ['operator_attestation', 'ownership_confirmed'] : [],
+          minNote: action === 'verify' ? 3 : 5,
           danger: action === 'reject' || action === 'restrict',
         });
         if (!result) return;
@@ -963,7 +977,8 @@ function bind(container) {
       }
       const res = await decideNetworkVerification(btn.dataset.caseId, payload);
       if (res.error) return showToast(errText(res), 'error');
-      showToast(`Case updated: ${action.replace(/_/g, ' ')}`, 'success');
+      if (action === 'verify') showToast('Verified — entity status updated in the database', 'success');
+      else showToast(`Case updated: ${action.replace(/_/g, ' ')}`, 'success');
       paint(container);
     };
   });

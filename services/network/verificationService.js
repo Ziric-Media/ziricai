@@ -415,6 +415,33 @@ export async function openOfficerVerificationCase(snId, actor) {
     return kase;
 }
 
+/**
+ * Mission Control — open officer case if needed, then verify (blue badge) in one audited step.
+ * @param {string} snId
+ * @param {{ note?: string, checks?: string[] }} input
+ * @param {string} actor
+ */
+export async function grantPlatformEntityVerification(snId, input, actor) {
+    const note = String(input?.note || "").trim();
+    if (note.length < 1) throw err(422, "NOTE_REQUIRED", "An approval note is required.");
+    const checks = [...new Set((input?.checks || []).map(String))];
+    if (!checks.length) throw err(422, "CHECKS_REQUIRED", "Record what was checked before verifying.");
+    const unknown = checks.filter((c) => !VERIFICATION_CHECKS.includes(c));
+    if (unknown.length) throw err(422, "CHECKS_INVALID", `Unknown checks: ${unknown.join(", ")}`);
+
+    let kase = await openOfficerVerificationCase(snId, actor);
+    if (kase.status === VERIFICATION_STATES.VERIFIED) {
+        const entity = await getEntityBySnId(snId);
+        return { case: kase, entity, alreadyVerified: true };
+    }
+    if (!TRANSITIONS.verify.from.includes(kase.status)) {
+        throw err(409, "VERIFICATION_STATE_INVALID", `Cannot verify a case that is ${kase.status}.`);
+    }
+    kase = await decideVerification(kase.caseId, { action: "verify", note, checks }, actor);
+    const entity = await getEntityBySnId(snId);
+    return { case: kase, entity, alreadyVerified: false };
+}
+
 /** Platform case detail including attached evidence references (`evidenceRefs`). */
 export async function getVerificationCase(caseId) {
     const raw = await col.get(caseId);
