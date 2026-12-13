@@ -291,8 +291,7 @@ async function openEntityDrawer(snId) {
     if (st.error) return showToast(errText(st), 'error');
     showToast(action === 'suspend' ? 'Entity suspended' : 'Entity reinstated', 'success');
     await openEntityDrawer(snId);
-    const root = document.querySelector('[data-snet-module-root]');
-    if (root && activeTab === 'entities') await paint(root);
+    if (snetHost && activeTab === 'entities') await paint(snetHost);
   });
 }
 
