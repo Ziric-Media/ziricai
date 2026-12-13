@@ -64,9 +64,9 @@ function postRow(post, canWrite) {
  * @param {HTMLElement} container
  */
 export async function renderStatusPosts(container) {
-  const companyId = state.currentCompanyId;
+  const companyId = state.companyId;
   if (!companyId) {
-    container.innerHTML = errorState('Select a company to manage Status posts.');
+    container.innerHTML = errorState('No company context — sign in again or pick your workspace.');
     return;
   }
   const canWrite = can('statusPosts', 'write');
