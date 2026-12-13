@@ -5,6 +5,7 @@ import crypto from "crypto";
 import admin from "firebase-admin";
 import { getAdminFirestore, hasAdminCredentials } from "../database/firestoreAdmin.js";
 import { getFirebaseProjectId } from "../../js/firebase-config.js";
+import { createAndCompleteChatMediaUpload, signStatusFeedMediaToken } from "./chatMediaService.js";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const COVER_MAX_BYTES = 5 * 1024 * 1024;
@@ -24,6 +25,23 @@ function storageUnavailable() {
     return err;
 }
 
+function publicApiBase() {
+    const raw =
+        String(process.env.PUBLIC_API_BASE_URL || "").trim() ||
+        (process.env.RAILWAY_PUBLIC_DOMAIN
+            ? `https://${String(process.env.RAILWAY_PUBLIC_DOMAIN).trim()}`
+            : "");
+    return raw.replace(/\/$/, "") || "https://ziricai-production.up.railway.app";
+}
+
+/** Firestore-backed deploys use chat media blobs (no Firebase Storage bucket required). */
+function profilePhotosUseChatMedia() {
+    const mode = String(process.env.PROFILE_PHOTO_STORAGE || "").trim().toLowerCase();
+    if (mode === "gcs" || mode === "firebase") return false;
+    if (mode === "chat_media" || mode === "chat-media") return true;
+    return String(process.env.STORAGE_BACKEND || "").trim().toLowerCase() === "firestore";
+}
+
 function getBucket() {
     if (!hasAdminCredentials()) throw storageUnavailable();
     getAdminFirestore();
@@ -32,6 +50,29 @@ function getBucket() {
         String(process.env.FIREBASE_STORAGE_BUCKET || "").trim() ||
         `${projectId}.firebasestorage.app`;
     return admin.storage().bucket(bucketName);
+}
+
+function isGcsBucketMissingError(err) {
+    const msg = String(err?.message || err || "");
+    return (
+        err?.code === 404 ||
+        msg.includes("specified bucket does not exist") ||
+        msg.includes("Not Found")
+    );
+}
+
+function profileChatMediaPublicUrl(uploadId) {
+    const id = encodeURIComponent(uploadId);
+    const token = encodeURIComponent(signStatusFeedMediaToken(uploadId));
+    return `${publicApiBase()}/api/chat/media/${id}/content?token=${token}`;
+}
+
+async function uploadProfileBufferToChatMedia(uid, buffer, contentType, fileName) {
+    const completed = await createAndCompleteChatMediaUpload(uid, buffer, {
+        mimeType: contentType,
+        fileName: fileName || "profile",
+    });
+    return profileChatMediaPublicUrl(completed.uploadId);
 }
 
 function buildDownloadUrl(bucketName, objectPath, token) {
@@ -89,21 +130,30 @@ export async function uploadProfilePhotoForUser(uid, buffer, contentType) {
         throw err;
     }
 
-    const ext = extForType(contentType);
-    const objectPath = `user-profiles/${uid}/avatar.${ext}`;
-    const token = crypto.randomUUID();
-    const bucket = getBucket();
-    const file = bucket.file(objectPath);
-
-    await file.save(buffer, {
-        metadata: {
-            contentType,
-            cacheControl: "public, max-age=3600",
-            metadata: { firebaseStorageDownloadTokens: token },
-        },
-    });
-
-    const photoURL = buildDownloadUrl(bucket.name, objectPath, token);
+    let photoURL;
+    if (profilePhotosUseChatMedia()) {
+        photoURL = await uploadProfileBufferToChatMedia(uid, buffer, contentType, `avatar.${extForType(contentType)}`);
+    } else {
+        const ext = extForType(contentType);
+        const objectPath = `user-profiles/${uid}/avatar.${ext}`;
+        const token = crypto.randomUUID();
+        try {
+            const bucket = getBucket();
+            const file = bucket.file(objectPath);
+            await file.save(buffer, {
+                metadata: {
+                    contentType,
+                    cacheControl: "public, max-age=3600",
+                    metadata: { firebaseStorageDownloadTokens: token },
+                },
+            });
+            photoURL = buildDownloadUrl(bucket.name, objectPath, token);
+        } catch (err) {
+            if (!isGcsBucketMissingError(err)) throw err;
+            console.warn("[profilePhoto] GCS unavailable — using chat media store:", err.message);
+            photoURL = await uploadProfileBufferToChatMedia(uid, buffer, contentType, `avatar.${ext}`);
+        }
+    }
     const profile = await patchUserPhotoUrl(uid, photoURL);
     await syncAuthPhotoUrl(uid, photoURL);
     return profile;
@@ -158,21 +208,30 @@ export async function uploadProfileCoverForUser(uid, buffer, contentType) {
         throw err;
     }
 
-    const ext = extForType(contentType);
-    const objectPath = `user-profiles/${uid}/cover.${ext}`;
-    const token = crypto.randomUUID();
-    const bucket = getBucket();
-    const file = bucket.file(objectPath);
-
-    await file.save(buffer, {
-        metadata: {
-            contentType,
-            cacheControl: "public, max-age=3600",
-            metadata: { firebaseStorageDownloadTokens: token },
-        },
-    });
-
-    const coverURL = buildDownloadUrl(bucket.name, objectPath, token);
+    let coverURL;
+    if (profilePhotosUseChatMedia()) {
+        coverURL = await uploadProfileBufferToChatMedia(uid, buffer, contentType, `cover.${extForType(contentType)}`);
+    } else {
+        const ext = extForType(contentType);
+        const objectPath = `user-profiles/${uid}/cover.${ext}`;
+        const token = crypto.randomUUID();
+        try {
+            const bucket = getBucket();
+            const file = bucket.file(objectPath);
+            await file.save(buffer, {
+                metadata: {
+                    contentType,
+                    cacheControl: "public, max-age=3600",
+                    metadata: { firebaseStorageDownloadTokens: token },
+                },
+            });
+            coverURL = buildDownloadUrl(bucket.name, objectPath, token);
+        } catch (err) {
+            if (!isGcsBucketMissingError(err)) throw err;
+            console.warn("[profilePhoto] GCS unavailable — using chat media store:", err.message);
+            coverURL = await uploadProfileBufferToChatMedia(uid, buffer, contentType, `cover.${ext}`);
+        }
+    }
     return patchUserCoverUrl(uid, coverURL);
 }
 

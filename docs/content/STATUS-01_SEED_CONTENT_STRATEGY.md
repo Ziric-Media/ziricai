@@ -9,7 +9,7 @@
 
 ## Purpose
 
-Define **who** the ten starter personas are and **how** their first **50 posts** should feel—not implement software.
+Define **who** the starter personas are (including official **ZiricAI**) and **how** their first posts should feel—not implement software.
 
 ---
 
@@ -17,9 +17,9 @@ Define **who** the ten starter personas are and **how** their first **50 posts**
 
 | Content type | Count |
 |--------------|------:|
-| Profiles | 10 |
+| Profiles | 11 (10 thematic + **ZiricAI** official) |
 | Posts per profile | 5 |
-| **Total posts** | **50** |
+| **Total posts** | **55** |
 | Image-led posts | 30 |
 | Text-only posts | 10 |
 | Questions / discussion | 10 |
@@ -42,6 +42,7 @@ Rollout: stagger publishes (see SEED-01 §9.3); do not drop all 50 at once.
 | 8 | Entertainment Central | entertainmentcentral | Entertainment | Music, arts, events |
 | 9 | The Growth Mindset | growthmindset | Creator | Leadership, entrepreneurship, mindset |
 | 10 | Green Future Africa | greenfutureafrica | Organisation | Sustainability, environment |
+| 11 | **ZiricAI** | ziricai (`@ziricaihq`) | Technology (official) | Sarah product, AI employees, official updates |
 
 **Disclosure (all):** Fictional ZiricAI-managed starter profiles — label `Starter community profile` (SEED-01 §4.4).
 

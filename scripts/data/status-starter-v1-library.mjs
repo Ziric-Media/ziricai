@@ -555,6 +555,57 @@ export const STATUS_STARTER_V1_LIBRARY = {
                 },
             ]),
         },
+        {
+            slug: "ziricai",
+            displayName: "ZiricAI",
+            category: "technology",
+            handle: "ziricaihq",
+            personaSummary: "Official ZiricAI platform voice on Sarah — product, AI teammates, and community.",
+            profile: {
+                firstName: "Ziric",
+                lastName: "AI",
+                preferredName: "ZiricAI",
+                phone: "+27820010011",
+                city: "Johannesburg",
+                country: "South Africa",
+                countryCode: "ZA",
+            },
+            networkPerson: {
+                headline: "Sarah · AI employees · work that feels human",
+                bio: "Official ZiricAI profile on Sarah — how we're building AI teammates for African businesses and growing the starter community with transparency.",
+            },
+            posts: posts("ziricai", [
+                {
+                    publish: "now",
+                    contentKind: "announcement",
+                    body: "Hello from ZiricAI — the team behind Sarah. This is our official Status profile: product notes, AI employee tips, and honest updates as the community grows.",
+                },
+                {
+                    publish: "schedule",
+                    offsetHours: 8,
+                    contentKind: "post",
+                    body: "Sarah is your personal AI workspace — Status for your network, chats for depth, and AI employees when your organisation is ready for them.",
+                },
+                {
+                    publish: "schedule",
+                    offsetHours: 32,
+                    contentKind: "question",
+                    body: "What would you want an AI teammate to take off your plate first — admin, customer replies, or research?",
+                },
+                {
+                    publish: "schedule",
+                    offsetHours: 56,
+                    contentKind: "post",
+                    body: "Starter community profiles (like our neighbours on Status) are labelled clearly — they're curated by ZiricAI so the feed feels alive while real members find their rhythm.",
+                },
+                {
+                    publish: "schedule",
+                    offsetHours: 80,
+                    contentKind: "post",
+                    body: "We build in the open where we can: if Sarah helped you this week, tell us what worked — your feedback shapes the next release.",
+                },
+            ]),
+        },
     ].map((a) => ({ ...a, editorialDisclosure: disclosure })),
 };
 

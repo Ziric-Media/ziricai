@@ -87,7 +87,23 @@ export function createChatMediaUpload(userId, input = {}) {
         createdAt: new Date().toISOString(),
     };
     uploads.set(uploadId, record);
-    return { uploadId, uploadUrl, expiresAt, mimeType, maxBytes: MAX_BYTES };
+    return { uploadId, uploadUrl, expiresAt, mimeType, maxBytes: MAX_BYTES, token, personId };
+}
+
+/**
+ * Server-side single request: stage + persist bytes (Mission Control, profile photos).
+ * @param {string} userId
+ * @param {Buffer} buffer
+ * @param {{ mimeType?: string, fileName?: string }} input
+ */
+export async function createAndCompleteChatMediaUpload(userId, buffer, input = {}) {
+    const body = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || []);
+    const init = createChatMediaUpload(userId, {
+        ...input,
+        byteLength: body.length,
+    });
+    const attachment = await completeChatMediaUpload(init.uploadId, init.personId, init.token, body);
+    return { ...init, attachment };
 }
 
 /**

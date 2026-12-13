@@ -9,7 +9,7 @@ function displaySrc(url) {
   return resolveDiscoverProductDisplayUrl(url) || resolveListingMediaDisplayUrl(url);
 }
 
-function setPreviewImage(preview, url) {
+function setPreviewMedia(preview, url, mediaKind = 'image') {
   if (!preview) return;
   preview.innerHTML = '';
   if (!url) {
@@ -21,37 +21,74 @@ function setPreviewImage(preview, url) {
   preview.classList.remove('is-empty');
   preview.hidden = false;
   preview.removeAttribute('hidden');
+  const src = displaySrc(url);
+  if (mediaKind === 'video') {
+    const v = document.createElement('video');
+    v.src = src;
+    v.controls = true;
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'metadata';
+    preview.appendChild(v);
+    return;
+  }
   const img = document.createElement('img');
   img.alt = '';
   img.loading = 'lazy';
   img.referrerPolicy = 'no-referrer';
-  img.src = displaySrc(url);
+  img.src = src;
   img.addEventListener('error', () => {
     preview.classList.add('is-error');
     if (!preview.querySelector('[data-img-preview-fallback]')) {
       const note = document.createElement('span');
       note.dataset.imgPreviewFallback = '1';
       note.className = 'snet-img-upload-preview-fallback';
-      note.textContent = 'Preview could not load — save and publish, then check Sarah Discover.';
+      note.textContent = 'Preview could not load — save and publish, then check Sarah Status.';
       preview.appendChild(note);
     }
   });
   preview.appendChild(img);
 }
 
+function setPreviewImage(preview, url) {
+  setPreviewMedia(preview, url, 'image');
+}
+
+function mediaKindFromMime(mimeType) {
+  return String(mimeType || '').toLowerCase().startsWith('video/') ? 'video' : 'image';
+}
+
+export function statusPostMediaControlHtml(urlValue = '') {
+  return imageUploadControlHtml(urlValue, {
+    variant: 'tile',
+    showUrl: false,
+    uploadKind: 'status',
+    accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm',
+    maxMb: 10,
+  });
+}
+
 /**
  * @param {string} urlValue
- * @param {{ disabled?: boolean, id?: string, variant?: 'logo'|'cover'|'tile'|'compact', showUrl?: boolean }} [opts]
+ * @param {{ disabled?: boolean, id?: string, variant?: 'logo'|'cover'|'tile'|'compact', showUrl?: boolean, accept?: string, uploadKind?: string, maxMb?: number }} [opts]
  */
 export function imageUploadControlHtml(urlValue = '', opts = {}) {
-  const { disabled = false, id = '', variant = 'tile', showUrl = true } = opts;
+  const {
+    disabled = false,
+    id = '',
+    variant = 'tile',
+    showUrl = true,
+    accept = 'image/jpeg,image/png,image/webp',
+    uploadKind = 'listing',
+    maxMb = uploadKind === 'status' ? 10 : 5,
+  } = opts;
   const url = String(urlValue || '').trim();
   const hasUrl = Boolean(url);
   const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
   const src = hasUrl ? displaySrc(url) : '';
 
   return `
-    <div class="snet-img-upload snet-img-upload--${variant}" data-img-upload>
+    <div class="snet-img-upload snet-img-upload--${variant}" data-img-upload data-upload-kind="${escapeHtml(uploadKind)}" data-max-mb="${maxMb}">
       <div class="snet-img-upload-preview${hasUrl ? '' : ' is-empty'}" data-img-preview ${hasUrl ? '' : 'hidden'}>
         ${hasUrl ? `<img src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : ''}
       </div>
@@ -64,7 +101,7 @@ export function imageUploadControlHtml(urlValue = '', opts = {}) {
             ? ''
             : `<label class="btn btn-secondary btn-sm snet-img-upload-btn" data-img-upload-trigger>
           <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Upload
-          <input type="file" data-img-file accept="image/jpeg,image/png,image/webp" hidden />
+          <input type="file" data-img-file accept="${escapeHtml(accept)}" hidden />
         </label>`
         }
       </div>`
@@ -72,7 +109,7 @@ export function imageUploadControlHtml(urlValue = '', opts = {}) {
             ? ''
             : `<label class="btn btn-secondary btn-sm snet-img-upload-btn snet-img-upload-btn--solo" data-img-upload-trigger>
         <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Upload image
-        <input type="file" data-img-file accept="image/jpeg,image/png,image/webp" hidden />
+        <input type="file" data-img-file accept="${escapeHtml(accept)}" hidden />
       </label>`
       }
       <div class="snet-img-upload-status" data-img-status hidden></div>
@@ -83,6 +120,7 @@ export function syncImageUploadPreview(wrapper) {
   if (!wrapper) return;
   const urlInput = wrapper.querySelector('[data-img-url]');
   const hidden = wrapper.querySelector('[data-img-url-hidden]');
+  const kindHidden = wrapper.querySelector('[data-media-kind-hidden]');
   const preview = wrapper.querySelector('[data-img-preview]');
   const status = wrapper.querySelector('[data-img-status]');
   const url = (urlInput?.value || hidden?.value || '').trim();
@@ -93,6 +131,7 @@ export function syncImageUploadPreview(wrapper) {
     preview.classList.add('is-empty');
     preview.classList.remove('is-error');
     preview.innerHTML = '';
+    if (kindHidden) kindHidden.value = '';
     if (status) {
       status.hidden = true;
       status.textContent = '';
@@ -100,7 +139,8 @@ export function syncImageUploadPreview(wrapper) {
     return;
   }
   preview.classList.remove('is-error');
-  setPreviewImage(preview, url);
+  const kind = kindHidden?.value === 'video' ? 'video' : 'image';
+  setPreviewMedia(preview, url, kind);
 }
 
 /**
@@ -125,13 +165,16 @@ export function bindImageUploads(root, companyId, opts = {}) {
       const file = fileInput.files?.[0];
       fileInput.value = '';
       if (!file) return;
-      if (file.size > 5 * 1024 * 1024) {
+      const uploadKind = wrapper.dataset.uploadKind || opts.kind || 'listing';
+      const maxMb = Number(wrapper.dataset.maxMb) || (uploadKind === 'status' ? 10 : 5);
+      if (file.size > maxMb * 1024 * 1024) {
         if (status) {
           status.hidden = false;
-          status.textContent = 'Image must be 5 MB or smaller.';
+          status.textContent = `File must be ${maxMb} MB or smaller.`;
         }
         return;
       }
+      const localKind = mediaKindFromMime(file.type);
       let blobUrl = '';
       try {
         blobUrl = URL.createObjectURL(file);
@@ -140,11 +183,7 @@ export function bindImageUploads(root, companyId, opts = {}) {
           preview.classList.remove('is-empty', 'is-error');
           preview.hidden = false;
           preview.removeAttribute('hidden');
-          preview.innerHTML = '';
-          const img = document.createElement('img');
-          img.src = blobUrl;
-          img.alt = '';
-          preview.appendChild(img);
+          setPreviewMedia(preview, blobUrl, localKind);
         }
       } catch {
         /* ignore */
@@ -154,7 +193,7 @@ export function bindImageUploads(root, companyId, opts = {}) {
         status.hidden = false;
         status.textContent = 'Uploading…';
       }
-      const res = await uploadNetworkListingMediaFile(companyId, file);
+      const res = await uploadNetworkListingMediaFile(companyId, file, { kind: uploadKind });
       if (blobUrl) URL.revokeObjectURL(blobUrl);
       if (trigger) trigger.classList.remove('is-loading');
       if (res.error) {
@@ -176,6 +215,14 @@ export function bindImageUploads(root, companyId, opts = {}) {
         }
         hidden.value = publicUrl;
       }
+      let kindHidden = wrapper.querySelector('[data-media-kind-hidden]');
+      if (!kindHidden) {
+        kindHidden = document.createElement('input');
+        kindHidden.type = 'hidden';
+        kindHidden.dataset.mediaKindHidden = '1';
+        wrapper.appendChild(kindHidden);
+      }
+      kindHidden.value = mediaKindFromMime(file.type);
       syncImageUploadPreview(wrapper);
       if (status) {
         status.hidden = false;

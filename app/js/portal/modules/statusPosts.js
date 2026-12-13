@@ -8,8 +8,21 @@ import {
   fetchStatusPosts,
   createStatusPost,
   removeStatusPost,
+  fetchNetworkListing,
 } from '../api.js';
-import { imageUploadControlHtml, bindImageUploads } from './portalImageUpload.js';
+import {
+  statusPostMediaControlHtml,
+  bindImageUploads,
+  syncImageUploadPreview,
+} from './portalImageUpload.js';
+import {
+  statusPostStudioHtml,
+  statusPostStudioStyles,
+  bindStatusPostStudio,
+  readPortalImagePreviewUrlFromStudio,
+  readStatusPostMediaFromStudio,
+} from '../../shared/statusPostStudio.js';
+import { resolveListingMediaDisplayUrl } from '../../shared/listingMediaUrl.js';
 
 function fmtWhen(iso) {
   if (!iso) return '—';
@@ -27,8 +40,11 @@ function statusPill(status) {
 }
 
 function postRow(post, canWrite) {
-  const media = post.imageUrl
-    ? `<img class="snet-status-list-thumb" src="${escapeHtml(post.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+  const thumbUrl = post.imageUrl || post.videoUrl;
+  const media = thumbUrl
+    ? post.videoUrl
+      ? `<video class="snet-status-list-thumb" src="${escapeHtml(resolveListingMediaDisplayUrl(thumbUrl))}" muted playsinline preload="metadata"></video>`
+      : `<img class="snet-status-list-thumb" src="${escapeHtml(resolveListingMediaDisplayUrl(thumbUrl))}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
     : '';
   return `<article class="snet-status-list-item" data-post-id="${escapeHtml(post.postId)}">
     ${media}
@@ -44,26 +60,6 @@ function postRow(post, canWrite) {
   </article>`;
 }
 
-function composeCard(canWrite) {
-  if (!canWrite) {
-    return `<p class="snet-status-ro">You can view Status posts; owners and managers can publish.</p>`;
-  }
-  return `<section class="rec-card snet-status-compose-card">
-    <h3>New Status post</h3>
-    <p class="snet-status-compose-hint">Published posts appear on Sarah App → <strong>Status</strong> for consumers who follow Discover.</p>
-    <div class="form-group">
-      <label for="snetStatusBody">Caption</label>
-      <textarea id="snetStatusBody" rows="4" maxlength="5000" placeholder="Share an update with your customers…"></textarea>
-    </div>
-    <div class="form-group">
-      <label>Photo (optional)</label>
-      <div id="snetStatusImageUpload">${imageUploadControlHtml('', { variant: 'tile' })}</div>
-    </div>
-    <button type="button" class="btn btn-primary" id="snetStatusPublish">Publish to Status</button>
-    <p class="snet-status-compose-foot" id="snetStatusPublishStatus" hidden role="status"></p>
-  </section>`;
-}
-
 /**
  * @param {HTMLElement} container
  */
@@ -74,8 +70,30 @@ export async function renderStatusPosts(container) {
     return;
   }
   const canWrite = can('statusPosts', 'write');
-  container.innerHTML = `${pageHeader('Sarah Status', 'Posts from your portal appear on the Sarah App Status feed.')}
-    ${composeCard(canWrite)}
+
+  const listingRes = await fetchNetworkListing(companyId);
+  const listing = listingRes.data?.listing || listingRes.data || {};
+  const brandName = listing.displayName || listing.title || companyId;
+  const logoUrl = resolveListingMediaDisplayUrl(listing.logoUrl || listing.logoURL || '');
+
+  const studioBlock = canWrite
+    ? statusPostStudioHtml({
+        idPrefix: 'portalStatus',
+        title: 'Create post',
+        subtitle: 'Posts appear on Sarah App → Status for consumers who follow your Discover profile.',
+        authorName: brandName,
+        authorMeta: 'Just now · Public · Sarah Status',
+        authorAvatarUrl: logoUrl || null,
+        mediaSlotHtml: `<div class="form-group" style="margin:0">
+      <label>Photo or video (optional)</label>
+      <div id="snetStatusImageUpload">${statusPostMediaControlHtml('')}</div>
+    </div>`,
+      })
+    : `<p class="snet-status-ro">You can view Status posts; owners and managers can publish.</p>`;
+
+  container.innerHTML = `${pageHeader('Sarah Status', 'Create and schedule posts for your company timeline on Sarah.')}
+    <style>${statusPostStudioStyles()}</style>
+    ${canWrite ? `<section class="rec-card snet-status-compose-card">${studioBlock}</section>` : studioBlock}
     <section class="rec-card" id="snetStatusListHost"><p>Loading posts…</p></section>`;
 
   const listHost = container.querySelector('#snetStatusListHost');
@@ -106,37 +124,59 @@ export async function renderStatusPosts(container) {
     });
   };
 
-  bindImageUploads(container, companyId);
-  await loadList();
+  if (canWrite) {
+    const studioRoot = container.querySelector('.snet-status-compose-card');
+    let studio;
+    bindImageUploads(container, companyId, {
+      onUploaded: () => {
+        studio?.refreshPreview?.();
+      },
+    });
+    studio = bindStatusPostStudio(studioRoot, {
+      getAuthor: () => ({
+        name: brandName,
+        meta: 'Just now · Public · Sarah Status',
+        avatarUrl: logoUrl || null,
+      }),
+      getLocalMedia: () => {
+        const media = readStatusPostMediaFromStudio(studioRoot);
+        return {
+          url: readPortalImagePreviewUrlFromStudio(studioRoot),
+          kind: media?.kind || 'image',
+          file: null,
+        };
+      },
+      onSubmit: async ({ body, scheduledAt, publish }) => {
+        const media = readStatusPostMediaFromStudio(studioRoot);
+        const mediaUrl = media?.url || null;
+        if (!body && !mediaUrl) {
+          showToast('Write a caption or add a photo or video.');
+          throw new Error('empty');
+        }
+        const payload = {
+          body,
+          ...(media?.kind === 'video' ? { videoUrl: mediaUrl } : { imageUrl: mediaUrl }),
+          ...(publish === 'schedule' && scheduledAt ? { scheduledAt } : {}),
+        };
+        const res = await createStatusPost(companyId, payload);
+        if (res.error) {
+          showToast(res.error);
+          throw new Error(res.error);
+        }
+        showToast(publish === 'schedule' ? 'Post scheduled.' : 'Published to Sarah Status.');
+        studio.clearBody?.();
+        const hidden = studioRoot.querySelector('[data-img-url-hidden]');
+        const kindHidden = studioRoot.querySelector('[data-media-kind-hidden]');
+        if (hidden) hidden.value = '';
+        if (kindHidden) kindHidden.value = '';
+        const uploadWrap = studioRoot.querySelector('[data-img-upload]');
+        if (uploadWrap) syncImageUploadPreview(uploadWrap);
+        studio.refreshPreview();
+        await loadList();
+      },
+    });
+    studioRoot.querySelector('[data-img-upload]')?.addEventListener('change', () => studio.refreshPreview());
+  }
 
-  container.querySelector('#snetStatusPublish')?.addEventListener('click', async () => {
-    const statusEl = container.querySelector('#snetStatusPublishStatus');
-    const body = container.querySelector('#snetStatusBody')?.value?.trim() || '';
-    const imageWrap = container.querySelector('#snetStatusImageUpload [data-img-url]');
-    const imageHidden = container.querySelector('#snetStatusImageUpload [data-img-url-hidden]');
-    const imageUrl = (imageWrap?.value || imageHidden?.value || '').trim();
-    if (!body && !imageUrl) {
-      showToast('Write a caption or add a photo.');
-      return;
-    }
-    const btn = container.querySelector('#snetStatusPublish');
-    btn.disabled = true;
-    if (statusEl) {
-      statusEl.hidden = false;
-      statusEl.textContent = 'Publishing…';
-    }
-    const res = await createStatusPost(companyId, { body, imageUrl: imageUrl || null });
-    btn.disabled = false;
-    if (res.error) {
-      if (statusEl) statusEl.textContent = res.error;
-      showToast(res.error);
-      return;
-    }
-    if (statusEl) statusEl.textContent = 'Published — visible on Sarah App Status.';
-    showToast('Published to Sarah Status.');
-    container.querySelector('#snetStatusBody').value = '';
-    if (imageWrap) imageWrap.value = '';
-    if (imageHidden) imageHidden.value = '';
-    await loadList();
-  });
+  await loadList();
 }

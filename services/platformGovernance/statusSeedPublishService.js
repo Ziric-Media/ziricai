@@ -11,7 +11,7 @@ import {
     promoteGovernanceDraftOrSchedule,
     updateGovernanceConsumerStatusPost,
 } from "../network/networkConsumerStatusPostService.js";
-import { createChatMediaUpload, completeChatMediaUpload } from "../users/chatMediaService.js";
+import { createAndCompleteChatMediaUpload, createChatMediaUpload, completeChatMediaUpload } from "../users/chatMediaService.js";
 
 function err(status, code, message) {
     return Object.assign(new Error(message), { status, code });
@@ -105,12 +105,9 @@ export async function uploadSeedStatusPostMedia(uid, buffer, { mimeType, fileNam
         throw Object.assign(new Error("Seed account not found"), { status: 404, code: "SEED_NOT_FOUND" });
     }
     const type = String(mimeType || "application/octet-stream");
-    const init = createChatMediaUpload(uid, {
+    const completed = await createAndCompleteChatMediaUpload(uid, buffer, {
         mimeType: type,
-        byteLength: buffer?.length || 0,
         fileName: fileName || "upload",
     });
-    const { personIdFromUserId } = await import("../users/identityContracts.js");
-    const personId = personIdFromUserId(uid);
-    return completeChatMediaUpload(init.uploadId, personId, init.token, buffer);
+    return completed.attachment;
 }
