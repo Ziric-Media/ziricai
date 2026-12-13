@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-13 | `recovery/sarah-tasks-integration` | `7060dc8` | SEED: Mission Control Seeded Profiles (avatar/banner/post media), governance APIs, starter library + provision script; Sarah profile flicker (SW v107); Railway + MC deploy |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `8a2e69e` | Same-origin `/api/users/public/:uid/avatar` proxy + CSP-safe img fallbacks (SW v105) |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `cb07207` | Status feed avatars via Admin Firestore + client hydrate (SW v104); Railway + Sarah deploy |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `b2c57c3` | Status feed avatars + cross-user post media + quieter feed refresh (SW v103); Railway + Sarah deploy |
