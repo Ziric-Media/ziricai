@@ -6114,13 +6114,27 @@ const CHATS_LIST_SESSION_KEY = 'sarah.chats.list.cache.v1';
 const CHATS_HIDDEN_KEY = 'sarah.chats.hidden.v1';
 /** @type {string|null} */
 let chatsListHydratedUid = null;
+/** Last uid we reset the chats list for (token refresh / profile updates skip reset). */
+let chatsListAuthUid = null;
 
 function chatsListCacheStorageKey() {
   const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
   return uid ? `${CHATS_LIST_SESSION_KEY}:${uid}` : CHATS_LIST_SESSION_KEY;
 }
 
-function resetChatsListForAuthChange() {
+function resetChatsListForAuthChange(uid) {
+  const next = String(uid || '').trim();
+  if (!next) {
+    chatsListAuthUid = null;
+    chatsListLoadGen += 1;
+    chatsListMemoryCache = null;
+    chatsListPanelCache = null;
+    chatsListLastFetchAt = 0;
+    chatsListHydratedUid = null;
+    return;
+  }
+  if (chatsListAuthUid === next) return;
+  chatsListAuthUid = next;
   chatsListLoadGen += 1;
   chatsListMemoryCache = null;
   chatsListPanelCache = null;
@@ -10042,7 +10056,7 @@ async function renderChatsList(opts = {}) {
   if (!q && liveApp && (!window.SarahLive?.isAuthReady?.() || consumerChatLiveActive())) {
     const cached = consumerChatLiveActive() ? loadChatsListSessionCache() : [];
     const hasStaleMockRows = host.querySelector('.chat-row:not([data-conv-id])');
-    if (cached.length && !hasStaleMockRows && chatsListHydratedUid === uid) {
+    if (cached.length && !hasStaleMockRows) {
       if (discoverLiveActive()) await ensureLiveDiscoverFresh();
       const businessCached = cached.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
       const sarahCached = mergeSarahChatRows(cached, listPersonalThreads({ chatOnly: true }));
@@ -10051,7 +10065,10 @@ async function renderChatsList(opts = {}) {
       host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessCached, sarahCached, '', { hydrated: true });
       host.dataset.chatsPanel = activeChatsPanel;
       bindChatsListInteractions(host);
-    } else if (!host.querySelector('.chats-list-loading')) {
+    } else if (
+      !host.querySelector('.chats-list-loading') &&
+      !host.querySelector('.chat-row:not(.chat-row--skeleton)')
+    ) {
       showSkeleton = true;
       syncChatsPanelChrome(false);
       host.innerHTML = buildChatsListSkeletonHtml();
@@ -10064,7 +10081,10 @@ async function renderChatsList(opts = {}) {
     const res = searchApi
       ? await window.SarahLive.searchChatThreads(qRaw)
       : await window.SarahLive.fetchChatConversations('all');
-    if (gen !== chatsListLoadGen) return;
+    if (gen !== chatsListLoadGen) {
+      if (paintChatsPanelFromCache()) return;
+      return;
+    }
     const payload = res.data || {};
     const conversations = payload.conversations;
     if (!res.error && Array.isArray(conversations)) {
@@ -10086,7 +10106,10 @@ async function renderChatsList(opts = {}) {
     if (discoverLiveActive()) await ensureLiveDiscoverFresh();
     if (personalSarahLiveActive()) {
       await syncPersonalSarahSessionsFromServer({ silent: true });
-      if (gen !== chatsListLoadGen) return;
+      if (gen !== chatsListLoadGen) {
+        if (paintChatsPanelFromCache()) return;
+        return;
+      }
     }
     sarahChatRows = mergeSarahChatRows(chats, listPersonalThreads({ chatOnly: true }));
     businessChats = chats.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
@@ -10096,7 +10119,10 @@ async function renderChatsList(opts = {}) {
   let orgSection = '';
   if (q.length >= 2) {
     await refreshChatsTabOrgSearch(qRaw);
-    if (gen !== chatsListLoadGen) return;
+    if (gen !== chatsListLoadGen) {
+      if (paintChatsPanelFromCache()) return;
+      return;
+    }
     const existingCompanyIds = new Set(
       chats.filter((c) => c.company).map((c) => String(c.id || c.companyId || '').toLowerCase()).filter(Boolean)
     );
@@ -21497,7 +21523,7 @@ function bindSarahLiveAuth() {
         if (!user) {
           clearLivePersonalSarahState();
         } else {
-          resetChatsListForAuthChange();
+          resetChatsListForAuthChange(user.uid || user.id);
         }
         resetLiveConnections();
         if (user) {
@@ -21517,15 +21543,16 @@ function bindSarahLiveAuth() {
             saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
           }
           applyStoredProfileMedia();
+          const route = parseLocationHash().route;
+          if (route === 'chats') void renderChatsList({ force: false });
           await pullSnaPrefsFromServer();
           await syncPersonalSarahSessionsFromServer({ force: true });
-          const route = parseLocationHash().route;
           const regProfile = window.SarahLive.getConsumerProfile?.() || prof;
           if (route === 'auth' || route === 'welcome') {
             if (!consumerRegistrationComplete(regProfile)) setRoute('register-details');
             else setRoute('home');
           }
-          if (route === 'chats') void renderChatsList({ force: true });
+          if (route === 'chats') void renderChatsList({ force: false });
         }
       })
       .catch((err) => console.warn('[SarahApp] auth change', err));
