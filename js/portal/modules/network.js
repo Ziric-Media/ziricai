@@ -27,6 +27,7 @@ import {
 } from '../api.js';
 import {
   imageUploadControlHtml,
+  galleryImageUploadControlHtml,
   bindImageUploads,
   readImageUploadUrl,
   isAcceptedListingMediaUrl,
@@ -104,7 +105,7 @@ function brandingMediaField(id, label, urlValue, { disabled = false, hint = '', 
 function galleryRowHtml(g, ro) {
   return `<article class="snet-gallery-item snet-repeat-row snet-repeat-row--gallery" data-gal-row>
     <div class="snet-gallery-photo">
-      ${imageUploadControlHtml(g.imageUrl || '', { disabled: ro, variant: 'tile', showUrl: false })}
+      ${galleryImageUploadControlHtml(g.imageUrl || '', { disabled: ro })}
       ${
         ro
           ? ''

@@ -9,10 +9,31 @@ function displaySrc(url) {
   return resolveDiscoverProductDisplayUrl(url) || resolveListingMediaDisplayUrl(url);
 }
 
+function isGalleryTileWrapper(el) {
+  return el?.closest?.('[data-gallery-tile="1"]') != null;
+}
+
+function galleryTilePlaceholderHtml() {
+  return `<span class="snet-gallery-tile-placeholder"><i class="fa-solid fa-camera" aria-hidden="true"></i><span>Add photo</span></span>`;
+}
+
+function showGalleryTileEmpty(preview) {
+  if (!preview) return;
+  preview.hidden = false;
+  preview.removeAttribute('hidden');
+  preview.classList.add('is-empty');
+  preview.classList.remove('is-error');
+  preview.innerHTML = galleryTilePlaceholderHtml();
+}
+
 function setPreviewMedia(preview, url, mediaKind = 'image') {
   if (!preview) return;
   preview.innerHTML = '';
   if (!url) {
+    if (isGalleryTileWrapper(preview)) {
+      showGalleryTileEmpty(preview);
+      return;
+    }
     preview.hidden = true;
     preview.setAttribute('hidden', '');
     preview.classList.add('is-empty');
@@ -68,9 +89,14 @@ export function statusPostMediaControlHtml(urlValue = '') {
   });
 }
 
+/** Discover profile gallery — full square tile, click anywhere to pick a file. */
+export function galleryImageUploadControlHtml(urlValue = '', opts = {}) {
+  return imageUploadControlHtml(urlValue, { ...opts, variant: 'tile', showUrl: false, galleryTile: true });
+}
+
 /**
  * @param {string} urlValue
- * @param {{ disabled?: boolean, id?: string, variant?: 'logo'|'cover'|'tile'|'compact', showUrl?: boolean, accept?: string, uploadKind?: string, maxMb?: number }} [opts]
+ * @param {{ disabled?: boolean, id?: string, variant?: 'logo'|'cover'|'tile'|'compact', showUrl?: boolean, accept?: string, uploadKind?: string, maxMb?: number, galleryTile?: boolean }} [opts]
  */
 export function imageUploadControlHtml(urlValue = '', opts = {}) {
   const {
@@ -81,11 +107,34 @@ export function imageUploadControlHtml(urlValue = '', opts = {}) {
     accept = 'image/jpeg,image/png,image/webp',
     uploadKind = 'listing',
     maxMb = uploadKind === 'status' ? 10 : 5,
+    galleryTile = false,
   } = opts;
   const url = String(urlValue || '').trim();
   const hasUrl = Boolean(url);
   const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
   const src = hasUrl ? displaySrc(url) : '';
+
+  if (galleryTile) {
+    const previewInner = hasUrl
+      ? `<img src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+      : galleryTilePlaceholderHtml();
+    const urlStore = hasUrl
+      ? `<input type="hidden" data-img-url data-img-url-hidden value="${escapeHtml(url)}" />`
+      : '';
+    return `
+    <div class="snet-img-upload snet-img-upload--${variant} snet-img-upload--gallery-tile" data-img-upload data-gallery-tile="1" data-upload-kind="${escapeHtml(uploadKind)}" data-max-mb="${maxMb}">
+      ${
+        disabled
+          ? `<div class="snet-img-upload-preview${hasUrl ? '' : ' is-empty'}" data-img-preview>${previewInner}</div>`
+          : `<label class="snet-gallery-tile-hit" data-img-upload-trigger>
+        <div class="snet-img-upload-preview${hasUrl ? '' : ' is-empty'}" data-img-preview>${previewInner}</div>
+        <input type="file" data-img-file accept="${escapeHtml(accept)}" hidden />
+      </label>`
+      }
+      ${urlStore}
+      <div class="snet-img-upload-status" data-img-status hidden></div>
+    </div>`;
+  }
 
   return `
     <div class="snet-img-upload snet-img-upload--${variant}" data-img-upload data-upload-kind="${escapeHtml(uploadKind)}" data-max-mb="${maxMb}">
@@ -126,6 +175,15 @@ export function syncImageUploadPreview(wrapper) {
   const url = (urlInput?.value || hidden?.value || '').trim();
   if (!preview) return;
   if (!url) {
+    if (wrapper.dataset.galleryTile === '1') {
+      showGalleryTileEmpty(preview);
+      if (kindHidden) kindHidden.value = '';
+      if (status) {
+        status.hidden = true;
+        status.textContent = '';
+      }
+      return;
+    }
     preview.hidden = true;
     preview.setAttribute('hidden', '');
     preview.classList.add('is-empty');
