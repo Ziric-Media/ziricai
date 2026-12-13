@@ -359,33 +359,36 @@ function openDecisionModal({
     overlay.className = 'modal-overlay open';
     overlay.setAttribute('data-snet-modal', '');
     const checksHtml = checks
-      ? `<div class="form-group"><label>Checks performed (at least one to verify)</label>${checks
+      ? `<div class="form-group snet-modal-checks">
+        <label class="snet-modal-field-label">Checks performed (select at least one)</label>
+        <div class="snet-modal-checklist">${checks
           .map(
             (c) =>
-              `<label style="display:block;font-weight:400;"><input type="checkbox" name="snetCheck" value="${escapeHtml(c)}"${
+              `<label class="snet-modal-check"><input type="checkbox" name="snetCheck" value="${escapeHtml(c)}"${
                 checkedSet.has(c) ? ' checked' : ''
-              }> ${escapeHtml(c.replace(/_/g, ' '))}</label>`
+              }><span>${escapeHtml(c.replace(/_/g, ' '))}</span></label>`
           )
-          .join('')}</div>`
+          .join('')}</div></div>`
       : '';
     const evidenceHtml = Array.isArray(evidence)
-      ? `<div class="form-group"><label>Evidence references (${formatNumber(evidence.length)})</label>${
+      ? `<div class="form-group snet-modal-evidence">
+        <label class="snet-modal-field-label">Evidence references (${formatNumber(evidence.length)})</label>${
           evidence.length
-            ? `<ul>${evidence.map((ev) => evidenceItemHtml(ev, caseId)).join('')}</ul>`
-            : '<div class="panel-hint">None attached. You can ask the business for more with “Request info”.</div>'
+            ? `<ul class="snet-modal-evidence-list">${evidence.map((ev) => evidenceItemHtml(ev, caseId)).join('')}</ul>`
+            : '<p class="snet-modal-muted">None attached. You can ask the business for more with “Request info”.</p>'
         }</div>`
       : '';
     overlay.innerHTML = `
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="snetModalTitle">
+      <div class="modal-card snet-decision-modal" role="dialog" aria-modal="true" aria-labelledby="snetModalTitle">
         <h3 id="snetModalTitle">${escapeHtml(title)}</h3>
-        ${lead ? `<div class="panel-hint" style="margin-bottom:12px;">${escapeHtml(lead)}</div>` : ''}
+        ${lead ? `<p class="snet-modal-lead">${escapeHtml(lead)}</p>` : ''}
         ${evidenceHtml}
         ${checksHtml}
         <div class="form-group">
-          <label for="snetModalNote">${escapeHtml(noteLabel)}${noteRequired ? '' : ' (optional)'}</label>
-          <textarea id="snetModalNote" rows="3" maxlength="1000"></textarea>
+          <label class="snet-modal-field-label" for="snetModalNote">${escapeHtml(noteLabel)}${noteRequired ? '' : ' (optional)'}</label>
+          <textarea id="snetModalNote" class="snet-modal-textarea" rows="4" maxlength="1000" placeholder="Brief note for the audit log…"></textarea>
         </div>
-        <div class="panel-hint" id="snetModalError" role="alert" style="color:var(--danger);min-height:1.2em;"></div>
+        <p class="snet-modal-error" id="snetModalError" role="alert"></p>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary btn-sm" data-snet-modal-cancel>Cancel</button>
           <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'} btn-sm" data-snet-modal-confirm>${escapeHtml(confirmLabel)}</button>
