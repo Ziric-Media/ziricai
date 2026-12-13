@@ -14,6 +14,7 @@ import {
   downloadNetworkEvidenceFile,
   fetchNetworkEntities,
   fetchNetworkEntity,
+  openNetworkVerificationCase,
   fetchNetworkModeration,
   fetchNetworkRoles,
   fetchNetworkSearchConfig,
@@ -26,13 +27,26 @@ import {
 } from '../api.js';
 
 const TABS = [
-  { id: 'overview', label: 'Overview', perm: 'network.stats.read' },
-  { id: 'entities', label: 'Entities', perm: 'network.entities.read' },
-  { id: 'verification', label: 'Verification queue', perm: 'network.verification.read' },
-  { id: 'moderation', label: 'Moderation', perm: 'network.moderation.read' },
-  { id: 'search', label: 'Search', perm: 'network.search.read' },
-  { id: 'access', label: 'Access', perm: 'network.roles.admin', superOnly: true },
+  { id: 'overview', label: 'Overview', icon: 'fa-chart-pie', perm: 'network.stats.read' },
+  { id: 'entities', label: 'Entities', icon: 'fa-building', perm: 'network.entities.read' },
+  { id: 'verification', label: 'Verification queue', icon: 'fa-certificate', perm: 'network.verification.read' },
+  { id: 'moderation', label: 'Moderation', icon: 'fa-flag', perm: 'network.moderation.read' },
+  { id: 'search', label: 'Search', icon: 'fa-magnifying-glass', perm: 'network.search.read' },
+  { id: 'access', label: 'Access', icon: 'fa-user-shield', perm: 'network.roles.admin', superOnly: true },
 ];
+
+const VERIFICATION_CHECK_OPTIONS = [
+  'registration_number_matches_registry',
+  'legal_name_matches_registry',
+  'ownership_confirmed',
+  'address_confirmed',
+  'operator_attestation',
+];
+
+let drawerSnId = null;
+let drawerEscapeBound = false;
+/** @type {HTMLElement|null} */
+let snetHost = null;
 
 function mcPermSet() {
   if (isSuperAdminRole(state.profile?.role)) return null;
@@ -75,12 +89,211 @@ function kpi(label, value, note = '') {
 function tabsMarkup() {
   const tabs = visibleTabs();
   if (!tabs.some((t) => t.id === activeTab) && tabs[0]) activeTab = tabs[0].id;
-  return `<div class="segment-group" style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;">${tabs
+  return `<nav class="snet-tabs mc-tabs segmented-control" role="tablist" aria-label="Sarah Network">${tabs
     .map(
       (t) =>
-        `<button type="button" class="segment ${t.id === activeTab ? 'active' : ''}" data-snet-tab="${t.id}">${escapeHtml(t.label)}</button>`
+        `<button type="button" role="tab" aria-selected="${t.id === activeTab ? 'true' : 'false'}" class="segment snet-tab ${t.id === activeTab ? 'active' : ''}" data-snet-tab="${t.id}">
+          ${t.icon ? `<i class="fa-solid ${t.icon}" aria-hidden="true"></i>` : ''}<span>${escapeHtml(t.label)}</span>
+        </button>`
     )
-    .join('')}</div>`;
+    .join('')}</nav>`;
+}
+
+function verifiedBlueBadgeHtml() {
+  return `<span class="snet-verified-badge" title="Verified on Sarah Network"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Verified</span>`;
+}
+
+function drawerShellHtml() {
+  return `<aside id="snetEntityDrawer" class="snet-entity-drawer" aria-hidden="true" hidden>
+    <div class="snet-entity-drawer-backdrop" data-snet-drawer-close tabindex="-1"></div>
+    <div class="snet-entity-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="snetDrawerTitle">
+      <header class="snet-entity-drawer-head">
+        <div>
+          <h3 id="snetDrawerTitle">Entity</h3>
+          <p id="snetDrawerSub" class="panel-hint"></p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm snet-entity-drawer-close" data-snet-drawer-close aria-label="Close">×</button>
+      </header>
+      <div id="snetDrawerBody" class="snet-entity-drawer-body"><div class="panel-hint">Loading…</div></div>
+    </div>
+  </aside>`;
+}
+
+function closeEntityDrawer() {
+  drawerSnId = null;
+  const el = document.getElementById('snetEntityDrawer');
+  if (!el) return;
+  el.hidden = true;
+  el.setAttribute('aria-hidden', 'true');
+  el.classList.remove('open');
+}
+
+function findDecidableCase(cases = []) {
+  const open = new Set(['submitted', 'under_review', 'info_requested']);
+  return cases.find((c) => open.has(c.status)) || null;
+}
+
+async function runVerifyCase(caseId, checks = VERIFICATION_CHECK_OPTIONS) {
+  const detail = await fetchNetworkVerificationCase(caseId);
+  const evidence = detail?.error ? null : body(detail)?.case?.evidenceRefs || [];
+  const result = await openDecisionModal({
+    title: 'Grant blue verification badge',
+    lead: 'Consumers see the verified badge on Discover and Status. Record what you checked — this is audited.',
+    confirmLabel: 'Grant badge',
+    noteLabel: 'Approval note (audited)',
+    evidence,
+    caseId,
+    checks,
+  });
+  if (!result) return false;
+  const res = await decideNetworkVerification(caseId, { action: 'verify', note: result.note, checks: result.checks });
+  if (res.error) {
+    showToast(errText(res), 'error');
+    return false;
+  }
+  showToast('Blue verification badge granted', 'success');
+  return true;
+}
+
+async function openEntityDrawer(snId) {
+  const drawer = document.getElementById('snetEntityDrawer');
+  const bodyEl = document.getElementById('snetDrawerBody');
+  const titleEl = document.getElementById('snetDrawerTitle');
+  const subEl = document.getElementById('snetDrawerSub');
+  if (!drawer || !bodyEl) return;
+  drawerSnId = snId;
+  drawer.hidden = false;
+  drawer.setAttribute('aria-hidden', 'false');
+  drawer.classList.add('open');
+  bodyEl.innerHTML = '<div class="panel-hint">Loading entity…</div>';
+  const res = await fetchNetworkEntity(snId);
+  if (res.error) {
+    bodyEl.innerHTML = errorBlock(errText(res));
+    return;
+  }
+  const d = body(res);
+  const ent = d.entity;
+  titleEl.textContent = ent.displayName || snId;
+  subEl.textContent = `${ent.snId} · ${ent.companyId || 'no tenant'}`;
+  const isVerified = ent.verification === 'verified';
+  const openCase = findDecidableCase(d.verificationCases || []);
+  const canVerify = canMc('network.verification.decide') && !isVerified;
+  const canSuspend = canMc('network.entities.write');
+
+  bodyEl.innerHTML = `
+    <div class="snet-drawer-section">
+      ${isVerified ? verifiedBlueBadgeHtml() : verificationBadge(ent.verification)}
+      <div class="snet-drawer-kpis">
+        <div><span class="label">Status</span>${statusBadge(ent.status === 'listed' ? 'active' : ent.status)}</div>
+        <div><span class="label">Discover</span><span class="value">${ent.listed ? 'Listed' : 'Not listed'} · ${escapeHtml(ent.discoverability)}</span></div>
+        <div><span class="label">Agent</span><span class="value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'None')}</span></div>
+      </div>
+    </div>
+    ${
+      canVerify
+        ? `<div class="snet-drawer-section snet-drawer-actions">
+        <h4>Trust</h4>
+        <p class="panel-hint">Grant the blue verified badge after you confirm identity or registration details.</p>
+        <div class="snet-drawer-action-row">
+          <button type="button" class="btn btn-primary btn-sm" data-snet-grant-badge data-sn-id="${escapeHtml(snId)}" data-case-id="${escapeHtml(openCase?.caseId || '')}">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Grant blue badge
+          </button>
+        </div>
+        ${
+          openCase
+            ? `<p class="panel-hint">Open case <code>${escapeHtml(openCase.caseId)}</code> (${escapeHtml(openCase.status.replace(/_/g, ' '))}).</p>`
+            : '<p class="panel-hint">No open case yet — Grant badge will open an officer case automatically.</p>'
+        }
+      </div>`
+        : isVerified
+          ? `<div class="snet-drawer-section"><p class="panel-hint">This entity already has the verified badge on Sarah Discover.</p></div>`
+          : ''
+    }
+    ${
+      canSuspend
+        ? `<div class="snet-drawer-section">
+        <h4>Entity status</h4>
+        <button type="button" class="btn ${ent.status === 'suspended' ? 'btn-primary' : 'btn-danger'} btn-sm" data-snet-drawer-status="${ent.status === 'suspended' ? 'reinstate' : 'suspend'}" data-sn-id="${escapeHtml(snId)}">
+          ${ent.status === 'suspended' ? 'Reinstate entity' : 'Suspend entity'}
+        </button>
+      </div>`
+        : ''
+    }
+    <div class="snet-drawer-section">
+      <h4>Verification history</h4>
+      ${
+        d.verificationCases?.length
+          ? `<ul class="snet-drawer-list">${d.verificationCases
+              .map(
+                (c) =>
+                  `<li><strong>${escapeHtml(c.status.replace(/_/g, ' '))}</strong> · ${escapeHtml(c.caseId)}<span class="panel-hint">${escapeHtml(formatDate(c.submittedAt))}</span></li>`
+              )
+              .join('')}</ul>`
+          : '<p class="panel-hint">No verification cases.</p>'
+      }
+    </div>
+    <div class="snet-drawer-section">
+      <h4>Audit trail</h4>
+      <div class="snet-drawer-audit">
+        ${
+          d.audit?.length
+            ? d.audit
+                .map(
+                  (a) =>
+                    `<div class="snet-drawer-audit-row"><span class="label">${escapeHtml(new Date(a.at).toLocaleString())} · ${escapeHtml(a.actor)}</span><span class="value">${escapeHtml(a.action)}${
+                      a.detail?.reason ? ` — ${escapeHtml(a.detail.reason)}` : a.detail?.note ? ` — ${escapeHtml(a.detail.note)}` : ''
+                    }</span></div>`
+                )
+                .join('')
+            : '<p class="panel-hint">No administrative actions recorded.</p>'
+        }
+      </div>
+    </div>`;
+
+  bodyEl.querySelector('[data-snet-grant-badge]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    let caseId = btn.dataset.caseId;
+    if (!caseId) {
+      const opened = await openNetworkVerificationCase(snId);
+      if (opened.error) {
+        showToast(errText(opened), 'error');
+        btn.disabled = false;
+        return;
+      }
+      caseId = body(opened)?.case?.caseId;
+    }
+    if (!caseId) {
+      showToast('Could not open verification case', 'error');
+      btn.disabled = false;
+      return;
+    }
+    const ok = await runVerifyCase(caseId);
+    btn.disabled = false;
+    if (ok) {
+      await openEntityDrawer(snId);
+      if (snetHost && activeTab === 'entities') await paint(snetHost);
+    }
+  });
+
+  bodyEl.querySelector('[data-snet-drawer-status]')?.addEventListener('click', async (e) => {
+    const action = e.currentTarget.dataset.snetDrawerStatus;
+    const result = await openDecisionModal({
+      title: action === 'suspend' ? 'Suspend entity' : 'Reinstate entity',
+      lead: action === 'suspend' ? 'Removed from Discover and search immediately.' : 'Eligible for Discover again when listed.',
+      noteLabel: 'Reason (audited, min 5 characters)',
+      minNote: 5,
+      confirmLabel: action === 'suspend' ? 'Suspend' : 'Reinstate',
+      danger: action === 'suspend',
+    });
+    if (!result) return;
+    const st = await changeNetworkEntityStatus(snId, { action, reason: result.note });
+    if (st.error) return showToast(errText(st), 'error');
+    showToast(action === 'suspend' ? 'Entity suspended' : 'Entity reinstated', 'success');
+    await openEntityDrawer(snId);
+    const root = document.querySelector('[data-snet-module-root]');
+    if (root && activeTab === 'entities') await paint(root);
+  });
 }
 
 function verificationBadge(state) {
@@ -252,8 +465,8 @@ async function entitiesHtml() {
   const rows = entities
     .map(
       (e) => `
-      <tr>
-        <td><strong>${escapeHtml(e.displayName)}</strong><span class="panel-hint">${escapeHtml(e.snId)}</span></td>
+      <tr class="snet-entity-row" data-snet-open="${escapeHtml(e.snId)}" tabindex="0" role="button">
+        <td><strong>${escapeHtml(e.displayName)}</strong><span class="panel-hint">${escapeHtml(e.snId)}</span>${e.verification === 'verified' ? ` ${verifiedBlueBadgeHtml()}` : ''}</td>
         <td>${statusBadge(e.status === 'listed' ? 'active' : e.status)}${e.statusReason ? `<span class="panel-hint">${escapeHtml(e.statusReason)}</span>` : ''}</td>
         <td>${e.listed ? 'Yes' : 'No'}<span class="panel-hint">${escapeHtml(e.discoverability)}</span></td>
         <td>${verificationBadge(e.verification)}</td>
@@ -267,7 +480,7 @@ async function entitiesHtml() {
               ? `<button type="button" class="btn btn-secondary btn-sm" data-snet-status="suspend" data-sn-id="${escapeHtml(e.snId)}">Suspend</button>`
               : ''
         }
-        <button type="button" class="btn btn-link btn-sm" data-snet-detail="${escapeHtml(e.snId)}">Audit</button></td>
+        <button type="button" class="btn btn-link btn-sm" data-snet-detail="${escapeHtml(e.snId)}">View</button></td>
       </tr>`
     )
     .join('');
@@ -286,8 +499,7 @@ async function entitiesHtml() {
         <tbody>${rows || '<tr><td colspan="6" class="panel-hint">No entities match.</td></tr>'}</tbody>
       </table>
       <div class="table-footer"><div class="info">${formatNumber(entities.length)} of ${formatNumber(total)} shown</div></div>
-    </div>
-    <div id="snetEntityDetail"></div>`;
+    </div>`;
 }
 
 /* ---------- Verification queue ---------- */
@@ -536,7 +748,11 @@ function bind(container) {
   container.querySelectorAll('[data-snet-tab]').forEach((btn) => {
     btn.onclick = () => {
       activeTab = btn.dataset.snetTab;
-      container.querySelectorAll('[data-snet-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+      container.querySelectorAll('[data-snet-tab]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+      });
+      closeEntityDrawer();
       paint(container);
     };
   });
@@ -692,29 +908,29 @@ function bind(container) {
     };
   });
 
+  const openRow = (snId) => {
+    if (snId) openEntityDrawer(snId);
+  };
   container.querySelectorAll('[data-snet-detail]').forEach((btn) => {
-    btn.onclick = async () => {
-      const target = container.querySelector('#snetEntityDetail');
-      const res = await fetchNetworkEntity(btn.dataset.snetDetail);
-      if (res.error) return showToast(errText(res), 'error');
-      const d = body(res);
-      target.innerHTML = `
-        <div class="profile-card" style="margin-top:16px;">
-          <h4>${escapeHtml(d.entity.displayName)} — audit trail</h4>
-          <div class="info-row"><span class="label">Agent</span><span class="value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'none')}</span></div>
-          <div class="info-row"><span class="label">Verification cases</span><span class="value">${formatNumber(d.verificationCases.length)}</span></div>
-          ${
-            d.audit.length
-              ? d.audit
-                  .map(
-                    (a) =>
-                      `<div class="info-row"><span class="label">${escapeHtml(new Date(a.at).toLocaleString())} · ${escapeHtml(a.actor)}</span><span class="value">${escapeHtml(a.action)}${a.detail?.reason ? ` — ${escapeHtml(a.detail.reason)}` : a.detail?.note ? ` — ${escapeHtml(a.detail.note)}` : ''}</span></div>`
-                  )
-                  .join('')
-              : '<div class="panel-hint">No administrative actions recorded.</div>'
-          }
-        </div>`;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      openRow(btn.dataset.snetDetail);
     };
+  });
+  container.querySelectorAll('[data-snet-open]').forEach((row) => {
+    row.onclick = (e) => {
+      if (e.target.closest('button[data-snet-status]')) return;
+      openRow(row.dataset.snetOpen);
+    };
+    row.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openRow(row.dataset.snetOpen);
+      }
+    };
+  });
+  container.querySelectorAll('[data-snet-drawer-close]').forEach((el) => {
+    el.onclick = () => closeEntityDrawer();
   });
 
   container.querySelectorAll('[data-snet-decide]').forEach((btn) => {
@@ -755,13 +971,23 @@ function bind(container) {
 }
 
 export async function renderSarahNetwork(container) {
+  snetHost = container;
   if (state.snetDefaultTab) {
     activeTab = state.snetDefaultTab;
     state.snetDefaultTab = null;
   }
   container.innerHTML = `
-    ${pageHeader('Sarah Network', 'Entities, verification and trust for the Sarah Network directory')}
-    ${tabsMarkup()}
-    <div id="snetBody"></div>`;
+    <div class="snet-module" data-snet-module-root>
+      ${pageHeader('Sarah Network', 'Entities, verification and trust for the Sarah Network directory')}
+      ${tabsMarkup()}
+      <div id="snetBody"></div>
+    </div>
+    ${drawerShellHtml()}`;
+  if (!drawerEscapeBound) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeEntityDrawer();
+    });
+    drawerEscapeBound = true;
+  }
   await paint(container);
 }

@@ -15,9 +15,11 @@ import { createNetworkCollection } from "./networkCollectionStore.js";
 import { recordNetworkAdminAction } from "./networkAdminAudit.js";
 import {
     ensureOrgEntity,
+    getEntityBySnId,
     getOrgEntityByCompanyId,
     setOrgEntityVerification,
 } from "./networkIdentityService.js";
+import { isValidSnId } from "./snId.js";
 import {
     getBusinessDirectoryEntry,
     hydrateBusinessDirectory,
@@ -360,6 +362,57 @@ export async function listVerificationCases({ status, limit = 100 } = {}) {
     const where = status ? [["status", "==", status]] : [];
     const rows = (await col.list({ where, limit: 500 })).map(strip);
     return rows.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt))).slice(0, limit);
+}
+
+/**
+ * Mission Control — open (or return) a decidable verification case for an entity without a tenant submission.
+ * @param {string} snId
+ * @param {string} actor platform uid / api_key
+ */
+export async function openOfficerVerificationCase(snId, actor) {
+    if (!isValidSnId(snId)) throw err(400, "SN_ID_INVALID", "A valid snId is required.");
+    const entity = await getEntityBySnId(snId);
+    const companyId = entity?.refs?.companyId;
+    if (!entity || !companyId) throw err(404, "ENTITY_NOT_FOUND", "Network entity not found.");
+
+    const state = entity.verification?.state || VERIFICATION_STATES.UNVERIFIED;
+    if (state === VERIFICATION_STATES.VERIFIED) throw err(409, "ALREADY_VERIFIED", "This business is already verified.");
+
+    const cases = await listCasesForCompany(companyId);
+    const openCase = cases.find((c) => OPEN.has(c.status));
+    if (openCase) return openCase;
+
+    await hydrateBusinessDirectory();
+    const entry = getBusinessDirectoryEntry(companyId);
+    const restricted = entry?.restricted || {};
+    const legalName = String(restricted.legalName || entry?.displayName || entity.displayName || companyId).trim();
+    const registrationNumber = String(restricted.registrationNumber || "officer_review").trim();
+
+    const now = new Date().toISOString();
+    const kase = {
+        caseId: `vc_${randomUUID().replace(/-/g, "").slice(0, 18)}`,
+        snId: entity.snId,
+        companyId,
+        level: "business_registration",
+        status: VERIFICATION_STATES.SUBMITTED,
+        source: "platform_officer",
+        submittedBy: actor,
+        submittedAt: now,
+        evidence: { legalName, registrationNumber },
+        checks: [],
+        evidenceCount: 0,
+        history: [{ at: now, actor, from: state, to: VERIFICATION_STATES.SUBMITTED, note: "Officer opened case for review" }],
+    };
+    await col.put(kase.caseId, kase, { merge: false });
+    await applyOutcome(companyId, kase);
+    await recordNetworkAdminAction({
+        actor,
+        action: "verification.officer_open_case",
+        snId: entity.snId,
+        companyId,
+        detail: { caseId: kase.caseId },
+    });
+    return kase;
 }
 
 /** Platform case detail including attached evidence references (`evidenceRefs`). */
