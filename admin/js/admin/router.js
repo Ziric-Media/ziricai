@@ -2,7 +2,8 @@ import { state, setState } from './state.js';
 import { MODULE_LABELS, MODULES } from './core/moduleRegistry.js';
 
 import { renderDashboard } from './modules/dashboard.js';
-import { renderMcPlatformUsers } from './modules/mc-platform-users.js';
+import { renderMcPlatformUsers } from './modules/mc-platform-users.js?v=mc-user-identity-20251212b';
+import { renderMcStatusSeedAccounts } from './modules/mc-status-seed-accounts.js';
 import { renderMcPlatformActivity } from './modules/mc-platform-activity.js';
 import { renderMcPlatformSafety } from './modules/mc-platform-safety.js';
 import { renderMcPlatformMonitor } from './modules/mc-platform-monitor.js';
@@ -43,6 +44,7 @@ const RENDERERS = {
   dashboard: renderDashboard,
   mcSarahAppDashboard: renderMcSarahAppDashboard,
   mcPlatformUsers: renderMcPlatformUsers,
+  mcStatusSeedAccounts: renderMcStatusSeedAccounts,
   mcPlatformActivity: renderMcPlatformActivity,
   mcPlatformSafety: renderMcPlatformSafety,
   mcPlatformMonitor: renderMcPlatformMonitor,

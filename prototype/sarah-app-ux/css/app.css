@@ -329,7 +329,8 @@
 .view--status .feed-media {
   border: none;
   margin: 0;
-  background: #000;
+  min-height: 200px;
+  background: #0a0a0a;
 }
 
 .view--status .feed-media img,

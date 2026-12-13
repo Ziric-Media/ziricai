@@ -30,6 +30,7 @@ import {
 import { getSarahAppMonitorOverview, ingestSarahAppTelemetry } from "../platformGovernance/sarahAppTelemetryService.js";
 import { getOrganisationOversightOverview } from "../platformGovernance/orgOversightService.js";
 import { listPlatformAdminAudit } from "../platformGovernance/platformAdminAuditService.js";
+import { mountStatusSeedRoutes } from "./statusSeedRoutes.js";
 
 function actorUid(req) {
     return req.platformAuth?.uid || req.auth?.uid || "platform_api_key";
@@ -234,6 +235,8 @@ export function mountPlatformGovernanceRoutes(app) {
             res.status(500).json({ error: err.message });
         }
     });
+
+    mountStatusSeedRoutes(app);
 
     app.post("/api/platform/telemetry/sarah-app", requireConsumerScope(), async (req, res) => {
         try {

@@ -42,12 +42,21 @@ export async function getPublicConsumerProfile(uid, { viewerUid = null } = {}) {
     if (viewerUid && String(viewerUid) !== id) {
         viewerFollows = await isFollowingConsumer(String(viewerUid), id);
     }
+    const editorialDisclosure =
+        consumer.editorialSeed?.isEditorialAccount
+            ? {
+                  isEditorialAccount: true,
+                  label: consumer.editorialSeed.publicLabel || "Starter community profile",
+                  managedBy: "ZiricAI",
+              }
+            : null;
     return {
         uid: id,
         displayName,
         country: consumer.country || null,
         city: consumer.city || null,
         platformVerified: Boolean(consumer.platformVerified),
+        editorialDisclosure,
         photoURL: photoURL
             ? String(photoURL)
             : (() => {

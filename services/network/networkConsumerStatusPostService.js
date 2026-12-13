@@ -44,6 +44,13 @@ function assertMediaUrl(url, label) {
     throw err(400, "MEDIA_URL_INVALID", `${label} must be a completed chat media URL.`);
 }
 
+function parseScheduleAt(value) {
+    if (!value) return null;
+    const t = new Date(value);
+    if (Number.isNaN(t.getTime())) throw err(400, "SCHEDULE_INVALID", "scheduledAt must be a valid ISO date-time.");
+    return t.toISOString();
+}
+
 function normPost(doc) {
     if (!doc?.postId) return null;
     return {
@@ -55,10 +62,33 @@ function normPost(doc) {
         videoUrl: doc.videoUrl || null,
         reactions: Number(doc.reactions) || 0,
         status: doc.status || "published",
-        publishedAt: doc.publishedAt || doc.createdAt,
+        scheduledAt: doc.scheduledAt || null,
+        publishedAt: doc.publishedAt ?? doc.createdAt,
         createdAt: doc.createdAt,
         updatedAt: doc.updatedAt || doc.createdAt,
+        publishSource: doc.publishSource || "consumer_app",
+        operatorUid: doc.operatorUid || null,
+        editorialDisclosure: doc.editorialDisclosure || null,
+        contentKind: doc.contentKind || "post",
+        sponsored: doc.sponsored || null,
+        seedLibraryKey: doc.seedLibraryKey || null,
     };
+}
+
+/** @param {string} uid */
+export async function assertConsumerCanPublishStatus(uid) {
+    const consumer = await getConsumerProfile(uid).catch(() => null);
+    if (!consumer) throw err(404, "CONSUMER_PROFILE_NOT_FOUND", "Sarah App profile required.");
+    const restrictions = consumer.platformSafety?.restrictions || [];
+    if (restrictions.includes("status_publish")) {
+        throw err(403, "STATUS_PUBLISH_RESTRICTED", "Status publishing is restricted on this account.");
+    }
+    if (
+        process.env.STATUS_SEED_CONSUMER_POSTING_DISABLED === "true" &&
+        consumer.editorialSeed?.isEditorialAccount
+    ) {
+        throw err(403, "SEED_CONSUMER_POSTING_DISABLED", "This starter account is managed from Mission Control.");
+    }
 }
 
 function withSignedStatusFeedMedia(post) {
@@ -95,6 +125,13 @@ async function authorPublicFields(uid) {
         authorPhotoUrl: photoURL,
         authorAvatarUrl: photoURL ? publicConsumerAvatarPath(key) : null,
         authorVerified: Boolean(consumer.platformVerified),
+        editorialDisclosure: consumer.editorialSeed?.isEditorialAccount
+            ? {
+                  isEditorialAccount: true,
+                  label: consumer.editorialSeed.publicLabel || "Starter community profile",
+                  managedBy: "ZiricAI",
+              }
+            : null,
     };
     if (key) authorMetaCache.set(key, { at: Date.now(), meta });
     return meta;
@@ -104,15 +141,35 @@ async function authorPublicFields(uid) {
  * @param {string} uid
  * @param {{ body?: string, imageUrl?: string, videoUrl?: string }} input
  */
-export async function createConsumerStatusPost(uid, input = {}) {
+async function putConsumerStatusPostDoc(uid, input = {}, meta = {}) {
     const body = String(input?.body || "").trim().slice(0, MAX_BODY);
     const imageUrl = input?.imageUrl ? assertMediaUrl(input.imageUrl, "Image") : null;
     const videoUrl = input?.videoUrl ? assertMediaUrl(input.videoUrl, "Video") : null;
     if (!body && !imageUrl && !videoUrl) throw err(400, "POST_EMPTY", "Write something or attach media.");
     if (imageUrl && videoUrl) throw err(400, "POST_MEDIA_CONFLICT", "Attach an image or a video, not both.");
-    const authorMeta = await authorPublicFields(uid);
-    const postId = `csp_${randomUUID()}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
+    const publishMode = String(input.publish || "now").toLowerCase();
+    const scheduledAt = parseScheduleAt(input?.scheduledAt);
+    const scheduleFuture = scheduledAt && new Date(scheduledAt).getTime() > Date.now() + 5000;
+    const isScheduled = publishMode === "schedule" || (publishMode !== "draft" && scheduleFuture);
+    const isDraft = publishMode === "draft";
+    if (publishMode === "schedule" && !scheduledAt) {
+        throw err(400, "SCHEDULE_REQUIRED", "scheduledAt is required for scheduled posts.");
+    }
+    const maxAhead = Date.now() + 90 * 86400000;
+    if (isScheduled && scheduledAt && new Date(scheduledAt).getTime() > maxAhead) {
+        throw err(400, "SCHEDULE_TOO_FAR", "Schedule within the next 90 days.");
+    }
+    const postId = input.postId || `csp_${randomUUID()}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
     const now = new Date().toISOString();
+    let status = "published";
+    let publishedAt = now;
+    if (isDraft) {
+        status = "draft";
+        publishedAt = null;
+    } else if (isScheduled) {
+        status = "scheduled";
+        publishedAt = null;
+    }
     const doc = {
         postId,
         authorUid: uid,
@@ -120,13 +177,129 @@ export async function createConsumerStatusPost(uid, input = {}) {
         imageUrl,
         videoUrl,
         reactions: 0,
-        status: "published",
-        publishedAt: now,
-        createdAt: now,
+        status,
+        scheduledAt: isScheduled ? scheduledAt : null,
+        publishedAt,
+        createdAt: input.createdAt || now,
         updatedAt: now,
+        publishSource: meta.publishSource || "consumer_app",
+        operatorUid: meta.operatorUid || null,
+        editorialDisclosure: meta.editorialDisclosure || null,
+        contentKind: input.contentKind ? String(input.contentKind).slice(0, 40) : "post",
+        sponsored: input.sponsored || null,
+        seedLibraryKey: input.seedLibraryKey ? String(input.seedLibraryKey).slice(0, 120) : null,
     };
     await postsCol.put(postId, doc, { merge: false });
+    return doc;
+}
+
+export async function createConsumerStatusPost(uid, input = {}) {
+    await assertConsumerCanPublishStatus(uid);
+    const authorMeta = await authorPublicFields(uid);
+    const doc = await putConsumerStatusPostDoc(uid, { ...input, publish: "now" }, { publishSource: "consumer_app" });
     return withSignedStatusFeedMedia({ ...normPost(doc), ...authorMeta, publisherType: "user" });
+}
+
+export async function createGovernanceConsumerStatusPost(uid, input = {}) {
+    const doc = await putConsumerStatusPostDoc(uid, input, {
+        publishSource: "mission_control",
+        operatorUid: input.operatorUid || null,
+        editorialDisclosure: input.editorialDisclosure || null,
+    });
+    const authorMeta = await authorPublicFields(uid);
+    return withSignedStatusFeedMedia({ ...normPost(doc), ...authorMeta, publisherType: "user" });
+}
+
+export async function findConsumerPostBySeedLibraryKey(authorUid, seedLibraryKey) {
+    const uid = String(authorUid || "").trim();
+    const key = String(seedLibraryKey || "").trim();
+    if (!uid || !key) return null;
+    const rows = await postsCol.list({ limit: 500 });
+    const hit = rows.find((r) => r?.authorUid === uid && r?.seedLibraryKey === key && r?.status !== "deleted");
+    return hit ? normPost(hit) : null;
+}
+
+export async function listConsumerStatusPostsForGovernance(uid, { limit = 100 } = {}) {
+    const authorUid = String(uid || "").trim();
+    if (!authorUid) return [];
+    const max = Math.min(Math.max(Number(limit) || 100, 1), 200);
+    const rows = await postsCol.list({ limit: 500 });
+    return rows
+        .map(normPost)
+        .filter((p) => p && p.authorUid === authorUid && p.status !== "deleted")
+        .sort((a, b) => {
+            const ka = a.status === "scheduled" ? a.scheduledAt : a.publishedAt || a.createdAt;
+            const kb = b.status === "scheduled" ? b.scheduledAt : b.publishedAt || b.createdAt;
+            return String(kb || "").localeCompare(String(ka || ""));
+        })
+        .slice(0, max);
+}
+
+export async function updateGovernanceConsumerStatusPost(uid, postId, input = {}) {
+    const id = String(postId || "").trim();
+    const existing = normPost(await postsCol.get(id));
+    if (!existing || existing.authorUid !== uid) throw err(404, "NOT_FOUND", "Post not found.");
+    if (existing.status === "deleted") throw err(404, "NOT_FOUND", "Post not found.");
+    const body = String(input?.body ?? existing.body ?? "").trim().slice(0, MAX_BODY);
+    const now = new Date().toISOString();
+    const next = {
+        ...existing,
+        body,
+        contentKind: input.contentKind ? String(input.contentKind).slice(0, 40) : existing.contentKind,
+        updatedAt: now,
+    };
+    if (input.scheduledAt) {
+        next.scheduledAt = parseScheduleAt(input.scheduledAt);
+        next.status = "scheduled";
+        next.publishedAt = null;
+    }
+    await postsCol.put(id, next, { merge: true });
+    return normPost(next);
+}
+
+export async function promoteGovernanceDraftOrSchedule(uid, postId, operatorUid = null) {
+    const id = String(postId || "").trim();
+    const existing = normPost(await postsCol.get(id));
+    if (!existing || existing.authorUid !== uid) throw err(404, "NOT_FOUND", "Post not found.");
+    if (existing.status !== "draft" && existing.status !== "scheduled") {
+        throw err(400, "POST_NOT_DRAFT", "Only draft or scheduled posts can be published.");
+    }
+    const now = new Date().toISOString();
+    const next = {
+        ...existing,
+        status: "published",
+        publishedAt: now,
+        updatedAt: now,
+        operatorUid: operatorUid || existing.operatorUid,
+        publishSource: "mission_control",
+    };
+    await postsCol.put(id, next, { merge: true });
+    const authorMeta = await authorPublicFields(uid);
+    return withSignedStatusFeedMedia({ ...next, ...authorMeta, publisherType: "user" });
+}
+
+export async function deleteGovernanceConsumerStatusPost(uid, postId) {
+    return deleteConsumerStatusPost(uid, postId);
+}
+
+export async function promoteDueConsumerScheduledPosts() {
+    const rows = await postsCol.list({ limit: 500 });
+    const now = Date.now();
+    let promoted = 0;
+    for (const raw of rows) {
+        const doc = normPost(raw);
+        if (!doc || doc.status !== "scheduled" || !doc.scheduledAt) continue;
+        if (new Date(doc.scheduledAt).getTime() > now) continue;
+        const next = {
+            ...raw,
+            status: "published",
+            publishedAt: doc.scheduledAt,
+            updatedAt: new Date().toISOString(),
+        };
+        await postsCol.put(doc.postId, next, { merge: true });
+        promoted += 1;
+    }
+    return promoted;
 }
 
 /**
@@ -158,7 +331,10 @@ export async function deleteConsumerStatusPost(uid, postId) {
     const id = String(postId || "").trim();
     if (!id.startsWith("csp_")) throw err(400, "POST_ID_INVALID", "Invalid consumer post id.");
     const existing = normPost(await postsCol.get(id));
-    if (!existing || existing.status !== "published") throw err(404, "NOT_FOUND", "Post not found.");
+    if (!existing || existing.status === "deleted") throw err(404, "NOT_FOUND", "Post not found.");
+    if (existing.status !== "published" && existing.publishSource !== "mission_control") {
+        throw err(404, "NOT_FOUND", "Post not found.");
+    }
     if (existing.authorUid !== uid) throw err(403, "FORBIDDEN", "You can only delete your own posts.");
     const now = new Date().toISOString();
     await postsCol.put(id, { status: "deleted", updatedAt: now }, { merge: true });
@@ -189,12 +365,18 @@ export async function listConsumerPostsByAuthor(uid, { limit = 50 } = {}) {
 }
 
 export async function listConsumerPostsForPublicFeed({ limit = 40 } = {}) {
+    await promoteDueConsumerScheduledPosts();
     const max = Math.min(Math.max(Number(limit) || 40, 1), 100);
+    const now = Date.now();
     const rows = await postsCol.list({ limit: 500 });
     const published = rows
         .map(normPost)
-        .filter((p) => p && p.status === "published")
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .filter((p) => {
+            if (!p || p.status !== "published") return false;
+            const at = p.publishedAt || p.createdAt;
+            return !at || new Date(at).getTime() <= now;
+        })
+        .sort((a, b) => String(b.publishedAt || b.createdAt).localeCompare(String(a.publishedAt || a.createdAt)))
         .slice(0, max);
 
     const authorCache = new Map();
@@ -361,6 +543,7 @@ const STATUS_FEED_PILOT_ALL_CONSUMER_POSTS = true;
 
 /** Merged company + consumer feed for GET /status-feed */
 export async function listMergedPublicStatusFeed({ limit = 40, viewerUid = null, offset = 0 } = {}) {
+    await promoteDueConsumerScheduledPosts();
     const max = Math.min(Math.max(Number(limit) || 40, 1), 100);
     const skip = Math.max(Number(offset) || 0, 0);
     const consumerLimit = STATUS_FEED_PILOT_ALL_CONSUMER_POSTS ? 100 : max;

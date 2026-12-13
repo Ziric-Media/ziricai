@@ -334,6 +334,8 @@ export const PLATFORM_GOVERNANCE = {
     ADMIN_AUDIT: "platformAdminAudit",
     /** Sarah App News sponsored placements (flyer + sponsored story). */
     SARAH_NEWS_ADS: "sarahNewsAds",
+    /** SEED-02 — ZiricAI-managed Status starter community accounts (MC index). */
+    STATUS_SEED_ACCOUNTS: "statusSeedAccounts",
 };
 
 /** Optional future platform person link index. */

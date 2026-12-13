@@ -1,0 +1,624 @@
+{
+  "programmeId": "status_starter_v1",
+  "rolloutAnchor": "2026-12-14T07:00:00.000Z",
+  "accounts": [
+    {
+      "slug": "businessspotlight",
+      "displayName": "Business Spotlight",
+      "category": "business",
+      "handle": "businessspotlight",
+      "personaSummary": "Fictional SMB discovery voice — tips, not ads.",
+      "profile": {
+        "firstName": "Business",
+        "lastName": "Spotlight",
+        "preferredName": "Business Spotlight",
+        "phone": "+27820010001",
+        "city": "Johannesburg",
+        "country": "South Africa",
+        "countryCode": "ZA"
+      },
+      "networkPerson": {
+        "headline": "Ideas for entrepreneurs & small business",
+        "bio": "Fictional starter profile managed by ZiricAI — business tips, opportunities and community conversation (not a real company)."
+      },
+      "posts": [
+        {
+          "postKey": "businessspotlight/p01",
+          "publish": "now",
+          "contentKind": "announcement",
+          "body": "Hello Sarah — we're Business Spotlight, a fictional starter profile here to share practical ideas for entrepreneurs. What business topic would you like to see more of?",
+          "imageAsset": "docs/content/assets/seeds/businessspotlight/01.jpg"
+        },
+        {
+          "postKey": "businessspotlight/p02",
+          "publish": "schedule",
+          "offsetHours": 6,
+          "contentKind": "post",
+          "body": "Three questions before you register a side hustle: Who pays you? What problem do you solve? What can you repeat weekly without burning out?",
+          "imageAsset": "docs/content/assets/seeds/businessspotlight/02.jpg"
+        },
+        {
+          "postKey": "businessspotlight/p03",
+          "publish": "schedule",
+          "offsetHours": 30,
+          "contentKind": "question",
+          "body": "Founders: what is one skill you wish you learned before your first business attempt?"
+        },
+        {
+          "postKey": "businessspotlight/p04",
+          "publish": "schedule",
+          "offsetHours": 54,
+          "contentKind": "post",
+          "body": "Market days and pop-ups teach you more about pricing in one afternoon than a month of guessing. Talk to customers, adjust, come back next week.",
+          "imageAsset": "docs/content/assets/seeds/businessspotlight/04.jpg"
+        },
+        {
+          "postKey": "businessspotlight/p05",
+          "publish": "schedule",
+          "offsetHours": 78,
+          "contentKind": "post",
+          "body": "Reminder: starter profiles like ours are curated by ZiricAI to keep the feed welcoming while the community grows. Real members like you make Sarah home."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "thedailybuzz",
+      "displayName": "The Daily Buzz",
+      "category": "creator",
+      "handle": "thedailybuzz",
+      "profile": {
+        "firstName": "Daily",
+        "lastName": "Buzz",
+        "preferredName": "The Daily Buzz",
+        "phone": "+27820010002",
+        "city": "Lagos",
+        "country": "Nigeria",
+        "countryCode": "NG"
+      },
+      "networkPerson": {
+        "headline": "Lifestyle, culture & good energy",
+        "bio": "Fictional lifestyle creator — daily moments, culture and light inspiration. ZiricAI starter community profile."
+      },
+      "posts": [
+        {
+          "postKey": "thedailybuzz/p01",
+          "publish": "now",
+          "contentKind": "announcement",
+          "body": "We're The Daily Buzz — fictional, fun, and glad you're here. Tell us: coffee or tea to start a productive day?",
+          "imageAsset": "docs/content/assets/seeds/thedailybuzz/01.jpg"
+        },
+        {
+          "postKey": "thedailybuzz/p02",
+          "publish": "schedule",
+          "offsetHours": 8,
+          "contentKind": "post",
+          "body": "Weekend reset that actually works: one social block, one walk without headphones, one meal cooked slowly.",
+          "imageAsset": "docs/content/assets/seeds/thedailybuzz/02.jpg"
+        },
+        {
+          "postKey": "thedailybuzz/p03",
+          "publish": "schedule",
+          "offsetHours": 32,
+          "contentKind": "question",
+          "body": "What's a local artist or creator we should celebrate this month?"
+        },
+        {
+          "postKey": "thedailybuzz/p04",
+          "publish": "schedule",
+          "offsetHours": 56,
+          "contentKind": "post",
+          "body": "Outfit repeaters unite — wearing what you love beats chasing trends you will not remember next season.",
+          "imageAsset": "docs/content/assets/seeds/thedailybuzz/04.jpg"
+        },
+        {
+          "postKey": "thedailybuzz/p05",
+          "publish": "schedule",
+          "offsetHours": 80,
+          "contentKind": "post",
+          "body": "Grateful for everyone building a kinder timeline. Starter profiles help the room feel occupied until your stories arrive."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "techafrica",
+      "displayName": "Tech Africa",
+      "category": "technology",
+      "handle": "techafrica",
+      "profile": {
+        "firstName": "Tech",
+        "lastName": "Africa",
+        "preferredName": "Tech Africa",
+        "phone": "+27820010003",
+        "city": "Nairobi",
+        "country": "Kenya",
+        "countryCode": "KE"
+      },
+      "networkPerson": {
+        "headline": "Innovation with African context",
+        "bio": "Fictional tech publisher — AI, builders and digital transformation stories. Starter profile by ZiricAI."
+      },
+      "posts": [
+        {
+          "postKey": "techafrica/p01",
+          "publish": "now",
+          "contentKind": "announcement",
+          "body": "Tech Africa is live — a fictional starter desk for builders. What tech headline caught your eye this week?",
+          "imageAsset": "docs/content/assets/seeds/techafrica/01.jpg"
+        },
+        {
+          "postKey": "techafrica/p02",
+          "publish": "schedule",
+          "offsetHours": 10,
+          "contentKind": "post",
+          "body": "Useful AI on the continent looks like: local languages, offline-first, and problems farmers, clinics and shops already named out loud.",
+          "imageAsset": "docs/content/assets/seeds/techafrica/02.jpg"
+        },
+        {
+          "postKey": "techafrica/p03",
+          "publish": "schedule",
+          "offsetHours": 34,
+          "contentKind": "question",
+          "body": "Builders: would you rather ship a small tool that 500 people love, or a big launch that fades in a month?"
+        },
+        {
+          "postKey": "techafrica/p04",
+          "publish": "schedule",
+          "offsetHours": 58,
+          "contentKind": "post",
+          "body": "Before you buy another SaaS seat, list three spreadsheets your team already maintains. Automation should start there.",
+          "imageAsset": "docs/content/assets/seeds/techafrica/04.jpg"
+        },
+        {
+          "postKey": "techafrica/p05",
+          "publish": "schedule",
+          "offsetHours": 82,
+          "contentKind": "post",
+          "body": "Cyber hygiene reminder: unique passwords, pause on urgent payment WhatsApps, and teach one relative the phishing smell test."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "educationconnect",
+      "displayName": "Education Connect",
+      "category": "organisation",
+      "handle": "educationconnect",
+      "profile": {
+        "firstName": "Education",
+        "lastName": "Connect",
+        "preferredName": "Education Connect",
+        "phone": "+27820010004",
+        "city": "Accra",
+        "country": "Ghana",
+        "countryCode": "GH"
+      },
+      "networkPerson": {
+        "headline": "Learning paths & student support",
+        "bio": "Fictional education organisation profile — skills, bursaries and study tips. Not a registered school; ZiricAI starter voice."
+      },
+      "posts": [
+        {
+          "postKey": "educationconnect/p01",
+          "publish": "schedule",
+          "offsetHours": 12,
+          "contentKind": "announcement",
+          "body": "Education Connect is here — fictional, friendly, and focused on learning journeys. Students: what are you studying this term?",
+          "imageAsset": "docs/content/assets/seeds/educationconnect/01.jpg"
+        },
+        {
+          "postKey": "educationconnect/p02",
+          "publish": "schedule",
+          "offsetHours": 36,
+          "contentKind": "post",
+          "body": "Free resources that still count: library memberships, open courseware, study groups that meet every Tuesday.",
+          "imageAsset": "docs/content/assets/seeds/educationconnect/02.jpg"
+        },
+        {
+          "postKey": "educationconnect/p03",
+          "publish": "schedule",
+          "offsetHours": 60,
+          "contentKind": "question",
+          "body": "What skill should every graduate leave with — beyond their degree title?"
+        },
+        {
+          "postKey": "educationconnect/p04",
+          "publish": "schedule",
+          "offsetHours": 84,
+          "contentKind": "post",
+          "body": "Parents: ask 'what did you practice?' not only 'what grade?' Practice stories predict confidence better than one exam.",
+          "imageAsset": "docs/content/assets/seeds/educationconnect/04.jpg"
+        },
+        {
+          "postKey": "educationconnect/p05",
+          "publish": "schedule",
+          "offsetHours": 108,
+          "contentKind": "post",
+          "body": "Bursary season stress is real. Make a one-page CV early, keep certified copies ready, and apply before the panic week."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "communitymatters",
+      "displayName": "Community Matters",
+      "category": "community",
+      "handle": "communitymatters",
+      "profile": {
+        "firstName": "Community",
+        "lastName": "Matters",
+        "preferredName": "Community Matters",
+        "phone": "+27820010005",
+        "city": "Gaborone",
+        "country": "Botswana",
+        "countryCode": "BW"
+      },
+      "networkPerson": {
+        "headline": "Volunteering & neighbourhood stories",
+        "bio": "Fictional community profile highlighting kindness and local action. ZiricAI-managed starter account."
+      },
+      "posts": [
+        {
+          "postKey": "communitymatters/p01",
+          "publish": "schedule",
+          "offsetHours": 14,
+          "contentKind": "announcement",
+          "body": "Community Matters — fictional starter voice celebrating people who show up. Who made your week better?",
+          "imageAsset": "docs/content/assets/seeds/communitymatters/01.jpg"
+        },
+        {
+          "postKey": "communitymatters/p02",
+          "publish": "schedule",
+          "offsetHours": 38,
+          "contentKind": "post",
+          "body": "Small service ideas: translate a form for a neighbour, share extra data for a student's application, fix one broken gate hinge.",
+          "imageAsset": "docs/content/assets/seeds/communitymatters/02.jpg"
+        },
+        {
+          "postKey": "communitymatters/p03",
+          "publish": "schedule",
+          "offsetHours": 62,
+          "contentKind": "question",
+          "body": "What local challenge would you tackle if ten friends gave one Saturday?"
+        },
+        {
+          "postKey": "communitymatters/p04",
+          "publish": "schedule",
+          "offsetHours": 86,
+          "contentKind": "post",
+          "body": "Celebrate the clean-up crews and tuckshop aunties — economies run on trust as much as invoices.",
+          "imageAsset": "docs/content/assets/seeds/communitymatters/04.jpg"
+        },
+        {
+          "postKey": "communitymatters/p05",
+          "publish": "schedule",
+          "offsetHours": 110,
+          "contentKind": "post",
+          "body": "Tag someone who mentors quietly. Starter profiles amplify themes; your neighbours supply the real names."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "exploreafrica",
+      "displayName": "Explore Africa",
+      "category": "travel",
+      "handle": "exploreafrica",
+      "profile": {
+        "firstName": "Explore",
+        "lastName": "Africa",
+        "preferredName": "Explore Africa",
+        "phone": "+27820010006",
+        "city": "Cape Town",
+        "country": "South Africa",
+        "countryCode": "ZA"
+      },
+      "networkPerson": {
+        "headline": "Places, culture & curious journeys",
+        "bio": "Fictional travel creator — destinations and respectful tourism notes. Starter profile by ZiricAI."
+      },
+      "posts": [
+        {
+          "postKey": "exploreafrica/p01",
+          "publish": "schedule",
+          "offsetHours": 16,
+          "contentKind": "announcement",
+          "body": "Explore Africa says hello — fictional travel desk on Sarah. Which city surprised you on your last trip?",
+          "imageAsset": "docs/content/assets/seeds/exploreafrica/01.jpg"
+        },
+        {
+          "postKey": "exploreafrica/p02",
+          "publish": "schedule",
+          "offsetHours": 40,
+          "contentKind": "post",
+          "body": "Travel lighter: support a local guide one afternoon, buy craft from the maker, learn three phrases in the host language.",
+          "imageAsset": "docs/content/assets/seeds/exploreafrica/02.jpg"
+        },
+        {
+          "postKey": "exploreafrica/p03",
+          "publish": "schedule",
+          "offsetHours": 64,
+          "contentKind": "question",
+          "body": "Hidden gem in your province that more people should visit respectfully?"
+        },
+        {
+          "postKey": "exploreafrica/p04",
+          "publish": "schedule",
+          "offsetHours": 88,
+          "contentKind": "post",
+          "body": "Road trip tip: share driving, cache offline maps, and agree on a no-notification dinner one night.",
+          "imageAsset": "docs/content/assets/seeds/exploreafrica/04.jpg"
+        },
+        {
+          "postKey": "exploreafrica/p05",
+          "publish": "schedule",
+          "offsetHours": 112,
+          "contentKind": "post",
+          "body": "Tourism jobs are real careers — from historians to drone pilots. Ask creators how they trained."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "wellnessliving",
+      "displayName": "Wellness Living",
+      "category": "wellness",
+      "handle": "wellnessliving",
+      "profile": {
+        "firstName": "Wellness",
+        "lastName": "Living",
+        "preferredName": "Wellness Living",
+        "phone": "+27820010007",
+        "city": "Kigali",
+        "country": "Rwanda",
+        "countryCode": "RW"
+      },
+      "networkPerson": {
+        "headline": "Movement, rest & honest motivation",
+        "bio": "Fictional wellness profile — habits, not hype. ZiricAI starter community account."
+      },
+      "posts": [
+        {
+          "postKey": "wellnessliving/p01",
+          "publish": "schedule",
+          "offsetHours": 18,
+          "contentKind": "announcement",
+          "body": "Wellness Living — fictional starter voice for balanced living. What does a good recovery day look like for you?",
+          "imageAsset": "docs/content/assets/seeds/wellnessliving/01.jpg"
+        },
+        {
+          "postKey": "wellnessliving/p02",
+          "publish": "schedule",
+          "offsetHours": 42,
+          "contentKind": "post",
+          "body": "Ten-minute walks after meals beat punishing weekend workouts you dread all week.",
+          "imageAsset": "docs/content/assets/seeds/wellnessliving/02.jpg"
+        },
+        {
+          "postKey": "wellnessliving/p03",
+          "publish": "schedule",
+          "offsetHours": 66,
+          "contentKind": "question",
+          "body": "Which habit improved your sleep the most — without buying expensive gear?"
+        },
+        {
+          "postKey": "wellnessliving/p04",
+          "publish": "schedule",
+          "offsetHours": 90,
+          "contentKind": "post",
+          "body": "Hydration is boring until headaches leave. Keep a bottle where you already sit — desk, car, bedside.",
+          "imageAsset": "docs/content/assets/seeds/wellnessliving/04.jpg"
+        },
+        {
+          "postKey": "wellnessliving/p05",
+          "publish": "schedule",
+          "offsetHours": 114,
+          "contentKind": "post",
+          "body": "Mental health counts. If you are in crisis, reach trusted local helplines — Sarah community can listen but is not emergency care."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "entertainmentcentral",
+      "displayName": "Entertainment Central",
+      "category": "entertainment",
+      "handle": "entertainmentcentral",
+      "profile": {
+        "firstName": "Entertainment",
+        "lastName": "Central",
+        "preferredName": "Entertainment Central",
+        "phone": "+27820010008",
+        "city": "Dar es Salaam",
+        "country": "Tanzania",
+        "countryCode": "TZ"
+      },
+      "networkPerson": {
+        "headline": "Music, film & weekend culture",
+        "bio": "Fictional entertainment desk — artists, events and creative energy. Starter profile by ZiricAI."
+      },
+      "posts": [
+        {
+          "postKey": "entertainmentcentral/p01",
+          "publish": "schedule",
+          "offsetHours": 20,
+          "contentKind": "announcement",
+          "body": "Entertainment Central is tuned in — fictional starter profile for culture lovers. What song is on repeat for you?",
+          "imageAsset": "docs/content/assets/seeds/entertainmentcentral/01.jpg"
+        },
+        {
+          "postKey": "entertainmentcentral/p02",
+          "publish": "schedule",
+          "offsetHours": 44,
+          "contentKind": "post",
+          "body": "Support live music small: buy the merch, share the set list, bring one new friend to the next show.",
+          "imageAsset": "docs/content/assets/seeds/entertainmentcentral/02.jpg"
+        },
+        {
+          "postKey": "entertainmentcentral/p03",
+          "publish": "schedule",
+          "offsetHours": 68,
+          "contentKind": "question",
+          "body": "Album or playlist that always resets your mood?"
+        },
+        {
+          "postKey": "entertainmentcentral/p04",
+          "publish": "schedule",
+          "offsetHours": 92,
+          "contentKind": "post",
+          "body": "Behind every smooth performance: rehearsal rooms, borrowed equipment and cousins who drive the band.",
+          "imageAsset": "docs/content/assets/seeds/entertainmentcentral/04.jpg"
+        },
+        {
+          "postKey": "entertainmentcentral/p05",
+          "publish": "schedule",
+          "offsetHours": 116,
+          "contentKind": "post",
+          "body": "Fan culture can be kind — credit creators, report leaks, and celebrate wins without tearing rivals down."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "growthmindset",
+      "displayName": "The Growth Mindset",
+      "category": "creator",
+      "handle": "growthmindset",
+      "profile": {
+        "firstName": "Growth",
+        "lastName": "Mindset",
+        "preferredName": "The Growth Mindset",
+        "phone": "+27820010009",
+        "city": "Lusaka",
+        "country": "Zambia",
+        "countryCode": "ZM"
+      },
+      "networkPerson": {
+        "headline": "Leadership, grit & honest ambition",
+        "bio": "Fictional motivation & entrepreneurship voice. Not a coaching product — ZiricAI starter profile."
+      },
+      "posts": [
+        {
+          "postKey": "growthmindset/p01",
+          "publish": "schedule",
+          "offsetHours": 22,
+          "contentKind": "announcement",
+          "body": "The Growth Mindset — fictional starter account for builders. What are you learning on purpose this month?",
+          "imageAsset": "docs/content/assets/seeds/growthmindset/01.jpg"
+        },
+        {
+          "postKey": "growthmindset/p02",
+          "publish": "schedule",
+          "offsetHours": 46,
+          "contentKind": "post",
+          "body": "Leaders listen for lag — where teams wait on approvals, signatures or unclear priorities.",
+          "imageAsset": "docs/content/assets/seeds/growthmindset/02.jpg"
+        },
+        {
+          "postKey": "growthmindset/p03",
+          "publish": "schedule",
+          "offsetHours": 70,
+          "contentKind": "question",
+          "body": "What belief about success did you unlearn as an adult?"
+        },
+        {
+          "postKey": "growthmindset/p04",
+          "publish": "schedule",
+          "offsetHours": 94,
+          "contentKind": "post",
+          "body": "Public speaking scare? Record yourself explaining your idea to one friend before you touch a stage.",
+          "imageAsset": "docs/content/assets/seeds/growthmindset/04.jpg"
+        },
+        {
+          "postKey": "growthmindset/p05",
+          "publish": "schedule",
+          "offsetHours": 118,
+          "contentKind": "post",
+          "body": "Ambition plus rest beats ambition plus burnout. Protect one evening a week like a client meeting."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    },
+    {
+      "slug": "greenfutureafrica",
+      "displayName": "Green Future Africa",
+      "category": "environment",
+      "handle": "greenfutureafrica",
+      "profile": {
+        "firstName": "Green",
+        "lastName": "Future",
+        "preferredName": "Green Future Africa",
+        "phone": "+27820010010",
+        "city": "Harare",
+        "country": "Zimbabwe",
+        "countryCode": "ZW"
+      },
+      "networkPerson": {
+        "headline": "Climate action & community resilience",
+        "bio": "Fictional environmental organisation profile — sustainability stories, not a registered NGO. ZiricAI starter voice."
+      },
+      "posts": [
+        {
+          "postKey": "greenfutureafrica/p01",
+          "publish": "schedule",
+          "offsetHours": 24,
+          "contentKind": "announcement",
+          "body": "Green Future Africa — fictional starter profile for planet-minded conversation. What climate project inspires you locally?",
+          "imageAsset": "docs/content/assets/seeds/greenfutureafrica/01.jpg"
+        },
+        {
+          "postKey": "greenfutureafrica/p02",
+          "publish": "schedule",
+          "offsetHours": 48,
+          "contentKind": "post",
+          "body": "Tree planting works when communities choose species that survive local soil — and maintain them for three years.",
+          "imageAsset": "docs/content/assets/seeds/greenfutureafrica/02.jpg"
+        },
+        {
+          "postKey": "greenfutureafrica/p03",
+          "publish": "schedule",
+          "offsetHours": 72,
+          "contentKind": "question",
+          "body": "One plastic habit you removed this year that others could copy?"
+        },
+        {
+          "postKey": "greenfutureafrica/p04",
+          "publish": "schedule",
+          "offsetHours": 96,
+          "contentKind": "post",
+          "body": "Solar on a tuckshop roof can keep fridges running through load shedding — finance models matter as much as panels.",
+          "imageAsset": "docs/content/assets/seeds/greenfutureafrica/04.jpg"
+        },
+        {
+          "postKey": "greenfutureafrica/p05",
+          "publish": "schedule",
+          "offsetHours": 120,
+          "contentKind": "post",
+          "body": "Starter profiles discuss themes; real activists in Sarah bring the receipts, routes and results."
+        }
+      ],
+      "editorialDisclosure": {
+        "label": "Starter community profile"
+      }
+    }
+  ]
+}

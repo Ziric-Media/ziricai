@@ -751,6 +751,8 @@ const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: 
 /** @type {Map<string, string>} uid → photoURL */
 const feedAuthorAvatarByUid = new Map();
 const STATUS_FEED_PAGE_SIZE = 50;
+const STATUS_FEED_SESSION_KEY = 'sarah.status.feed.cache.v1';
+const STATUS_FEED_SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 function statusPostTimeLabel(iso) {
   if (!iso) return 'Just now';
@@ -878,6 +880,102 @@ function resetLiveStatusFeedCache() {
   statusFeedLive.error = '';
   statusFeedLive.loadingMore = false;
   statusFeedLive.nextOffset = null;
+  try {
+    sessionStorage.removeItem(statusFeedSessionStorageKey());
+  } catch {
+    /* ignore */
+  }
+}
+
+function statusFeedSessionStorageKey() {
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  return uid ? `${STATUS_FEED_SESSION_KEY}:${uid}` : STATUS_FEED_SESSION_KEY;
+}
+
+function loadStatusFeedSessionCache() {
+  try {
+    const raw = sessionStorage.getItem(statusFeedSessionStorageKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const posts = Array.isArray(parsed?.posts) ? parsed.posts : null;
+    if (!posts?.length) return null;
+    if (Date.now() - Number(parsed.savedAt || 0) > STATUS_FEED_SESSION_MAX_AGE_MS) return null;
+    return {
+      posts,
+      nextOffset: parsed.nextOffset != null ? parsed.nextOffset : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStatusFeedSessionCache() {
+  if (!liveStatusPosts?.length) return;
+  try {
+    sessionStorage.setItem(
+      statusFeedSessionStorageKey(),
+      JSON.stringify({
+        posts: liveStatusPosts.slice(0, 80),
+        nextOffset: statusFeedLive.nextOffset,
+        savedAt: Date.now(),
+      })
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Paint last session feed immediately while network revalidates (Facebook-style stale-while-revalidate). */
+function applyStatusFeedSessionCacheIfEmpty() {
+  if (liveStatusPosts?.length) return false;
+  const cached = loadStatusFeedSessionCache();
+  if (!cached?.posts?.length) return false;
+  liveStatusPosts = cached.posts;
+  if (cached.nextOffset != null) statusFeedLive.nextOffset = cached.nextOffset;
+  statusFeedLive.error = '';
+  return true;
+}
+
+function statusFeedTimelineFingerprint(posts) {
+  return (posts || []).map((p) => String(p.id || '')).join('|');
+}
+
+function refreshStatusFeedEngagementInPlace(posts) {
+  for (const p of posts || []) {
+    if (p?.id) patchFeedCardEngage(p.id);
+  }
+}
+
+function patchFeedAuthorAvatarsInDom(uid, photoURL) {
+  const id = String(uid || '').trim();
+  const raw = String(photoURL || '').trim();
+  if (!id || !raw) return;
+  let src = raw;
+  if (!/^(https?:|data:|blob:)/i.test(raw)) {
+    const via = resolveApiMediaUrl(raw);
+    src = via || (raw.startsWith('/') ? `${window.location.origin}${raw}` : raw);
+  }
+  const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
+  document.querySelectorAll(`.feed-card[data-author-uid="${esc}"] .feed-card-avatar`).forEach((img) => {
+    if (String(img.getAttribute('src') || '') !== src) img.src = src;
+  });
+}
+
+function syncStatusFeedTabsActive() {
+  const tabsHost = document.getElementById('feedTabs');
+  if (!tabsHost) return;
+  const hasTabs = tabsHost.querySelector('.feed-tab');
+  if (!hasTabs) {
+    tabsHost.innerHTML = MOCK_FEED_TABS.map(
+      (t) =>
+        `<button type="button" class="feed-tab ${t.id === activeFeedTab ? 'is-active' : ''}" data-feed-tab="${t.id}">${escapeHtml(t.label)}</button>`
+    ).join('');
+    return;
+  }
+  tabsHost.querySelectorAll('.feed-tab[data-feed-tab]').forEach((btn) => {
+    const on = btn.dataset.feedTab === activeFeedTab;
+    btn.classList.toggle('is-active', on);
+  });
 }
 
 function statusFeedLiveMode() {
@@ -1030,8 +1128,9 @@ async function refreshMyConsumerStatusPosts() {
           persistMyStatusPostsCache();
         }
       }
-      renderProfileStatusPosts();
-      if (parseLocationHash().route === 'status') renderStatusPage();
+      const route = parseLocationHash().route;
+      if (route === 'status') renderStatusPage();
+      else if (route === 'profile') renderProfileStatusPosts();
     })
     .finally(() => {
       myConsumerStatusPostsPromise = null;
@@ -1180,11 +1279,8 @@ function hydrateFeedAuthorAvatars(posts) {
       const photoURL = String(profile?.photoURL || fromPost || '').trim();
       feedAuthorAvatarByUid.set(uid, photoURL);
       if (!photoURL) return;
-      const changed = patchLiveFeedAuthorAvatars(uid, photoURL);
-      if (!changed) return;
-      const route = parseLocationHash().route;
-      if (route === 'status') renderStatusPage();
-      else if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
+      patchLiveFeedAuthorAvatars(uid, photoURL);
+      patchFeedAuthorAvatarsInDom(uid, photoURL);
     })
   );
 }
@@ -1206,6 +1302,8 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
     liveStatusPosts = null;
     statusFeedLive.nextOffset = null;
     statusFeedLive.loaded = false;
+  } else if (!loadMore && liveStatusPosts === null) {
+    applyStatusFeedSessionCacheIfEmpty();
   }
   if (loadMore) {
     if (statusFeedLive.nextOffset == null || statusFeedLive.loadingMore) return;
@@ -1257,10 +1355,11 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
         liveStatusPosts = mapped;
       }
       statusFeedLive.error = '';
+      saveStatusFeedSessionCache();
       hydrateFeedAuthorAvatars(mapped);
       const route = parseLocationHash().route;
       if (route === 'status') renderStatusPage();
-      else if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
+      else if (route === 'profile') renderProfileStatusPosts();
     })
     .finally(() => {
       liveStatusFeedPromise = null;
@@ -1629,7 +1728,7 @@ function renderFeedCommentsSection(item, totalComments, postId) {
 }
 
 /** Same card markup as Status timeline (`#feedList`). */
-function renderFeedCard(item, { instagram = true } = {}) {
+function renderFeedCard(item, { instagram = true, feedIndex = 99 } = {}) {
   const sponsored = item.sponsored ? '<span class="feed-sponsored">Sponsored</span>' : '';
   const verified = item.verified ? verifiedBadge : '';
   const personPost = isPersonFeedPost(item);
@@ -1639,18 +1738,23 @@ function renderFeedCard(item, { instagram = true } = {}) {
       MOCK_PROFILE.avatarFallback ||
       'assets/discover/green-haven-fallback.svg';
   const avatarSrc = escapeHtml(resolveFeedPostAvatarSrc(item));
+  const eagerAvatar = feedIndex < 12;
+  const avatarLoad = eagerAvatar ? 'eager' : 'lazy';
   const counts = feedEngagementCounts(item);
   const postId = item.id || `post-${escapeHtml(item.author)}-${escapeHtml(item.time)}`;
   const authorUidAttr = item.authorUid ? ` data-author-uid="${escapeHtml(String(item.authorUid))}"` : '';
   const moreBtn = `<button type="button" class="feed-card-more" data-feed-more="1" data-post-id="${escapeHtml(postId)}" aria-label="More options" aria-haspopup="dialog">⋯</button>`;
   const mediaSrc = item.video || item.image;
   let media = '';
+  const eagerMedia = feedIndex < 5;
   if (item.video) {
     const videoSrc = escapeHtml(resolveFeedMediaSrc(item.video) || prototypeAsset(item.video));
-    media = `<div class="feed-media feed-media--video"><video src="${videoSrc}" controls playsinline preload="metadata"></video></div>`;
+    const preload = eagerMedia ? 'auto' : 'metadata';
+    media = `<div class="feed-media feed-media--video"><video src="${videoSrc}" controls playsinline preload="${preload}"></video></div>`;
   } else if (item.image) {
     const imgSrc = escapeHtml(resolveFeedMediaSrc(item.image) || prototypeAsset(item.image));
-    media = `<div class="feed-media"><img src="${imgSrc}" alt="" loading="lazy" referrerpolicy="no-referrer" ${profileImgOnError(item.imageFallback || '')} /></div>`;
+    const loadAttr = eagerMedia ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
+    media = `<div class="feed-media"><img src="${imgSrc}" alt="" ${loadAttr} decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(item.imageFallback || '')} /></div>`;
   }
   const bodyBlock = item.body
     ? `<p class="feed-card-body text-post">${escapeHtml(item.body)}</p>`
@@ -1681,7 +1785,7 @@ function renderFeedCard(item, { instagram = true } = {}) {
     return `
       <article class="feed-card feed-card--ig" data-feed-post-id="${escapeHtml(postId)}"${authorUidAttr}>
         <header class="feed-card-head">
-          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
+          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="${avatarLoad}" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
             <div class="feed-card-time text-timestamp feed-card-time--under-name">${timeMeta}</div>
@@ -1702,7 +1806,7 @@ function renderFeedCard(item, { instagram = true } = {}) {
   return `
       <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}"${authorUidAttr}>
         <header class="feed-card-head">
-          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
+          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="${avatarLoad}" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
             <div class="feed-card-time text-timestamp feed-card-time--under-name">${timeMeta}</div>
@@ -5146,12 +5250,60 @@ async function saveProfileImageFile(file, kind) {
   if (kind === 'avatar') setProfileAvatarUploading(false);
 }
 
+function setImgSrcIfChanged(img, nextSrc) {
+  if (!img) return;
+  const resolved = String(nextSrc || '').trim();
+  if (!resolved) return;
+  const normalized = prototypeAsset(resolved);
+  if (String(img.getAttribute('src') || '') === normalized) return;
+  img.removeAttribute('data-fb');
+  img.src = normalized;
+}
+
+function patchPublicProfilePersonaHeader(pub) {
+  if (!pub) return;
+  const displayName = pub.displayName || 'Member';
+  document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
+    if (el.textContent !== displayName) el.textContent = displayName;
+  });
+  const isVerified = Boolean(pub.platformVerified);
+  const verifiedHost = document.getElementById('profilePersonaVerifiedBadge');
+  if (verifiedHost) {
+    const wantVerified = isVerified ? verifiedBadge : '';
+    if (verifiedHost.innerHTML !== wantVerified) verifiedHost.innerHTML = wantVerified;
+    verifiedHost.hidden = !isVerified;
+  }
+  const followerEl = document.getElementById('profileFollowerCount');
+  if (followerEl) {
+    const n = Number(pub.followerCount || 0);
+    const label = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+    if (followerEl.textContent !== label) followerEl.textContent = label;
+  }
+  if (pub.photoURL) {
+    const av = resolveApiMediaUrl(pub.photoURL) || pub.photoURL;
+    document.querySelectorAll('[data-profile-avatar][data-profile-kind="persona"]').forEach((img) => {
+      setImgSrcIfChanged(img, av);
+    });
+  }
+  if (pub.coverURL) {
+    const cover = document.getElementById('profileCover');
+    const coverSrc = resolveApiMediaUrl(pub.coverURL) || pub.coverURL;
+    setImgSrcIfChanged(cover, coverSrc);
+  }
+  const followBtn = document.getElementById('profileFollowBtn');
+  if (followBtn && activeProfileViewUid) {
+    const following = Boolean(pub.viewerFollows);
+    followBtn.textContent = following ? 'Following' : 'Follow';
+    followBtn.classList.toggle('is-following', following);
+  }
+  renderProfileStatusPosts();
+}
+
 function applyStoredProfileMedia() {
   const cover = document.getElementById('profileCover');
   const coverSrc = getEffectiveProfileCover();
   if (cover) {
-    cover.removeAttribute('data-fb');
-    cover.src = prototypeAsset(coverSrc);
+    setImgSrcIfChanged(cover, coverSrc);
     if (!/^data:/i.test(coverSrc)) {
       cover.onerror = function onCoverErr() {
         if (this.dataset.fb) return;
@@ -5164,8 +5316,7 @@ function applyStoredProfileMedia() {
     .querySelectorAll('[data-profile-avatar][data-profile-kind="persona"], .profile-avatar[data-profile-kind="persona"]')
     .forEach((img) => {
       const av = getEffectiveUserAvatar();
-      img.removeAttribute('data-fb');
-      img.src = prototypeAsset(av);
+      setImgSrcIfChanged(img, av);
       img.onerror = function onAvatarErr() {
         if (this.dataset.fb) return;
         this.dataset.fb = '1';
@@ -17826,7 +17977,6 @@ function activateView() {
 
     if (route === 'news' && window.SarahNews?.renderNewsPanel) window.SarahNews.renderNewsPanel();
     if (route === 'status') {
-      statusFeedShuffleSession += 1;
       bindFeedTabsOnce();
       bindStatusFeedActionsOnce();
       bindStatusFeedInfiniteOnce();
@@ -18924,17 +19074,8 @@ function renderProfilePersona(profilePanel) {
     isVerified = Boolean(publicProfileViewCache?.platformVerified);
     void ensurePublicProfileView(activeProfileViewUid).then((pub) => {
       if (!pub) return;
-      renderProfilePersona(activeProfilePanel);
+      patchPublicProfilePersonaHeader(pub);
     });
-    if (publicProfileViewCache?.photoURL) {
-      document.querySelectorAll('[data-profile-avatar][data-profile-kind="persona"]').forEach((img) => {
-        img.src = resolveApiMediaUrl(publicProfileViewCache.photoURL) || img.src;
-      });
-    }
-    if (publicProfileViewCache?.coverURL) {
-      const cover = document.getElementById('profileCover');
-      if (cover) cover.src = resolveApiMediaUrl(publicProfileViewCache.coverURL) || cover.src;
-    }
   }
 
   document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
@@ -18945,7 +19086,8 @@ function renderProfilePersona(profilePanel) {
   });
   const verifiedHost = document.getElementById('profilePersonaVerifiedBadge');
   if (verifiedHost) {
-    verifiedHost.innerHTML = isVerified ? verifiedBadge : '';
+    const wantVerified = isVerified ? verifiedBadge : '';
+    if (verifiedHost.innerHTML !== wantVerified) verifiedHost.innerHTML = wantVerified;
     verifiedHost.hidden = !isVerified;
   }
   const followerEl = document.getElementById('profileFollowerCount');
@@ -18963,7 +19105,8 @@ function renderProfilePersona(profilePanel) {
     void ensurePublicProfileView(getViewerUid()).then((pub) => {
       if (pub && followerEl) {
         const n = Number(pub.followerCount || 0);
-        followerEl.textContent = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+        const label = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+        if (followerEl.textContent !== label) followerEl.textContent = label;
       }
     });
   }
@@ -19019,14 +19162,13 @@ function renderProfilePersona(profilePanel) {
   } else if (ownProfile) {
     void refreshSarahPlanUsageUi(['account']);
   }
-  if (ownProfile && !liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: true });
+  if (ownProfile && !liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: false });
   loadPersistedMyStatusPosts();
+  renderProfileStatusPosts();
   if (ownProfile) {
-    renderProfileStatusPosts();
-    void refreshMyConsumerStatusPosts().then(() => renderProfileStatusPosts());
+    void refreshMyConsumerStatusPosts();
     void refreshConsumerFollowingUids();
   }
-  renderProfileStatusPosts();
 }
 
 function renderProfileBusiness(profilePanel) {
@@ -21291,8 +21433,7 @@ function syncUserAvatars() {
   const av = getEffectiveUserAvatar();
   const avSrc = prototypeAsset(av);
   document.querySelectorAll('[data-user-avatar], .feed-comment-compose-avatar').forEach((img) => {
-    img.removeAttribute('data-fb');
-    img.src = avSrc;
+    setImgSrcIfChanged(img, av);
     img.alt = MOCK_USER.name;
     if (!/^data:/i.test(av)) {
       img.onerror = function onUserAvatarErr() {
@@ -21330,17 +21471,30 @@ function renderProfileStatusPosts() {
   if (!host) return;
   const own = isOwnPersonaProfileView();
   if (!own && activeProfileViewUid && !publicProfileViewCache && publicProfileViewPromise) {
-    host.innerHTML = '<p class="profile-status-empty">Loading posts…</p>';
+    if (!host.querySelector('.profile-status-empty')) {
+      host.innerHTML = '<p class="profile-status-empty">Loading posts…</p>';
+      host.removeAttribute('data-feed-fingerprint');
+    }
     return;
   }
   const mine = getProfileStatusPostCards();
   if (!mine.length) {
-    host.innerHTML = own
+    const empty = own
       ? '<p class="profile-status-empty">No posts yet. Tap <strong>Write a status update</strong> above to share on Status.</p>'
       : '<p class="profile-status-empty">No public posts yet.</p>';
+    if (host.dataset.feedFingerprint !== 'empty' || host.innerHTML !== empty) {
+      host.dataset.feedFingerprint = 'empty';
+      host.innerHTML = empty;
+    }
     return;
   }
-  host.innerHTML = mine.map((p) => renderFeedCard(p)).join('');
+  const fingerprint = statusFeedTimelineFingerprint(mine);
+  if (host.dataset.feedFingerprint === fingerprint && host.querySelector('.feed-card')) {
+    refreshStatusFeedEngagementInPlace(mine);
+    return;
+  }
+  host.dataset.feedFingerprint = fingerprint;
+  host.innerHTML = mine.map((p, i) => renderFeedCard(p, { feedIndex: i })).join('');
   wireFeedEngageButtons(host);
 }
 
@@ -21353,19 +21507,16 @@ function renderStatusPage() {
     img.src = SARAH_AVATAR_SRC;
   });
 
-  const tabsHost = document.getElementById('feedTabs');
-  if (tabsHost) {
-    tabsHost.innerHTML = MOCK_FEED_TABS.map(
-      (t) =>
-        `<button type="button" class="feed-tab ${t.id === activeFeedTab ? 'is-active' : ''}" data-feed-tab="${t.id}">${escapeHtml(t.label)}</button>`
-    ).join('');
-  }
+  syncStatusFeedTabsActive();
 
   const feedHost = document.getElementById('feedList');
   if (!feedHost) return;
 
+  if (statusFeedLiveMode() && liveStatusPosts === null) {
+    applyStatusFeedSessionCacheIfEmpty();
+  }
   if (statusFeedLiveMode() && !statusFeedLive.loaded && !liveStatusFeedPromise) {
-    ensureLiveStatusFeed({ reset: liveStatusPosts === null });
+    ensureLiveStatusFeed({ reset: false });
   }
 
   const liveMode = statusFeedLiveMode();
@@ -21373,7 +21524,10 @@ function renderStatusPage() {
   let merged = getStatusTimelinePosts(activeFeedTab);
   const authBoot = window.SarahLive?.isAuthReady?.() === false;
   const waitingFirstFetch =
-    liveMode && !statusFeedLive.loaded && liveStatusPosts === null && (statusFeedLive.loading || authBoot);
+    liveMode &&
+    !statusFeedLive.loaded &&
+    !liveStatusPosts?.length &&
+    (statusFeedLive.loading || authBoot);
 
   if (!merged.length && q) {
     feedHost.innerHTML =
@@ -21390,18 +21544,31 @@ function renderStatusPage() {
         const fallback = statusFeedShowcasePosts(activeFeedTab, { target: 12 });
         merged = fallback.length ? fallback : (Array.isArray(MOCK_FEED) ? MOCK_FEED : []).slice(0, 12);
       }
-      feedHost.innerHTML = merged.length
-        ? merged.map((p) => renderFeedCard(p)).join('')
-        : '<p class="feed-empty-search">No posts yet. Follow people or businesses, or check back soon.</p>';
-      wireFeedEngageButtons(feedHost);
-      feedHost.setAttribute('aria-busy', statusFeedLive.loading ? 'true' : 'false');
+      const fingerprint = statusFeedTimelineFingerprint(merged);
+      const hasCards = Boolean(feedHost.querySelector('.feed-card'));
+      const canSoftUpdate =
+        !q && hasCards && feedHost.dataset.feedFingerprint === fingerprint && merged.length > 0;
+      if (canSoftUpdate) {
+        refreshStatusFeedEngagementInPlace(merged);
+      } else {
+        feedHost.dataset.feedFingerprint = fingerprint;
+        feedHost.innerHTML = merged.length
+          ? merged.map((p, i) => renderFeedCard(p, { feedIndex: i })).join('')
+          : '<p class="feed-empty-search">No posts yet. Follow people or businesses, or check back soon.</p>';
+        wireFeedEngageButtons(feedHost);
+      }
+      feedHost.setAttribute(
+        'aria-busy',
+        statusFeedLive.loading && !feedHost.querySelector('.feed-card') ? 'true' : 'false'
+      );
     } catch (err) {
       console.warn('[Status] feed render failed', err);
       const fallback = statusFeedShowcasePosts(activeFeedTab, { target: 12 });
       feedHost.innerHTML = fallback.length
-        ? fallback.map((p) => renderFeedCard(p)).join('')
+        ? fallback.map((p, i) => renderFeedCard(p, { feedIndex: i })).join('')
         : statusFeedEmptyMarkup({ error: 'Could not display posts. Refresh and try again.' });
       wireFeedEngageButtons(feedHost);
+      feedHost.dataset.feedFingerprint = statusFeedTimelineFingerprint(fallback);
     }
   }
 
@@ -21553,6 +21720,7 @@ function bindSarahLiveAuth() {
             else setRoute('home');
           }
           if (route === 'chats') void renderChatsList({ force: false });
+          if (statusFeedLiveMode() && statusFeedHasSession()) void ensureLiveStatusFeed();
         }
       })
       .catch((err) => console.warn('[SarahApp] auth change', err));

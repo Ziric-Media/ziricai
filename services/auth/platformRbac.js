@@ -30,7 +30,10 @@ export const PLATFORM_PERMISSIONS = Object.freeze({
   COMMS_READ: "platform.comms.read",
   COMMS_PUBLISH: "platform.comms.publish",
   MONITOR_READ: "platform.monitor.read",
-  AUDIT_READ: "platform.audit.read",
+    AUDIT_READ: "platform.audit.read",
+    STATUS_SEEDS_READ: "platform.status_seeds.read",
+    STATUS_SEEDS_MANAGE: "platform.status_seeds.manage",
+    STATUS_SEEDS_PUBLISH: "platform.status_seeds.publish",
     VERIFICATION_READ: "network.verification.read",
     VERIFICATION_DECIDE: "network.verification.decide",
     VERIFICATION_RESTRICT: "network.verification.restrict",
@@ -73,7 +76,23 @@ export const PLATFORM_ROLES = Object.freeze({
     }),
     communications_admin: Object.freeze({
         label: "Communications Admin",
-        permissions: Object.freeze([P.COMMS_READ, P.COMMS_PUBLISH, P.AUDIT_READ]),
+        permissions: Object.freeze([
+            P.COMMS_READ,
+            P.COMMS_PUBLISH,
+            P.AUDIT_READ,
+            P.STATUS_SEEDS_READ,
+            P.STATUS_SEEDS_PUBLISH,
+        ]),
+    }),
+    status_editorial_admin: Object.freeze({
+        label: "Status Editorial Admin",
+        permissions: Object.freeze([
+            P.STATUS_SEEDS_READ,
+            P.STATUS_SEEDS_MANAGE,
+            P.STATUS_SEEDS_PUBLISH,
+            P.AUDIT_READ,
+            P.CONSUMERS_READ,
+        ]),
     }),
     trust_safety_consumer: Object.freeze({
         label: "Consumer Trust & Safety",
