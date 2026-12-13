@@ -67,7 +67,7 @@ export function statusPostStudioHtml(opts = {}) {
   const initial = name.trim().slice(0, 1).toUpperCase() || '?';
   const avatar = opts.authorAvatarUrl
     ? `<img class="status-studio-preview-avatar" data-studio-preview-avatar src="${esc(opts.authorAvatarUrl)}" alt="" />`
-    : `<motionspan class="status-studio-preview-avatar status-studio-preview-avatar--ph" data-studio-preview-avatar aria-hidden="true">${esc(initial)}</motionspan>`;
+    : `<span class="status-studio-preview-avatar status-studio-preview-avatar--ph" data-studio-preview-avatar aria-hidden="true">${esc(initial)}</span>`;
 
   return `
 <div class="status-studio" data-status-studio>
@@ -75,50 +75,50 @@ export function statusPostStudioHtml(opts = {}) {
     <div class="status-studio-editor">
       <h3 class="status-studio-editor-title">${esc(opts.title || 'Create post')}</h3>
       ${opts.subtitle ? `<p class="status-studio-editor-sub">${opts.subtitle}</p>` : ''}
-      <motionlabel class="status-studio-body-wrap">
+      <label class="status-studio-body-wrap">
         <span class="visually-hidden">Post caption</span>
         <textarea class="status-studio-body" data-studio-body id="${esc(id)}Body" rows="5" placeholder="${esc(opts.bodyPlaceholder || 'Write your post…')}"></textarea>
-      </motionlabel>
-      <motiondiv class="status-studio-media-slot" data-studio-media-slot>
+      </label>
+      <div class="status-studio-media-slot" data-studio-media-slot>
         ${opts.mediaSlotHtml || ''}
-      </motiondiv>
+      </div>
       ${
         opts.showSchedule !== false
-          ? `<motionmotiondiv class="status-studio-schedule-panel" data-studio-schedule-panel hidden>
+          ? `<div class="status-studio-schedule-panel" data-studio-schedule-panel hidden>
         <label for="${esc(id)}Schedule">When to publish</label>
         <input type="datetime-local" id="${esc(id)}Schedule" data-studio-schedule />
         <p class="status-studio-schedule-hint">Pick a future date and time, or hide scheduling to post immediately.</p>
-      </motionmotiondiv>`
+      </div>`
           : ''
       }
-      <motionmotionmotiondiv class="status-studio-actions">
+      <div class="status-studio-actions">
         ${
           opts.showSchedule !== false
             ? `<button type="button" class="btn btn-secondary btn-schedule" data-studio-schedule-toggle>Schedule</button>`
             : ''
         }
         <button type="button" class="btn btn-primary" data-studio-submit>Post</button>
-      </motionmotionmotiondiv>
-    </motionmotiondiv>
+      </div>
+    </div>
     <aside class="status-studio-preview-col">
       <h4 class="status-studio-preview-label">Preview</h4>
       <article class="status-studio-preview-card" aria-live="polite">
         <header class="status-studio-preview-head">
-          ${avatar.replace('motionspan', 'span').replace('/motionspan', '/span')}
-          <motionmotionmotionmotiondiv class="status-studio-preview-meta">
+          ${avatar}
+          <div class="status-studio-preview-meta">
             <div class="status-studio-preview-name" data-studio-preview-name>${esc(name)}</div>
             <div class="status-studio-preview-sub" data-studio-preview-sub>${esc(meta)}</div>
-          </motionmotionmotionmotiondiv>
+          </div>
         </header>
         <p class="status-studio-preview-body is-empty" data-studio-preview-body>Your caption will appear here…</p>
-        <motionmotionmotionmotionmotionmotionmotiondiv class="status-studio-preview-media" data-studio-preview-media hidden></motionmotionmotionmotionmotionmotionmotiondiv>
+        <div class="status-studio-preview-media" data-studio-preview-media hidden></div>
         <footer class="status-studio-preview-foot">
           <span>Like</span><span>Comment</span><span>Share</span>
         </footer>
       </article>
     </aside>
-  </motionmotiondiv>
-</motionmotiondiv>`.replace(/motion/g, '');
+  </div>
+</div>`;
 }
 
 /**

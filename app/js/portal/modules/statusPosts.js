@@ -69,7 +69,7 @@ export async function renderStatusPosts(container) {
     container.innerHTML = errorState('No company context — sign in again or pick your workspace.');
     return;
   }
-  const canWrite = can('statusPosts', 'write');
+  const canWrite = can(state.profile?.role, 'canManageNetwork');
 
   const listingRes = await fetchNetworkListing(companyId);
   const listing = listingRes.data?.listing || listingRes.data || {};
@@ -89,11 +89,15 @@ export async function renderStatusPosts(container) {
       <div id="snetStatusImageUpload">${statusPostMediaControlHtml('')}</div>
     </div>`,
       })
-    : `<p class="snet-status-ro">You can view Status posts; owners and managers can publish.</p>`;
+    : '';
 
   container.innerHTML = `${pageHeader('Sarah Status', 'Create and schedule posts for your company timeline on Sarah.')}
-    <style>${statusPostStudioStyles()}</style>
-    ${canWrite ? `<section class="rec-card snet-status-compose-card">${studioBlock}</section>` : studioBlock}
+    <style>
+      ${statusPostStudioStyles()}
+      .snet-status-compose-card{padding:16px 20px 20px}
+      .snet-status-compose-card .status-studio-editor{border:none;padding:0}
+    </style>
+    ${canWrite ? `<section class="rec-card snet-status-compose-card">${studioBlock}</section>` : `<section class="rec-card"><p class="snet-status-ro">You can view Status posts; owners and managers can publish.</p></section>`}
     <section class="rec-card" id="snetStatusListHost"><p>Loading posts…</p></section>`;
 
   const listHost = container.querySelector('#snetStatusListHost');
