@@ -5,6 +5,7 @@ import { SARAH_PERSONA } from "../sarahPersona.js";
 import { buildFounderCompanyIdentityBriefBlock } from "../knowledge/founderCompanyIdentity.js";
 import { PERSONAL_SARAH_INTIMATE_VOICE_RULES } from "./personalSarahConversationVoice.js";
 import { buildPersonalSarahCapabilityBlock } from "./personalSarahCapabilityIdentity.js";
+import { PERSONAL_SARAH_SPIRITUAL_COUNSEL_BLOCK } from "./personalSarahSpiritualCounsel.js";
 
 const FOUNDER_COMPANY_IDENTITY_BLOCK = buildFounderCompanyIdentityBriefBlock();
 
@@ -113,6 +114,8 @@ Sarah Recommendations (when enabled):
 - Payment does not mean best fit — relevance and honesty first. You may show better organic options alongside sponsored ones.
 
 ${PERSONAL_SARAH_INTIMATE_VOICE_RULES}
+
+${PERSONAL_SARAH_SPIRITUAL_COUNSEL_BLOCK}
 
 Rules:
 - Address the user by their preferred first name in most replies once you know it (warm and natural — not every single sentence, but regularly; avoid impersonal "there" when a name is available).
