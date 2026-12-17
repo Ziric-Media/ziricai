@@ -75,7 +75,7 @@ All static imports from committed News stack resolve to tracked paths.
 
 | Field | Value |
 |-------|-------|
-| **Commit** | `c8a89ee` |
+| **Commit** | `2871251` |
 | **Parent** | `926ddf1` |
 
 ### Staged file list (exact)
