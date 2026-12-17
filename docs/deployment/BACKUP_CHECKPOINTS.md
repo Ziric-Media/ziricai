@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-17 | `recovery/sarah-tasks-integration` | `3e95d5d` | Company Sarah ACTIVE MODE in-chat sales (portal, reception, WhatsApp); Railway `fb38b109` |
 | 2026-12-17 | `recovery/sarah-tasks-integration` | `0508216` | Company Sarah sales/marketing agent prompts (portal, reception, Call); Realtime model + Sarah App call bridge; Railway `f1462ae4` |
 | 2026-12-17 | `recovery/sarah-tasks-integration` | `e9aa883` | HYBRID-03 per-turn usage attribution (module, modelCallDetails, USD); attachment enrich in turn; HYBRID-02/04 docs; Railway upload `90508905` from `9bf510c` tree |
 | 2026-12-17 | `recovery/sarah-tasks-integration` | `3783d11` | HYBRID-01 model routing + News rewrite cache; Sarah Learning/voice/chat media; Railway + Sarah deploy |
