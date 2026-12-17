@@ -41,9 +41,9 @@
   ];
 
   const NEWS_LOADER_STEPS = [
-    'Reading publisher feeds',
-    'Compiling your briefing',
-    'Personalising for you',
+    'Sarah reads today’s events',
+    'Sarah writes your edition',
+    'Polishing photos & breaking lines',
   ];
   let newsLoaderTimer = null;
   let newsLoaderStep = 0;
@@ -79,7 +79,7 @@
   function defaultProfile() {
     return {
       regions: ['za', 'zw', 'world'],
-      interests: ['shorts', 'business', 'tech', 'sports', 'politics'],
+      interests: ['shorts', 'sports', 'entertainment', 'politics', 'business', 'tech'],
       briefings: { morning: true, lunch: true, evening: true },
       breaking: false,
       language: 'en',
@@ -220,20 +220,17 @@
       if (overlap >= 2) related.push(other);
       if (related.length >= 4) break;
     }
-    const sources = story.link
-      ? [{ publisher: story.publisher || 'Publisher', link: story.link, role: 'primary' }]
-      : [];
     return {
       facts,
       timeline: story.publishedAt
-        ? [{ at: new Date(story.publishedAt).toISOString(), label: 'Published by source' }]
+        ? [{ at: new Date(story.publishedAt).toISOString(), label: 'Filed by Sarah' }]
         : [],
       related: related.map((r) => ({
         storyId: r.storyId,
         headline: r.headline,
-        publisher: r.publisher,
+        topicLabel: r.topicLabel,
       })),
-      sources,
+      sources: [],
     };
   }
 
@@ -256,16 +253,16 @@
     const parts = [];
     if (related.length) {
       parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Related reporting</h3><ul class="snews-related">${related
+        `<section class="snews-intel-block"><h3 class="snews-block-title">More from Sarah</h3><ul class="snews-related">${related
           .map(
             (r) =>
-              `<li><button type="button" class="snews-related-link" data-news-story="${escapeHtml(r.storyId)}">${escapeHtml(r.headline)}</button> <span class="snews-story-meta">${escapeHtml(r.publisher || '')}</span></li>`
+              `<li><button type="button" class="snews-related-link" data-news-story="${escapeHtml(r.storyId)}">${escapeHtml(r.headline)}</button>${r.topicLabel ? ` <span class="snews-story-meta">${escapeHtml(r.topicLabel)}</span>` : ''}</li>`
           )
           .join('')}</ul></section>`
       );
     }
     parts.push(
-      '<p class="snews-read-more-lead">For more depth, context, and what it means for you, ask Sarah for her opinion on this story below.</p>'
+      '<p class="snews-read-more-lead">Want to go deeper? Chat with Sarah about what this means for you in My Sarah.</p>'
     );
     if (story.background) {
       parts.push(`<p class="snews-intel-bg">${escapeHtml(story.background)}</p>`);
@@ -327,7 +324,7 @@
         <div class="snews-setup-hero">
           <p class="snews-setup-eyebrow">Sarah News</p>
           <h2 class="snews-setup-heading">Your briefing, your world</h2>
-          <p class="snews-setup-lead">Pick regions and topics. Sarah pulls from many media houses — SA, Zimbabwe, Africa, world, tech, sports, shorts — and writes everything in-app.</p>
+          <p class="snews-setup-lead">Pick regions and topics. Sarah researches the day’s news and writes original articles in-app — soccer, entertainment, politics, and more.</p>
         </div>
         ${chipGroup('Where should Sarah look?', 'regions', REGIONS, p.regions || [])}
         ${chipGroup('What interests you?', 'interests', INTERESTS, p.interests || [])}
@@ -376,31 +373,16 @@
   function localArticleBody(story) {
     const summary = String(story.summary || story.headline || '').trim();
     return [
-      `Here's what I'm seeing: ${summary}`,
-      'Sarah is summarising verified reporting for you inside the app.',
+      summary,
+      'Sarah News is edited for clarity and context inside the app — not legal or financial advice.',
     ].join('\n\n');
   }
 
   /** Instant reader copy from digest fields (no network). */
   function localArticleBodyFull(story) {
     const existing = String(story.articleBody || '').trim();
-    if (existing.length >= 520) return existing;
-    const summary = String(story.sourceDetail || story.summary || story.description || '').trim();
-    if (summary.length < 80) return localArticleBody(story);
-    const sentences = summary
-      .replace(/\s+/g, ' ')
-      .split(/(?<=[.!?])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!sentences.length) return localArticleBody(story);
-    const paras = [`Here's what I'm seeing: ${sentences[0]}`];
-    for (let i = 1; i < sentences.length; i += 3) {
-      paras.push(sentences.slice(i, i + 3).join(' '));
-    }
-    paras.push(
-      'This briefing is Sarah\'s summary of verified reporting. It is not legal or financial advice; use your judgment before you act on any of it.'
-    );
-    return paras.join('\n\n');
+    if (existing.length >= 120) return existing;
+    return localArticleBody(story);
   }
 
   function articleParagraphs(story) {
@@ -447,9 +429,12 @@
   }
 
   function storyCard(s, { featured = false } = {}) {
-    const meta = [s.region ? REGIONS.find((r) => r.id === s.region)?.label : null, s.publisher]
-      .filter(Boolean)
-      .join(' · ');
+    const meta =
+      s.topicLabel ||
+      [s.region ? REGIONS.find((r) => r.id === s.region)?.label : null, s.interest ? INTERESTS.find((i) => i.id === s.interest)?.label : null]
+        .filter(Boolean)
+        .join(' · ') ||
+      'Sarah News';
     const src = s.imageUrl || s.imageFallback || '';
     const fallback = escapeHtml(s.imageFallback || s.imageUrl || '');
     const banner = src
@@ -466,7 +451,7 @@
           </div>
           <h4 class="snews-story-head">${escapeHtml(s.headline)}</h4>
           <p class="snews-story-sum">${escapeHtml(cardTeaser(s.summary))}</p>
-          <span class="snews-story-more">Read in Sarah News →</span>
+          <span class="snews-story-more">Read Sarah’s article →</span>
         </div>
       </article>`;
   }
@@ -828,11 +813,7 @@
     host.classList.remove('snews-host--article');
     const storiesById = edition.storiesById || {};
     const disclaimer =
-      edition.disclaimer || 'Headlines from your selected media houses. Tap for the in-app article.';
-    const pubs = Array.isArray(edition.publishers) ? edition.publishers.filter(Boolean).slice(0, 8) : [];
-    const pubLine = pubs.length
-      ? `<p class="snews-publishers">Today from ${escapeHtml(pubs.join(' · '))}${pubs.length < (edition.publishers?.length || 0) ? ' · …' : ''}</p>`
-      : '';
+      edition.disclaimer || 'Every story is written for you by Sarah — tap to read the full article.';
 
     if (infiniteObserver) {
       infiniteObserver.disconnect();
@@ -844,11 +825,10 @@
     host.innerHTML = `
       <header class="snews-hero-card">
         <p class="snews-greet">${escapeHtml(greetingForSlot(edition.slot))}!</p>
-        <h2 class="snews-hero-title">Your Sarah News briefing</h2>
+        <h2 class="snews-hero-title">Sarah’s newsroom</h2>
         <p class="snews-edition">${escapeHtml(editionMeta(edition))}</p>
         <p class="snews-regions">${escapeHtml(regionSummary(profile))}</p>
         <p class="snews-disclaimer">${escapeHtml(disclaimer)}</p>
-        ${pubLine}
       </header>
       <div class="snews-feed-stream" id="snewsFeedMount" aria-busy="false"></div>
       <div id="snewsFeedSentinel" class="snews-feed-sentinel" aria-hidden="true"></div>
@@ -907,25 +887,24 @@
     const paras = articleParagraphs(story)
       .map((p) => `<p>${escapeHtml(p)}</p>`)
       .join('');
-    const foot =
-      story.sourceNote ||
-      (story.publisher ? `Story taken from ${story.publisher}.` : 'Story compiled by Sarah from verified publisher feeds.');
+    const topic = story.topicLabel || 'Sarah News';
+    const foot = 'Sarah News — original in-app reporting by Sarah. Not legal or financial advice.';
 
     host.innerHTML = `
       <article class="snews-article-page">
         <button type="button" class="snews-article-back" id="snewsArticleBack" aria-label="Back to briefing">← Back to briefing</button>
         ${hero}
         <div class="snews-article-main">
-          <span class="snews-story-meta">${escapeHtml(story.publisher || 'News')}</span>
+          <span class="snews-story-meta">${escapeHtml(topic)}</span>
           <h1 class="snews-article-title">${escapeHtml(story.headline)}</h1>
-          <p class="snews-article-byline">Written for you by Sarah</p>
+          <p class="snews-article-byline">By Sarah · senior editor</p>
           <div class="snews-article-body" data-snews-article-body>${paras}</div>
           <div class="snews-article-intel" data-snews-article-intel>${renderStoryIntelSections(story)}</div>
           <footer class="snews-article-foot">${escapeHtml(foot)}</footer>
           <section class="snews-opinion-card" aria-labelledby="snewsOpinionHeading">
-            <h3 id="snewsOpinionHeading">Read more with Sarah</h3>
-            <p class="snews-opinion-lead">Ask Sarah for her opinion on this story — she explains what matters, what might happen next, and how it could affect you.</p>
-            <button type="button" class="btn btn-primary" id="snewsAskOpinion">Ask Sarah for her opinion</button>
+            <h3 id="snewsOpinionHeading">Take this story further</h3>
+            <p class="snews-opinion-lead">Ask Sarah follow-up questions in My Sarah — angles for SA &amp; Zimbabwe, what to watch next, or how it affects you.</p>
+            <button type="button" class="btn btn-primary" id="snewsAskOpinion">Discuss with Sarah</button>
             <div class="snews-opinion-reply hidden" id="snewsOpinionReply" role="status"></div>
           </section>
         </div>
@@ -1007,10 +986,9 @@
       replyEl.classList.add('snews-opinion-loading');
       replyEl.textContent = 'Sarah is thinking…';
       const prompt = [
-        'Give a clear, balanced personal opinion on this news story for a Sarah News reader.',
-        'Stay factual, note uncertainty, and avoid telling them to open external websites.',
+        'Continue the conversation as Sarah, senior editor. Build on your in-app article — context, what may happen next, and relevance for Southern Africa readers.',
+        'Stay factual; do not name original outlets or send the reader to external sites.',
         `Headline: ${story.headline}`,
-        `Publisher feed: ${story.publisher || 'unknown'}`,
         `Article: ${articleParagraphs(story).join(' ')}`,
       ].join('\n\n');
       try {
@@ -1092,7 +1070,7 @@
             <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
           </div>
           <p class="snews-loading-title">${escapeHtml(title || 'Preparing Sarah News…')}</p>
-          <p class="snews-loading-sub">Sarah reads trusted publisher feeds and builds your briefing.</p>
+          <p class="snews-loading-sub">Sarah researches today’s stories and writes your edition in her own voice.</p>
           <ol class="snews-load-steps" aria-label="Loading stages">${steps}</ol>
         </div>
       </div>
@@ -1121,7 +1099,7 @@
     if (cached && !opts.skipCachePaint) {
       renderDigest(host, profile, cached);
     } else if (!opts.silentUpdate) {
-      renderLoading(host, cached ? 'Updating your briefing…' : 'Sarah is reading publisher feeds…');
+      renderLoading(host, cached ? 'Updating Sarah’s edition…' : 'Sarah is writing your news…');
     }
     if (isLive()) {
       const res = await global.SarahLive.fetchSarahNewsEdition(slotForNow(), { refresh });

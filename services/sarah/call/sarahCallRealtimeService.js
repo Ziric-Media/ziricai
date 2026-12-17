@@ -6,6 +6,7 @@ import { bootstrapEnv } from "../../env/startupEnv.js";
 import { getSarahCallConfig } from "./sarahCallConfig.js";
 import { safetyIdentifierForUid } from "./sarahCallStore.js";
 import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
+import { getRealtimeModelCandidates } from "../../ai/hybridModelCatalog.js";
 
 bootstrapEnv();
 
@@ -115,8 +116,7 @@ export async function negotiateRealtimeCall(input) {
         });
     }
     const cfg = getSarahCallConfig();
-    const primaryModel = String(cfg.model || "gpt-realtime-2.1").trim() || "gpt-realtime-2.1";
-    const modelCandidates = [...new Set([primaryModel, "gpt-realtime-2.1", "gpt-realtime", "gpt-4o-realtime-preview"])];
+    const modelCandidates = getRealtimeModelCandidates();
 
     const offerSdp = String(input.offerSdp || "").trim();
     if (!offerSdp.includes("v=0")) {

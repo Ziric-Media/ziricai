@@ -17,6 +17,7 @@ import {
     ensureOrgEntity,
     getEntityBySnId,
     getOrgEntityByCompanyId,
+    resolveOrgEntityForVerification,
     setOrgEntityVerification,
 } from "./networkIdentityService.js";
 import { isValidSnId } from "./snId.js";
@@ -369,11 +370,14 @@ export async function listVerificationCases({ status, limit = 100 } = {}) {
  * @param {string} snId
  * @param {string} actor platform uid / api_key
  */
-export async function openOfficerVerificationCase(snId, actor) {
-    if (!isValidSnId(snId)) throw err(400, "SN_ID_INVALID", "A valid snId is required.");
-    const entity = await getEntityBySnId(snId);
-    const companyId = entity?.refs?.companyId;
-    if (!entity || !companyId) throw err(404, "ENTITY_NOT_FOUND", "Network entity not found.");
+export async function openOfficerVerificationCase(snId, actor, companyIdHint = "") {
+    if (!isValidSnId(snId) && !String(companyIdHint || "").trim()) {
+        throw err(400, "SN_ID_INVALID", "A valid snId is required.");
+    }
+    const resolved = await resolveOrgEntityForVerification(snId, companyIdHint);
+    if (!resolved) throw err(404, "ENTITY_NOT_FOUND", "Network entity not found.");
+    const { entity, companyId } = resolved;
+    snId = entity.snId;
 
     const state = entity.verification?.state || VERIFICATION_STATES.UNVERIFIED;
     if (state === VERIFICATION_STATES.VERIFIED) throw err(409, "ALREADY_VERIFIED", "This business is already verified.");
@@ -429,16 +433,20 @@ export async function grantPlatformEntityVerification(snId, input, actor) {
     const unknown = checks.filter((c) => !VERIFICATION_CHECKS.includes(c));
     if (unknown.length) throw err(422, "CHECKS_INVALID", `Unknown checks: ${unknown.join(", ")}`);
 
-    let kase = await openOfficerVerificationCase(snId, actor);
+    const companyIdHint = String(input?.companyId || "").trim();
+    const resolved = await resolveOrgEntityForVerification(snId, companyIdHint);
+    if (!resolved) throw err(404, "ENTITY_NOT_FOUND", "Network entity not found.");
+    const entitySnId = resolved.entity.snId;
+    let kase = await openOfficerVerificationCase(entitySnId, actor, companyIdHint);
     if (kase.status === VERIFICATION_STATES.VERIFIED) {
-        const entity = await getEntityBySnId(snId);
+        const entity = await getEntityBySnId(entitySnId);
         return { case: kase, entity, alreadyVerified: true };
     }
     if (!TRANSITIONS.verify.from.includes(kase.status)) {
         throw err(409, "VERIFICATION_STATE_INVALID", `Cannot verify a case that is ${kase.status}.`);
     }
     kase = await decideVerification(kase.caseId, { action: "verify", note, checks }, actor);
-    const entity = await getEntityBySnId(snId);
+    const entity = await getEntityBySnId(entitySnId);
     return { case: kase, entity, alreadyVerified: false };
 }
 

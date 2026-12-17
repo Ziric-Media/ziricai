@@ -39,6 +39,7 @@ import {
 } from "./financeSarahToolPolicy.js";
 import { industryPresetTurnSystemAddendum } from "../platform/industryPresetContext.js";
 import { enhanceAutomotiveOpsStatusReply } from "./automotiveOpsStatusReply.js";
+import { resolveCompanySarahModelRoute } from "../ai/hybridModelRouter.js";
 
 const INTERNAL_TOOL_MESSAGE_RE = /Each line item requires unitAmount/i;
 
@@ -317,9 +318,15 @@ export async function handleSarahChat(ctx, input) {
             });
         }
 
+        const companyRoute = resolveCompanySarahModelRoute({
+            message,
+            history,
+            ctx,
+        });
+
         while (round < maxToolRounds) {
             const response = await openai.chat.completions.create({
-                model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+                model: companyRoute.modelId,
                 messages: currentMessages,
                 tools: tools.length ? tools : undefined,
                 tool_choice: tools.length ? "auto" : undefined,

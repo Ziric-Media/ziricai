@@ -24,8 +24,8 @@ export function buildStoryTimeline(story) {
     if (story.publishedAt) {
         items.push({
             at: new Date(story.publishedAt).toISOString(),
-            label: "Published by source",
-            kind: "source",
+            label: "Sarah filed this update",
+            kind: "sarah",
         });
     }
     items.push({
@@ -55,11 +55,9 @@ export function findRelatedStories(story, pool, opts = {}) {
     return related.map((s) => ({
         storyId: s.storyId,
         headline: s.headline,
-        publisher: s.publisher,
+        topicLabel: s.topicLabel || null,
         summary: s.summary,
         imageUrl: s.imageUrl,
-        link: s.link,
-        sourceNote: s.sourceNote,
         storyStatus: s.storyStatus || null,
     }));
 }
@@ -68,27 +66,8 @@ export function findRelatedStories(story, pool, opts = {}) {
  * @param {object} story
  * @param {object[]} related
  */
-export function buildStorySources(story, related = []) {
-    const sources = [];
-    if (story.link) {
-        sources.push({
-            publisher: story.publisher || "Publisher",
-            link: story.link,
-            attribution: story.sourceNote || null,
-            role: "primary",
-        });
-    }
-    for (const r of related) {
-        if (!r.link || sources.some((s) => s.link === r.link)) continue;
-        sources.push({
-            publisher: r.publisher || "Publisher",
-            link: r.link,
-            attribution: r.sourceNote || null,
-            role: "related",
-        });
-        if (sources.length >= 4) break;
-    }
-    return sources;
+export function buildStorySources() {
+    return [];
 }
 
 /**
@@ -105,11 +84,6 @@ export function buildSarahNewsStoryRoom(story, edition = {}) {
         timeline: buildStoryTimeline(enriched),
         related,
         sources: buildStorySources(enriched, related),
-        background:
-            enriched.region === "za"
-                ? "Sarah is tracking South African angles as reporting develops."
-                : enriched.region === "zw"
-                  ? "Sarah is tracking Zimbabwe and regional reporting on this story."
-                  : null,
+        background: null,
     };
 }

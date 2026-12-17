@@ -6,11 +6,14 @@ import {
     putLearnerProfile,
     createLearningSession,
     getLearningSession,
+    listLearningSessions,
     getLearningProgress,
     submitLearningAttempt,
     buildLearningChatContext,
+    refreshLessonMetaAfterChat,
 } from "../users/personalSarahLearningService.js";
 import { handlePersonalSarahChat } from "../sarah/personal/personalSarahOrchestrator.js";
+import { enrichMessageWithAttachments } from "../users/chatAttachmentUnderstanding.js";
 
 export async function handleGetLearnerProfile(req, res) {
     try {
@@ -36,6 +39,17 @@ export async function handleCreateLearningSession(req, res) {
         res.status(201).json(result);
     } catch (err) {
         res.status(err.status || 500).json({ error: err.message, code: err.code || "LEARNING_SESSION_ERROR" });
+    }
+}
+
+export async function handleListLearningSessions(req, res) {
+    try {
+        const sessions = await listLearningSessions(req.consumerAuth.uid, {
+            limit: Number(req.query?.limit) || 48,
+        });
+        res.json({ sessions });
+    } catch (err) {
+        res.status(500).json({ error: err.message, code: "LEARNING_SESSION_LIST_ERROR" });
     }
 }
 
@@ -74,27 +88,47 @@ export async function handleLearningSessionChat(req, res) {
     try {
         const uid = req.consumerAuth.uid;
         const learningSessionId = req.params.id;
-        const message = String(req.body?.message || "").trim();
-        if (!message) return res.status(400).json({ error: "message required", code: "MESSAGE_REQUIRED" });
+        const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
+        if (!enriched.modelContext) {
+            return res.status(400).json({ error: "message or attachment is required", code: "MESSAGE_REQUIRED" });
+        }
 
-        const ctx = await buildLearningChatContext(uid, learningSessionId, message, {
-            hasImage: Boolean(req.body?.attachments?.length),
+        let userMessage = enriched.text || req.body?.message || enriched.modelContext;
+        const attachments = enriched.attachments || [];
+        if (
+            String(userMessage || "").trim() === "Please help me understand this." &&
+            enriched.modelContext &&
+            enriched.modelContext !== userMessage
+        ) {
+            userMessage = enriched.modelContext;
+        }
+        const ctx = await buildLearningChatContext(uid, learningSessionId, userMessage, {
+            hasImage: attachments.some((a) => /image/i.test(String(a?.mimeType || a?.kind || ""))),
         });
         if (!ctx) return res.status(404).json({ error: "Learning session not found", code: "LEARNING_SESSION_NOT_FOUND" });
 
         const result = await handlePersonalSarahChat(
             { uid, consumerProfile: req.consumerAuth.profile },
             {
-                message,
+                message: enriched.modelContext,
+                displayMessage: enriched.text,
                 sessionId: ctx.chatSessionId,
                 learningSessionId,
                 learningPromptBlock: ctx.promptBlock,
                 _learningUi: ctx.learningUi,
+                attachments,
             }
         );
+        let learningUi = result.learningUi || ctx.learningUi;
+        if (result?.reply) {
+            const meta = await refreshLessonMetaAfterChat(uid, learningSessionId, userMessage, result.reply);
+            if (meta) {
+                learningUi = { ...learningUi, lessonTitle: meta.lessonTitle, phaseLabel: meta.phaseLabel };
+            }
+        }
         res.json({
             ...result,
-            learningUi: result.learningUi || ctx.learningUi,
+            learningUi,
             learningSessionId,
         });
     } catch (err) {

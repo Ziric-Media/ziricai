@@ -2,7 +2,7 @@
  * SNET-01a — Network Identity Service (foundation): `networkEntities/{snId}` linked to companyId via
  * `networkRefs/org__{companyId}`. Firestore (Admin) when available, in-memory otherwise (tests / STORAGE_BACKEND=memory).
  */
-import { mintSnId, SN_ID_KINDS, isValidSnId } from "./snId.js";
+import { mintSnId, SN_ID_KINDS, isValidSnId, snIdKind } from "./snId.js";
 import {
     useAdminBackend,
     getDoc,
@@ -13,6 +13,7 @@ import {
     getDocs,
     query,
     queryLimit,
+    queryWhere,
     runAdminFirestoreTransaction,
 } from "../database/firestoreClient.js";
 import { NETWORK_ENTITIES } from "../database/schema.js";
@@ -51,6 +52,15 @@ const memoryStore = {
     async deleteRef(refDocId) {
         memRefs.delete(refDocId);
     },
+    async findOrgCompanyIdBySnId(snId) {
+        const prefix = `${SN_ID_KINDS.ORGANISATION}__`;
+        for (const [refDocId, data] of memRefs.entries()) {
+            if (data?.snId === snId && refDocId.startsWith(prefix)) {
+                return refDocId.slice(prefix.length);
+            }
+        }
+        return null;
+    },
 };
 
 const firestoreStore = {
@@ -80,6 +90,16 @@ const firestoreStore = {
     },
     async deleteRef() {
         /* production handles are not deleted in SN-02 */
+    },
+    async findOrgCompanyIdBySnId(snId) {
+        const prefix = `${SN_ID_KINDS.ORGANISATION}__`;
+        const col = networkCollectionRef(NETWORK_ENTITIES.REFS_ROOT);
+        const snap = await getDocs(query(col, queryWhere("snId", "==", snId), queryLimit(8)));
+        for (const doc of snap.docs) {
+            const refId = typeof doc.id === "string" ? doc.id : "";
+            if (refId.startsWith(prefix)) return refId.slice(prefix.length);
+        }
+        return null;
     },
 };
 
@@ -211,6 +231,54 @@ export async function listOrgEntities({ limit = 1000 } = {}) {
 export async function getEntityBySnId(snId) {
     if (!isValidSnId(snId)) return null;
     return store().getEntity(snId);
+}
+
+/**
+ * Resolve a business (org) entity for officer verification — by SN-ID and/or tenant id.
+ * Repairs missing refs.companyId from networkRefs when possible.
+ * @param {string} snId
+ * @param {string} [companyIdHint]
+ * @returns {Promise<{ entity: object, companyId: string }|null>}
+ */
+export async function resolveOrgEntityForVerification(snId, companyIdHint = "") {
+    const hint = String(companyIdHint || "").trim();
+    let id = String(snId || "").trim();
+    let entity = isValidSnId(id) ? await getEntityBySnId(id) : null;
+    if (!entity && hint) {
+        entity = await getOrgEntityByCompanyId(hint);
+        if (entity) id = entity.snId;
+    }
+    if (!entity) return null;
+
+    const kind = snIdKind(entity.snId);
+    if (kind === SN_ID_KINDS.PERSON) {
+        throw Object.assign(new Error("The blue verified badge is for businesses on Sarah Network, not personal member profiles."), {
+            status: 422,
+            code: "VERIFICATION_NOT_APPLICABLE",
+        });
+    }
+    if (kind !== SN_ID_KINDS.ORGANISATION) {
+        throw Object.assign(new Error("Verification badge applies to organisation entities only."), {
+            status: 422,
+            code: "VERIFICATION_NOT_APPLICABLE",
+        });
+    }
+
+    let companyId = entity.refs?.companyId || hint || null;
+    if (!companyId && typeof store().findOrgCompanyIdBySnId === "function") {
+        companyId = await store().findOrgCompanyIdBySnId(entity.snId);
+        if (companyId) {
+            entity = { ...entity, refs: { ...(entity.refs || {}), companyId } };
+            await store().putEntity(entity);
+        }
+    }
+    if (!companyId) {
+        throw Object.assign(
+            new Error("This organisation is not linked to a tenant. Publish a Company Portal listing or run network backfill first."),
+            { status: 422, code: "ORGANISATION_NOT_LINKED" }
+        );
+    }
+    return { entity, companyId };
 }
 
 /** @param {string} companyId */

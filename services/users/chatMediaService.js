@@ -3,7 +3,7 @@
  */
 import { randomUUID, createHmac, createHash } from "node:crypto";
 import { personIdFromUserId } from "./identityContracts.js";
-import { putChatMediaBlob, readChatMediaBlob } from "./chatMediaBlobStore.js";
+import { putChatMediaBlob, readChatMediaBlob, normalizeChatMediaMime } from "./chatMediaBlobStore.js";
 
 const UPLOAD_TTL_MS = 15 * 60 * 1000;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -67,7 +67,7 @@ export function createChatMediaUpload(userId, input = {}) {
     if (byteLength > MAX_BYTES) {
         throw Object.assign(new Error("File exceeds 10MB limit"), { status: 400, code: "FILE_TOO_LARGE" });
     }
-    const mimeType = String(input.mimeType || "application/octet-stream").slice(0, 120);
+    const mimeType = normalizeChatMediaMime(input.mimeType, { fileName: input.fileName }).slice(0, 120);
     const uploadId = `cmed_${randomUUID()}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
     const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS).toISOString();
     const token = signToken(uploadId, personId, expiresAt);
@@ -134,17 +134,19 @@ export async function completeChatMediaUpload(uploadId, personId, token, body) {
     record.completedAt = new Date().toISOString();
     record.storageKey = `chat-media/${personId}/${uploadId}`;
     const sha256 = createHash("sha256").update(body).digest("hex");
+    const resolvedMime = normalizeChatMediaMime(record.mimeType, { fileName: record.fileName });
+    record.mimeType = resolvedMime;
     await putChatMediaBlob(
         {
             uploadId,
             personId,
-            mimeType: record.mimeType,
+            mimeType: resolvedMime,
             fileName: record.fileName,
             sha256,
         },
         body
     );
-    const mime = record.mimeType;
+    const mime = resolvedMime;
     const kind = mime.startsWith("image/")
         ? "image"
         : mime.startsWith("audio/")

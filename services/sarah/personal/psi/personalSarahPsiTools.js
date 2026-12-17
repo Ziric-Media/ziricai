@@ -8,6 +8,8 @@ import {
     upsertUnderstandingMemory,
 } from "../../../users/personalKnowledgeMemoryService.js";
 import { resolvePersonalSarahModelPolicy } from "../personalSarahModelPolicy.js";
+import { resolveHybridModelRoute, HYBRID_MODULE } from "../../../ai/hybridModelRouter.js";
+import { INTELLIGENCE_TIER } from "../../../ai/hybridModelCatalog.js";
 import { getConsumerEntitlements } from "../../../revenue/entitlementEngine.js";
 
 bootstrapEnv();
@@ -133,9 +135,17 @@ export async function executePersonalSarahPsiTool(toolName, ctx, args = {}) {
             };
         }
         const entitlements = await getConsumerEntitlements(ctx.uid).catch(() => null);
-        const { modelId, maxCompletionTokens } = resolvePersonalSarahModelPolicy({ entitlements });
+        const policy = resolvePersonalSarahModelPolicy({ entitlements });
+        const { maxCompletionTokens } = policy;
+        const route = resolveHybridModelRoute({
+            module: HYBRID_MODULE.PERSONAL_SARAH,
+            taskKind: "document_draft",
+            message: brief,
+            modelPolicy: policy,
+            minIntelligenceTier: INTELLIGENCE_TIER.EVERYDAY,
+        });
         const res = await openai.chat.completions.create({
-            model: modelId,
+            model: route.modelId,
             max_tokens: Math.min(maxCompletionTokens, 3500),
             messages: [
                 {

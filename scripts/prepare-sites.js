@@ -745,11 +745,20 @@ function prepareUsers() {
     throw new Error('prototype/sarah-app-ux missing — cannot prepare Sarah App');
   }
 
-  rmDir(path.join(dir, 'css'));
-  rmDir(path.join(dir, 'js'));
-  rmDir(path.join(dir, 'assets'));
-
-  copyDir(prototypeDir, dir);
+  /** Stage first — never delete users/js until the prototype copy succeeds (avoids broken deploys). */
+  const stageDir = path.join(ROOT, '.users-prepare-stage');
+  rmDir(stageDir);
+  copyDir(prototypeDir, stageDir);
+  for (const sub of ['css', 'js', 'assets']) {
+    rmDir(path.join(dir, sub));
+    copyDir(path.join(stageDir, sub), path.join(dir, sub));
+  }
+  for (const top of ['index.html', 'offline.html', 'manifest.webmanifest']) {
+    if (fs.existsSync(path.join(stageDir, top))) {
+      copyFile(path.join(stageDir, top), path.join(dir, top));
+    }
+  }
+  rmDir(stageDir);
   if (fs.existsSync(path.join(dir, 'README.md'))) {
     fs.unlinkSync(path.join(dir, 'README.md'));
   }

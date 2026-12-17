@@ -330,7 +330,10 @@ export async function handlePersonalSarahChat(auth, input) {
     const modelId = turnModel.modelId;
     const maxCompletionTokens = modelPolicy.maxCompletionTokens;
     const usageCollector = getPersonalSarahTurnUsageCollector();
-    if (usageCollector) usageCollector.modelRouting = turnModel.routing;
+    if (usageCollector) {
+        usageCollector.modelRouting = turnModel.routing;
+        usageCollector.intelligenceTier = turnModel.intelligenceTier || null;
+    }
     let meteringInputTokens = 0;
     let meteringOutputTokens = 0;
     let meteringToolRounds = 0;

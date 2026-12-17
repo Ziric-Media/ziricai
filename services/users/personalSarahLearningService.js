@@ -8,6 +8,7 @@ import {
     getDoc,
     setDoc,
     getDocs,
+    query,
     queryOrderBy,
     queryLimit,
     useAdminBackend,
@@ -108,6 +109,19 @@ export async function putLearnerProfile(uid, input = {}) {
     return row;
 }
 
+function inferLearnerLevelHint(message, profile) {
+    const hay = String(message || "");
+    if (/\b(grade [1-7]|primary school|year [1-7]|age [4-9]|my (child|kid|son|daughter))\b/i.test(hay)) {
+        return "primary / young child — very simple words, short steps, warm encouragement";
+    }
+    if (/\b(university|undergrad|postgrad|lecture|thesis|dissertation|b\.?sc|m\.?sc|mba)\b/i.test(hay)) {
+        return "university — precise terminology, structured reasoning, cite methods where relevant";
+    }
+    if (profile?.gradeBand) return `secondary Grade ${profile.gradeBand} — CAPS-aware explanations`;
+    if (profile?.educationLevel === "university") return "university — rigorous but supportive";
+    return "adaptive — infer level from the learner's first messages";
+}
+
 export async function createLearningSession(uid, input = {}) {
     const profile = await loadProfile(uid);
     const subject = String(input.subject || profile?.subjects?.[0] || "General").slice(0, 120);
@@ -148,6 +162,8 @@ export async function createLearningSession(uid, input = {}) {
         educationLevel: profile?.educationLevel || "secondary",
         gradeBand: profile?.gradeBand || null,
         safeguardingTier: profile?.safeguardingTier || "standard_secondary",
+        lessonTitle: String(input.lessonTitle || input.topic || topic).slice(0, 80),
+        lastPreview: "",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
     };
@@ -155,12 +171,84 @@ export async function createLearningSession(uid, input = {}) {
     return { learningSession: clientViewSession(row), chatSessionId: chatSession?.id };
 }
 
+function deriveLessonTitle(userMessage, session) {
+    const cleaned = String(userMessage || "")
+        .replace(/^\[Voice note\][^\n]*/im, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (cleaned.length >= 8) {
+        const t = cleaned.length > 72 ? `${cleaned.slice(0, 69)}…` : cleaned;
+        return t.replace(/\?+$/, "");
+    }
+    const topic = String(session?.topic || "").trim();
+    if (topic && topic !== "General") return topic.slice(0, 72);
+    return "Learning lesson";
+}
+
 function clientViewSession(row) {
     if (!row) return null;
+    const lessonTitle = row.lessonTitle || row.topic || "Lesson";
     return {
         ...row,
+        lessonTitle,
+        lastPreview: row.lastPreview || "",
         phaseLabel: phaseLabel(row.pedagogyPhase),
     };
+}
+
+export async function listLearningSessions(uid, { limit = 48 } = {}) {
+    const cap = Math.min(80, Math.max(1, Number(limit) || 48));
+    const prefix = `${uid}:${PERSONAL_SARAH_COLLECTIONS.LEARNING_SESSIONS}:`;
+    const memRows = [];
+    for (const [key, row] of memorySessions.entries()) {
+        if (!key.startsWith(prefix)) continue;
+        if (row?.uid === uid) memRows.push(row);
+    }
+    if (useAdminBackend()) {
+        try {
+            const col = personalSarahCollectionRef(uid, PERSONAL_SARAH_COLLECTIONS.LEARNING_SESSIONS);
+            const snap = await getDocs(query(col, queryOrderBy("updatedAt", "desc"), queryLimit(cap)));
+            for (const doc of snap.docs || []) {
+                const row = doc.data();
+                const id = doc.id || row.learningSessionId;
+                memorySessions.set(memKey(uid, `${PERSONAL_SARAH_COLLECTIONS.LEARNING_SESSIONS}:${id}`), row);
+                if (row?.uid === uid) memRows.push(row);
+            }
+        } catch (err) {
+            console.warn("[learning] list sessions failed", err?.message);
+        }
+    }
+    const byId = new Map();
+    for (const row of memRows) {
+        if (!row?.learningSessionId) continue;
+        byId.set(row.learningSessionId, row);
+    }
+    return [...byId.values()]
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0))
+        .slice(0, cap)
+        .map(clientViewSession);
+}
+
+export async function refreshLessonMetaAfterChat(uid, learningSessionId, userMessage, assistantReply) {
+    const session = await getLearningSession(uid, learningSessionId);
+    if (!session) return null;
+    const patch = {
+        lastPreview: String(assistantReply || "")
+            .replace(/[#*_`]/g, "")
+            .trim()
+            .slice(0, 140),
+    };
+    const currentTitle = String(session.lessonTitle || "").trim();
+    const generic =
+        !currentTitle ||
+        currentTitle === session.topic ||
+        /^Sarah Learn:/i.test(currentTitle) ||
+        currentTitle === "New lesson" ||
+        currentTitle === "Learning lesson";
+    if (generic) {
+        patch.lessonTitle = deriveLessonTitle(userMessage, session);
+    }
+    return updateLearningSession(uid, learningSessionId, patch);
 }
 
 export async function getLearningSession(uid, learningSessionId) {
@@ -218,12 +306,19 @@ export async function buildLearningChatContext(uid, learningSessionId, message, 
         pedagogyPhase,
     });
     const curriculumBlock = formatCurriculumBlockForPrompt(node);
-    const promptBlock = `Sarah Learn session (active):
+    const levelHint = inferLearnerLevelHint(message, session);
+    const promptBlock = `Sarah Learn tutoring session (active):
 Subject: ${updated.subject}
 Topic: ${updated.topic}
+Learner level hint: ${levelHint}
 Pedagogy phase: ${updated.pedagogyPhase} (${phaseLabel(updated.pedagogyPhase)})
 Learning context: ${updated.learningContext}
+
+You are Sarah the teacher — not quick chat. Be patient, warm, and encouraging. Explain concepts in depth with worked examples, analogies, and checkpoints ("Does that make sense?" / "Try this yourself before we continue").
+Adapt tone and complexity to the learner level (young child vs high school vs university).
+For assignments and uploaded work: coach step by step; do not hand in finished answers — help the learner attempt first, then guide.
 Follow the seven-step teaching method. In guided_practice and homework_coach do not reveal the final answer before the learner attempts.
+Format replies in rich markdown: short intro, **Key idea**, numbered steps, bullet tips, and a brief recap when helpful.
 ${curriculumBlock}`;
     const learningUi = {
         phase: updated.pedagogyPhase,

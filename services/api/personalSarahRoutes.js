@@ -40,6 +40,7 @@ import {
 import { persistPersonalSarahSession } from "../sarah/personal/personalSarahSessionStore.js";
 import { getSarahNewsProfile, setSarahNewsProfile } from "../sarah/news/sarahNewsProfileService.js";
 import { compileSarahNewsEdition } from "../sarah/news/sarahNewsEditionService.js";
+import { sanitizeSarahNewsEditionForClient, sanitizeSarahNewsStoryForClient } from "../sarah/news/sarahNewsPublicSanitize.js";
 import { ensureSarahNewsRegionsForConsumer } from "../sarah/news/sarahNewsCountryBootstrap.js";
 import { getSarahNewsStoryForUser } from "../sarah/news/sarahNewsIntelligenceService.js";
 import { pollSarahNewsDeliveryForUser } from "../sarah/news/sarahNewsDeliveryService.js";
@@ -91,6 +92,7 @@ import {
     handleGetLearnerProfile,
     handlePutLearnerProfile,
     handleCreateLearningSession,
+    handleListLearningSessions,
     handleGetLearningSession,
     handleLearningProgress,
     handleSubmitLearningAttempt,
@@ -1555,6 +1557,7 @@ export function mountPersonalSarahRoutes(app) {
 
     app.get("/api/personal-sarah/learning/profile", requireConsumerScope(), handleGetLearnerProfile);
     app.put("/api/personal-sarah/learning/profile", requireConsumerScope(), handlePutLearnerProfile);
+    app.get("/api/personal-sarah/learning/sessions", requireConsumerScope(), handleListLearningSessions);
     app.post("/api/personal-sarah/learning/sessions", requireConsumerScope(), handleCreateLearningSession);
     app.get("/api/personal-sarah/learning/sessions/:id", requireConsumerScope(), handleGetLearningSession);
     app.post("/api/personal-sarah/learning/sessions/:id/chat", personalSarahRateLimit, requireConsumerScope(), handleLearningSessionChat);
@@ -1705,7 +1708,7 @@ export function mountPersonalSarahRoutes(app) {
                 persistEdition: true,
                 refresh,
             });
-            res.json({ ok: true, edition, profile });
+            res.json({ ok: true, edition: sanitizeSarahNewsEditionForClient(edition), profile });
         } catch (err) {
             res.status(err.status || 500).json({
                 ok: false,
@@ -1747,7 +1750,11 @@ export function mountPersonalSarahRoutes(app) {
                 });
                 return;
             }
-            res.json({ ok: true, story: result.story, edition: result.edition });
+            res.json({
+                ok: true,
+                story: sanitizeSarahNewsStoryForClient(result.story),
+                edition: result.edition ? sanitizeSarahNewsEditionForClient(result.edition) : result.edition,
+            });
         } catch (err) {
             res.status(err.status || 500).json({
                 ok: false,

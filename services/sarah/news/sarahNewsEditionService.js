@@ -7,7 +7,6 @@ import {
     INTEREST_FEED_LISTS,
     ZIMBABWE_KEYWORDS,
     SOUTH_AFRICA_KEYWORDS,
-    ENC_AVAILABLE_ATTRIBUTION,
     MINING_KEYWORDS,
     SARAH_NEWS_PUBLISHER_ALLOWLIST,
 } from "./sarahNewsSources.js";
@@ -24,7 +23,15 @@ import {
     composeSarahArticleBodyFull,
     heroImageUrl,
     storyHasPublishableDetail,
+    teaserFromSarahArticle,
+    extractSingleStoryDetail,
 } from "./sarahNewsArticleComposer.js";
+import {
+    applyEditorialPriorityMix,
+    detectSarahBreaking,
+    sarahNewsTopicLabel,
+} from "./sarahNewsEditorialPolicy.js";
+import { llmRewriteStoryAsSarah, sarahNewsLlmRewriteEnabled } from "./sarahNewsLlmEditorService.js";
 import { publisherStoryStockImage, resolveStoryImageUrl } from "./sarahNewsImageService.js";
 import {
     getSarahNewsEditionSnapshot,
@@ -169,8 +176,11 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
 
                     if (!regionTag && !interestTag) continue;
 
-                    const detail = decodeEntities(item.description || "");
                     const headline = decodeEntities(item.title || "");
+                    const detail = extractSingleStoryDetail(
+                        headline,
+                        decodeEntities(item.description || "")
+                    );
                     if (
                         !storyHasPublishableDetail({
                             headline,
@@ -182,38 +192,49 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
 
                     const id = storyId(item.link || item.title);
 
-                    const summary = newsCardTeaser(detail, 220);
                     const draft = {
                         headline,
                         summary: detail,
+                        focusedDetail: detail,
                         region: regionTag || null,
+                        publishedAt: item.publishedAt,
+                        interest: interestTag || null,
                     };
                     const articleBody =
                         composeSarahArticleBodyFull(draft) || composeSarahArticleBody(draft);
                     if (!articleBody) continue;
-                    let sourceNote = `Story taken from ${meta.publisher}.`;
-                    if (
-                        regionTag === "za" &&
-                        SOUTH_AFRICA_KEYWORDS.test(`${headline} ${detail}`) &&
-                        meta.publisher !== ENC_AVAILABLE_ATTRIBUTION
-                    ) {
-                        sourceNote = `Story taken from ${meta.publisher}. Also widely reported by ${ENC_AVAILABLE_ATTRIBUTION} and other South African outlets.`;
-                    }
+                    const summary = teaserFromSarahArticle(articleBody, 220) || newsCardTeaser(detail, 220);
+                    const topicLabel = sarahNewsTopicLabel({
+                        headline,
+                        summary: detail,
+                        sourceDetail: detail,
+                        region: regionTag,
+                        interest: interestTag,
+                    });
                     stories.push({
                         storyId: id,
                         headline,
                         summary,
-                        sourceDetail: detail.slice(0, 12_000),
+                        sourceDetail: detail.slice(0, 4_000),
+                        focusedDetail: detail,
                         articleBody,
+                        topicLabel,
+                        byline: "Sarah",
+                        sarahAuthored: true,
                         _rssImage: item.imageUrl,
                         link: item.link,
-                        sourceNote,
+                        sourceNote: `Story taken from ${meta.publisher}.`,
                         publisher: meta.publisher,
                         region: regionTag || null,
                         interest: interestTag || null,
                         publishedAt: item.publishedAt,
                         confidence: "confirmed",
-                        breaking: false,
+                        breaking: detectSarahBreaking({
+                            headline,
+                            summary: detail,
+                            sourceDetail: detail,
+                            publishedAt: item.publishedAt,
+                        }),
                         storyStatus: "developing",
                     });
                     if (item.link) seenLinks.add(item.link);
@@ -234,6 +255,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         minPerRegion: 4,
         minPerInterest: 4,
     });
+    ranked = applyEditorialPriorityMix(ranked, { headlineCap: EDITION_HEADLINE_CAP });
 
     const dedupe = applyCrossSlotDedupe(ranked, previousEdition);
     ranked = backfillEditionStories(dedupe.stories, stories, 48);
@@ -242,6 +264,22 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         minPerRegion: 4,
         minPerInterest: 4,
     });
+    ranked = applyEditorialPriorityMix(ranked, { headlineCap: EDITION_HEADLINE_CAP });
+
+    if (sarahNewsLlmRewriteEnabled()) {
+        const LLM_LIMIT = Math.min(Number(process.env.SARAH_NEWS_LLM_REWRITE_LIMIT) || 12, 24);
+        const topForLlm = ranked.slice(0, LLM_LIMIT);
+        await Promise.all(
+            topForLlm.map(async (s) => {
+                const rewritten = await llmRewriteStoryAsSarah(s);
+                if (!rewritten?.articleBody) return;
+                s.articleBody = rewritten.articleBody;
+                if (rewritten.headline) s.headline = rewritten.headline;
+                s.summary = teaserFromSarahArticle(s.articleBody, 220) || s.summary;
+                s.topicLabel = sarahNewsTopicLabel(s);
+            })
+        );
+    }
 
     const IMAGE_ENRICH_LIMIT = 72;
     const MAX_OG_FETCHES = 36;
@@ -250,7 +288,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
     await Promise.all(
         forImages.map(async (s) => {
             const rssHero = heroImageUrl(s._rssImage);
-            const fallback = publisherStoryStockImage(s.publisher, s.storyId);
+            const fallback = publisherStoryStockImage(s.publisher, s.storyId, { region: s.region });
             if (rssHero) {
                 s.imageUrl = rssHero;
                 s.imageFallback = fallback;
@@ -270,13 +308,13 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
             if (!s.imageUrl) {
                 s.imageUrl = fallback;
             }
-            s.imageFallback = publisherStoryStockImage(s.publisher, `${s.storyId}:alt`);
+            s.imageFallback = publisherStoryStockImage(s.publisher, `${s.storyId}:alt`, { region: s.region });
             delete s._rssImage;
         })
     );
     for (const s of ranked.slice(IMAGE_ENRICH_LIMIT)) {
-        s.imageUrl = publisherStoryStockImage(s.publisher, s.storyId);
-        s.imageFallback = publisherStoryStockImage(s.publisher, `${s.storyId}:alt`);
+        s.imageUrl = publisherStoryStockImage(s.publisher, s.storyId, { region: s.region });
+        s.imageFallback = publisherStoryStockImage(s.publisher, `${s.storyId}:alt`, { region: s.region });
         delete s._rssImage;
     }
 
@@ -284,18 +322,18 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
     for (const s of ranked) {
         let url = s.imageUrl;
         if (url && usedHeroUrls.has(url)) {
-            url = publisherStoryStockImage(s.publisher, `${s.storyId}:dup`);
+            url = publisherStoryStockImage(s.publisher, `${s.storyId}:dup`, { region: s.region });
         }
         usedHeroUrls.add(url);
         s.imageUrl = url;
         if (!s.imageFallback || s.imageFallback === s.imageUrl) {
-            s.imageFallback = publisherStoryStockImage(s.publisher, `${s.storyId}:fb`);
+            s.imageFallback = publisherStoryStockImage(s.publisher, `${s.storyId}:fb`, { region: s.region });
         }
     }
 
     const publisherVariety = new Set(ranked.map((s) => s.publisher).filter(Boolean));
 
-    const top = ranked.slice(0, 1).map((s) => ({ ...s, breaking: false }));
+    const top = ranked.slice(0, 1).map((s) => ({ ...s, breaking: s.breaking || detectSarahBreaking(s) }));
     const headlines = ranked.slice(0, EDITION_HEADLINE_CAP);
     const compiledAt = new Date().toISOString();
     const allFeatured = headlines.length ? headlines : top;
@@ -318,7 +356,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         slot,
         compiledAt,
         editionDay: dayKey,
-        sourcePolicy: "multi-publisher-rss-v6-fulltext-images",
+        sourcePolicy: "sarah-editorial-v7",
         slotStats: {
             suppressedFromPriorSlot: dedupe.suppressed,
             updatedFromPriorSlot: dedupe.updated,
@@ -327,7 +365,7 @@ export async function compileSarahNewsEdition(profile = {}, opts = {}) {
         publishers: [...publisherVariety],
         allowlistSize: SARAH_NEWS_PUBLISHER_ALLOWLIST.length,
         disclaimer:
-            "Sarah compiles in-app briefings from your chosen regions and topics across multiple media houses (SA, Zimbabwe, Africa, world, tech, and more).",
+            "Sarah writes every article for you in the app — original storytelling built from the day’s reporting across your regions and topics.",
         topStories: top,
         headlines,
         storiesById: Object.fromEntries(allFeatured.map((s) => [s.storyId, s])),

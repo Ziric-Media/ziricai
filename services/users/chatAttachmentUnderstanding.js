@@ -4,6 +4,7 @@
 import OpenAI from "openai";
 import { bootstrapEnv } from "../env/startupEnv.js";
 import { transcribeAudio } from "../openai.js";
+import { resolveHybridModelRoute, HYBRID_MODULE } from "../ai/hybridModelRouter.js";
 import { getChatMediaContent, parseChatMediaTokenFromUrl } from "./chatMediaService.js";
 import { normalizeAttachments } from "./personToPersonConversationService.js";
 
@@ -91,8 +92,14 @@ export async function enrichMessageWithAttachments(text, attachments = []) {
 async function describeImage(buffer, mimeType) {
     if (!openai) return "User shared an image (vision unavailable without OPENAI_API_KEY).";
     const b64 = buffer.toString("base64");
+    const visionModel =
+        String(process.env.OPENAI_VISION_MODEL || "").trim() ||
+        resolveHybridModelRoute({
+            module: HYBRID_MODULE.PERSONAL_SARAH,
+            taskKind: "vision_caption",
+        }).modelId;
     const response = await openai.chat.completions.create({
-        model: process.env.OPENAI_VISION_MODEL || process.env.OPENAI_MODEL || "gpt-4o-mini",
+        model: visionModel,
         messages: [
             {
                 role: "user",

@@ -7,6 +7,7 @@ import { buildSarahNewsStoryRoom } from "./sarahNewsStoryService.js";
 import { composeSarahArticleBodyFull } from "./sarahNewsArticleComposer.js";
 import { editionCacheKey, getCachedSarahNewsEdition } from "./sarahNewsEditionCache.js";
 import { localDayKey } from "./sarahNewsEditionStore.js";
+import { sanitizeSarahNewsStoryForClient } from "./sarahNewsPublicSanitize.js";
 
 function storyPayloadFromEdition(edition, storyId) {
     const base = edition?.storiesById?.[storyId];
@@ -17,11 +18,11 @@ function storyPayloadFromEdition(edition, storyId) {
             ...base,
             sourceDetail: base.sourceDetail || base.summary,
         }) || base.articleBody;
-    return {
+    return sanitizeSarahNewsStoryForClient({
         ...base,
         ...room,
         articleBody: articleBodyFull || base.articleBody,
-    };
+    });
 }
 
 function filterHeadlinesByQuery(headlines, rawQuery) {
@@ -188,15 +189,14 @@ export function formatSarahNewsSnapshotForModel(snap) {
         ].join("\n");
     }
     const lines = snap.headlines.map(
-        (h, i) =>
-            `${i + 1}. [${h.publisher || "Source"}] ${h.headline} — ${h.summary}${h.sourceNote ? ` (${h.sourceNote})` : ""}`
+        (h, i) => `${i + 1}. ${h.headline} — ${h.summary}`
     );
     return [
         `Sarah News snapshot (${snap.edition?.slot || "edition"} @ ${snap.edition?.compiledAt || "now"}). ${defaultNote}`.trim(),
-        `Publishers in mix: ${(snap.edition?.publishers || []).join(", ") || "multiple"}.`,
+        "Articles are Sarah-authored in-app; do not name original outlets to the user.",
         "",
         ...lines,
         "",
-        "Use these verified feed facts; cite the publisher. Offer in-app News for full Sarah articles.",
+        "Use these Sarah articles; point the user to the News tab for the full story.",
     ].join("\n");
 }

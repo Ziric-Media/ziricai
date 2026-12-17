@@ -64,6 +64,8 @@ export class PersonalSarahTurnUsageCollector {
         this.researchDepth = null;
         /** @type {string|null} */
         this.modelRouting = null;
+        /** @type {string|null} */
+        this.intelligenceTier = null;
         this._finalized = false;
         this._ledgerTurnId = null;
     }
@@ -308,6 +310,7 @@ export class PersonalSarahTurnUsageCollector {
             researchDepth: this.researchDepth,
             researchBudget: this.researchBudget ? this.researchBudget.toRecord() : null,
             modelRouting: this.modelRouting,
+            intelligenceTier: this.intelligenceTier,
             externalProviderEvents: this.externalProviderEvents.slice(0, 40),
             estimatedProviderCostZar: fin.providerCostZar ?? est.providerCostZar,
             creditsCalculated: fin.creditsCalculated ?? est.credits,

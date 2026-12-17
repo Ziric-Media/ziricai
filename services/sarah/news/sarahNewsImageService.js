@@ -132,11 +132,30 @@ export function publisherStockImage(publisher) {
  * @param {string|null|undefined} publisher
  * @param {string} seed
  */
-export function publisherStoryStockImage(publisher, seed) {
+const REGION_STOCK_POOL = Object.freeze({
+    za: [
+        "https://images.unsplash.com/photo-1529107386315-d1f67428c3d5?w=800&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=800&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=800&auto=format&fit=crop",
+    ],
+    zw: [
+        "https://images.unsplash.com/photo-1526304640581-334ff57c57c4?w=800&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1547471080-7cc2caa01a7e?w=800&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&auto=format&fit=crop",
+    ],
+});
+
+export function publisherStoryStockImage(publisher, seed, opts = {}) {
+    const region = String(opts.region || "").toLowerCase();
+    const regional = REGION_STOCK_POOL[region];
+    const pool = regional?.length ? regional : STORY_STOCK_POOL;
     const pubDefault = publisherStockImage(publisher);
     const h = createHash("sha256").update(String(seed || publisher || "x")).digest();
-    const idx = h.readUInt32BE(0) % STORY_STOCK_POOL.length;
-    const picked = STORY_STOCK_POOL[idx];
+    const idx = h.readUInt32BE(0) % pool.length;
+    const picked = pool[idx];
+    if (picked === pubDefault && pool !== STORY_STOCK_POOL) {
+        return pool[(idx + 1) % pool.length];
+    }
     if (picked === pubDefault) {
         const alt = STORY_STOCK_POOL[(idx + 3) % STORY_STOCK_POOL.length];
         return alt;

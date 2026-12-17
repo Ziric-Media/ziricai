@@ -1,14 +1,26 @@
 /**
- * SL-05 — Sarah Learning home, Learn, profile, progress (shell).
+ * SL-05 — Sarah Learning: lessons home + persistent tutor chats.
  */
-import { mountSarahStudyHub, openSarahStudyWorkspace } from './sarah-study.mjs';
 
-let view = 'hub';
 let hooks = {};
+/** @type {'home' | 'lesson'} */
+let learnView = 'home';
 let learnSessionId = null;
 let learnChatSessionId = null;
-let learnMessages = [];
+/** @type {object|null} */
 let learnUi = null;
+/** @type {string} */
+let lessonTitle = '';
+/** @type {Array<Record<string, unknown>>} */
+let learnMessages = [];
+/** @type {Array<Record<string, unknown>>} */
+let lessonList = [];
+let lessonListLoading = false;
+let learnSending = false;
+let composeBound = false;
+
+const WELCOME_ASSISTANT =
+  "Hi — I'm Sarah, your tutor. Tell me what you're working on, or share your assignment. I'll teach at your level and check that you understand along the way.";
 
 function esc(s) {
   return hooks.escapeHtml ? hooks.escapeHtml(s) : String(s || '');
@@ -18,332 +30,455 @@ function root() {
   return document.getElementById('slLearningRoot');
 }
 
-function profileFormHtml(profile = {}) {
-  const subjects = ['Life Sciences', 'Mathematics', 'English', 'Physical Sciences', 'Geography'];
-  const selected = new Set(Array.isArray(profile.subjects) ? profile.subjects : []);
-  return `
-    <header class="st-subhead">
-      <button type="button" class="st-nav-back st-nav-back--compact" data-sl-back>
-        <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Back</span>
-      </button>
-      <h2>Learner profile</h2>
-      <p class="st-lead">Sarah uses this to teach at the right level.</p>
-    </header>
-    <form class="st-form" id="slProfileForm">
-      <label class="st-field"><span>Grade</span>
-        <select name="gradeBand" required>
-          ${[8, 9, 10, 11, 12].map((g) => `<option value="${g}" ${String(profile.gradeBand) === String(g) ? 'selected' : ''}>Grade ${g}</option>`).join('')}
-        </select>
-      </label>
-      <label class="st-field"><span>Curriculum</span>
-        <input name="curriculumLabel" readonly value="CAPS (South Africa)" />
-      </label>
-      <fieldset class="st-field">
-        <legend>Subjects</legend>
-        ${subjects.map((s) => `<label class="st-radio"><input type="checkbox" name="subject" value="${esc(s)}" ${selected.has(s) ? 'checked' : ''} /> ${esc(s)}</label>`).join('')}
-      </fieldset>
-      <button type="submit" class="st-submit-btn st-submit-btn--study">Save profile</button>
-    </form>`;
-}
-
-function hubHtml(progress) {
-  const continueSub = progress?.profile?.subjects?.[0];
-  return `
-    <header class="sl-hero">
-      <p class="st-kicker">Sarah Learning</p>
-      <h2 class="st-title">What would you like to learn today?</h2>
-      <p class="st-lead">Your personal AI teacher — understand, practise, and master your work.</p>
-      ${continueSub ? `<button type="button" class="sl-continue-chip" data-sl-continue>${esc(continueSub)}</button>` : ''}
-    </header>
-    <div class="sl-tile-grid">
-      <button type="button" class="sl-tile" data-sl-view="learn"><span class="sl-tile-title">Talk to Sarah</span><span class="sl-tile-desc">Sarah Learn — tutor</span></button>
-      <button type="button" class="sl-tile" data-sl-view="subjects"><span class="sl-tile-title">My Subjects</span><span class="sl-tile-desc">Grade &amp; subjects</span></button>
-      <button type="button" class="sl-tile" data-sl-view="practice"><span class="sl-tile-title">Practice</span><span class="sl-tile-desc">Exercises</span></button>
-      <button type="button" class="sl-tile" data-sl-view="progress"><span class="sl-tile-title">My Progress</span><span class="sl-tile-desc">Strengths &amp; gaps</span></button>
-    </div>
-    <section class="sl-study-strip">
-      <h3 class="st-next-title">Sarah Study</h3>
-      <p class="st-lead">Structured programmes — revision, research, exam prep.</p>
-      <button type="button" class="st-create-btn st-create-btn--study" data-sl-view="study">Open study programmes</button>
-    </section>
-    ${needsProfile(progress?.profile) ? '<p class="st-footnote"><button type="button" class="ms-link-btn" data-sl-view="profile">Set up learner profile</button></p>' : ''}`;
-}
-
-function learnHtml() {
-  const phase = learnUi?.phaseLabel ? `<span class="sl-phase-chip">${esc(learnUi.phaseLabel)}</span>` : '';
-  const msgs = learnMessages
-    .map(
-      (m) =>
-        `<article class="sl-learn-msg sl-learn-msg--${m.role === 'user' ? 'user' : 'sarah'}"><div class="sl-learn-bubble">${esc(m.content)}</div></article>`
-    )
-    .join('');
-  const exercise = learnUi?.exercise
-    ? `<div class="sl-exercise-card">
-        <p>${esc(learnUi.exercise.promptMarkdown || 'Practice question')}</p>
-        <textarea class="sl-exercise-input" id="slExerciseAnswer" rows="3" placeholder="Your attempt…"></textarea>
-        <button type="button" class="st-submit-btn st-submit-btn--study" id="slSubmitAttempt">Submit answer</button>
-      </div>`
-    : '';
-  return `
-    <header class="sl-learn-head">
-      <button type="button" class="st-nav-back st-nav-back--compact" data-sl-back>
-        <svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Learning home</span>
-      </button>
-      <h2>Sarah Learn ${phase}</h2>
-    </header>
-    <input class="sl-learn-topic" id="slLearnTopic" placeholder="e.g. Teach me photosynthesis" />
-    <button type="button" class="st-submit-btn st-submit-btn--study" id="slStartLearn">Start / ask</button>
-    <div class="sl-learn-thread" id="slLearnThread">${msgs}</div>
-    ${exercise}
-    <form class="sl-learn-compose" id="slLearnForm">
-      <input type="text" id="slLearnInput" placeholder="Ask Sarah…" autocomplete="off" />
-      <button type="submit" class="personal-chat-send" aria-label="Send">Send</button>
-    </form>`;
-}
-
-function progressHtml(data) {
-  const strength = (data?.strengths || [])
-    .map((r) => `<li>${esc(r.subject)} — ${esc(r.topic)} (${Math.round((r.score || 0) * 100)}%)</li>`)
-    .join('');
-  const weak = (data?.needsPractice || [])
-    .map((r) => `<li>${esc(r.subject)} — ${esc(r.topic)}</li>`)
-    .join('');
-  return `
-    <header class="st-subhead">
-      <button type="button" class="st-nav-back st-nav-back--compact" data-sl-back><span>Back</span></button>
-      <h2>My Progress</h2>
-    </header>
-    <section><h3>Strengths</h3><ul>${strength || '<li>Complete a practice session to see progress.</li>'}</ul></section>
-    <section><h3>Needs practice</h3><ul>${weak || '<li>None flagged yet.</li>'}</ul></section>
-    <p class="st-footnote">Only you and Sarah see this unless you choose to share summaries.</p>`;
-}
-
-function subjectsHtml(profile) {
-  const subs = (profile?.subjects || []).map((s) => `<li>${esc(s)} <button type="button" class="ms-link-btn" data-sl-learn-subject="${esc(s)}">Learn</button></li>`).join('');
-  return `
-    <header class="st-subhead">
-      <button type="button" class="st-nav-back st-nav-back--compact" data-sl-back><span>Back</span></button>
-      <h2>My Subjects</h2>
-      <button type="button" class="ms-link-btn" data-sl-view="profile">Edit profile</button>
-    </header>
-    <ul class="sl-subject-list">${subs || '<li>Set up your profile first.</li>'}</ul>`;
-}
-
-function practiceHtml(nodes) {
-  const rows = (nodes || [])
-    .map(
-      (n) =>
-        `<li class="sl-practice-row"><strong>${esc(n.title || n.topic)}</strong>
-        <span class="sl-tile-desc">${esc(n.subject || '')}</span>
-        <button type="button" class="ms-link-btn" data-sl-practice-topic="${esc(n.topic || n.title)}" data-sl-node="${esc(n.nodeId || '')}">Practice</button></li>`
-    )
-    .join('');
-  return `
-    <header class="st-subhead">
-      <button type="button" class="st-nav-back st-nav-back--compact" data-sl-back><span>Back</span></button>
-      <h2>Practice</h2>
-      <p class="st-lead">CAPS-aligned topics (Grade 10 Life Sciences pilot).</p>
-    </header>
-    <ul class="sl-practice-list">${rows || '<li>No topics loaded — check your connection.</li>'}</ul>`;
-}
-
-function needsProfile(profile) {
-  return !profile?.gradeBand || !Array.isArray(profile.subjects) || !profile.subjects.length;
-}
-
-async function paint() {
+function setLearnRootMode(mode) {
   const el = root();
   if (!el) return;
-  let progress = null;
-  try {
-    progress = await hooks.fetchProgress?.();
-  } catch {
-    /* proto */
-  }
-  if (view === 'profile') {
-    el.innerHTML = profileFormHtml(progress?.profile || {});
-  }
-  else if (view === 'learn') {
-    if (needsProfile(progress?.profile)) {
-      view = 'profile';
-      el.innerHTML = profileFormHtml({});
-      hooks.toast?.('Set your grade and subjects first.');
-    } else {
-      el.innerHTML = learnHtml();
-    }
-  } else if (view === 'progress') el.innerHTML = progressHtml(progress);
-  else if (view === 'subjects') el.innerHTML = subjectsHtml(progress?.profile);
-  else if (view === 'practice') {
-    let nodes = [];
-    try {
-      const subject = progress?.profile?.subjects?.[0] || 'Life Sciences';
-      const res = await hooks.searchEducationNodes?.(subject);
-      nodes = res?.nodes || [];
-    } catch {
-      nodes = [];
-    }
-    el.innerHTML = practiceHtml(nodes);
-  }
-  else if (view === 'study') {
-    el.classList.add('hidden');
-    el.hidden = true;
-    const sub = document.getElementById('slStudySubpanel');
-    sub?.classList.remove('hidden');
-    if (sub) sub.hidden = false;
-    mountSarahStudyHub(hooks.studyOptions?.() || hooks, { preserveNavigation: true });
-    return;
-  } else {
-    el.classList.remove('hidden');
-    el.hidden = false;
-    const sub = document.getElementById('slStudySubpanel');
-    sub?.classList.add('hidden');
-    if (sub) sub.hidden = true;
-    el.innerHTML = hubHtml(progress);
-  }
-  bind(el);
+  el.classList.toggle('sl-root--lesson', mode === 'lesson');
+  el.classList.toggle('sl-root--home', mode === 'home');
 }
 
-function bind(el) {
-  el.querySelectorAll('[data-sl-back]').forEach((b) =>
-    b.addEventListener('click', () => {
-      view = 'hub';
-      paint();
-    })
-  );
-  el.querySelector('[data-sl-continue]')?.addEventListener('click', () => { view = 'learn'; paint(); });
-  el.querySelectorAll('[data-sl-view]').forEach((b) =>
-    b.addEventListener('click', () => {
-      view = b.getAttribute('data-sl-view') || 'hub';
-      if (view === 'learn') learnMessages = [];
-      if (view === 'subjects') {
-        /* noop */
-      }
-      paint();
-    })
-  );
-  el.querySelector('#slProfileForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const subjects = [...e.target.querySelectorAll('input[name="subject"]:checked')].map((i) => i.value);
-    await hooks.saveProfile?.({
-      gradeBand: fd.get('gradeBand'),
-      curriculumId: 'caps-za-2024',
-      educationLevel: 'secondary',
-      subjects,
+function transcriptFromAttachments(attachments, pendingSnapshot) {
+  for (const a of attachments || []) {
+    const t = String(a?.transcript || '').trim();
+    if (t) return t;
+  }
+  for (const item of pendingSnapshot || []) {
+    const t = String(item?.clientTranscript || '').trim();
+    if (t) return t;
+  }
+  return '';
+}
+
+function messageMarkup(m, index) {
+  if (hooks.renderThreadTurn) {
+    const turn = m.thinking
+      ? { thinking: true }
+      : m.role === 'user'
+        ? { role: 'user', content: m.content || '', attachments: m.attachments || [] }
+        : {
+            role: 'assistant',
+            markdown: m.markdown != null ? m.markdown : m.content || '',
+            content: m.content,
+            deliveryChoice: m.deliveryChoice,
+            deliveryMode: m.deliveryMode,
+            retryable: m.retryable,
+          };
+    return hooks.renderThreadTurn(turn, index);
+  }
+  return '';
+}
+
+function learnThreadHtml() {
+  if (!learnMessages.length) {
+    return '<p class="sl-tutor-empty">Type a question, attach your assignment, or record a voice note to start.</p>';
+  }
+  return learnMessages.map((m, i) => messageMarkup(m, i)).join('');
+}
+
+function phaseHtml() {
+  return learnUi?.phaseLabel
+    ? `<span class="sl-phase-chip" id="slLearnPhase">${esc(learnUi.phaseLabel)}</span>`
+    : '';
+}
+
+function composeStackHtml() {
+  return `
+      <div class="sl-tutor-compose-stack ms-compose-stack" id="slTutorComposeStack">
+        <div id="slTutorVoiceDraftBar" class="thread-voice-compose-bar hidden" aria-live="polite"></div>
+        <form class="ms-compose thread-compose sl-tutor-compose" id="slTutorForm">
+          <input type="file" id="slTutorFile" accept="image/*,.pdf,.doc,.docx,.txt,audio/*" hidden multiple />
+          <button type="button" class="ms-compose-icon thread-compose-attach" id="slTutorAttach" aria-label="Attach document">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <div class="ms-compose-main thread-compose-main">
+            <div class="thread-compose-pending-wrap hidden" id="slComposePending" aria-live="polite"></div>
+            <textarea id="slTutorInput" rows="1" placeholder="Ask Sarah to teach you…" autocomplete="off"></textarea>
+          </div>
+          <button type="button" class="ms-compose-icon thread-compose-voice" id="slTutorVoice" aria-label="Record voice note">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 00-3 3v6a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 11a7 7 0 01-14 0"/><path d="M12 18v3"/></svg>
+          </button>
+          <button type="submit" class="ms-send-btn" aria-label="Send">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          </button>
+        </form>
+      </div>`;
+}
+
+function lessonsHomeHtml() {
+  const items = lessonListLoading
+    ? '<p class="sl-lessons-status">Loading your lessons…</p>'
+    : lessonList.length
+      ? lessonList
+          .map(
+            (row) => `<li class="sl-lesson-card">
+        <button type="button" class="sl-lesson-card-btn" data-sl-lesson-id="${esc(row.learningSessionId)}">
+          <span class="sl-lesson-card-icon" aria-hidden="true">
+            <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 004 20.5v-15z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7h8M8 11h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </span>
+          <span class="sl-lesson-card-body">
+            <span class="sl-lesson-card-title">${esc(row.lessonTitle || row.topic || 'Lesson')}</span>
+            <span class="sl-lesson-card-meta">${esc(row.phaseLabel || row.subject || 'Learning')}${row.updatedAt ? ` · ${esc(hooks.formatLessonTime?.(row.updatedAt) || '')}` : ''}</span>
+            ${row.lastPreview ? `<span class="sl-lesson-card-preview">${esc(row.lastPreview)}</span>` : ''}
+          </span>
+          <span class="sl-lesson-card-chevron" aria-hidden="true">›</span>
+        </button>
+      </li>`
+          )
+          .join('')
+      : '<p class="sl-lessons-empty">No lessons yet. Start one below — Sarah saves each conversation so you can continue anytime.</p>';
+  return `
+    <div class="sl-lessons-home">
+      <header class="sl-hero sl-hero--lessons">
+        <h2 class="st-title">Your lessons</h2>
+        <p class="st-lead">Each chat with Sarah is saved as a lesson. Pick one to continue, or start fresh.</p>
+      </header>
+      <button type="button" class="btn btn-primary sl-lessons-new" id="slStartNewLesson">Start a new lesson</button>
+      <ul class="sl-lessons-list" role="list">${items}</ul>
+    </div>`;
+}
+
+function lessonShellHtml() {
+  const title = lessonTitle || learnUi?.lessonTitle || 'Lesson';
+  return `
+    <div class="sl-tutor-shell">
+      <header class="sl-lesson-head">
+        <button type="button" class="st-nav-back st-nav-back--compact" id="slBackToLessons">
+          <span>Lessons</span>
+        </button>
+        <h2 class="sl-lesson-head-title">${esc(title)}</h2>
+        ${phaseHtml()}
+      </header>
+      <div class="sl-tutor-scroll" id="slTutorScroll">
+        <div class="sl-learn-thread sl-tutor-thread thread-thread" id="slLearnThread" role="log" aria-live="polite">${learnThreadHtml()}</div>
+        <p class="st-footnote sl-tutor-foot">Sarah adapts to your level — from young learners to university — and stays patient until you’re confident.</p>
+      </div>
+      ${composeStackHtml()}
+    </div>`;
+}
+
+function bindLessonsHome(el) {
+  el.querySelector('#slStartNewLesson')?.addEventListener('click', () => void startNewLesson());
+  el.querySelectorAll('[data-sl-lesson-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-sl-lesson-id');
+      if (id) void openLesson(id);
     });
-    hooks.toast?.('Profile saved.');
-    view = 'hub';
-    paint();
   });
-  el.querySelector('#slStartLearn')?.addEventListener('click', () => void startLearn(el));
-  el.querySelector('#slLearnForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    void sendLearn(el);
-  });
-  el.querySelector('#slSubmitAttempt')?.addEventListener('click', () => void submitAttempt(el));
-  el.querySelectorAll('[data-sl-learn-subject]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      view = 'learn';
-      paint().then(() => {
-        const input = document.getElementById('slLearnTopic');
-        if (input) input.value = `Teach me something in ${btn.getAttribute('data-sl-learn-subject')}`;
-      });
-    })
-  );
-  el.querySelectorAll('[data-sl-practice-topic]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      const topic = btn.getAttribute('data-sl-practice-topic') || '';
-      const nodeId = btn.getAttribute('data-sl-node') || '';
-      view = 'learn';
-      paint().then(() => {
-        const rootEl = root();
-        if (rootEl) void startLearnFromTopic(rootEl, topic, 'practice', nodeId);
-      });
-    })
-  );
 }
 
-async function startLearnFromTopic(el, topic, startMode = 'guide', curriculumNodeId = '') {
-  if (!hooks.createLearningSession) {
-    hooks.toast?.('Sign in to use Sarah Learn.');
+function bindLearningThreadHandlers() {
+  const log = document.getElementById('slLearnThread');
+  if (!log) return;
+  log.querySelectorAll('[data-psi-listen]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const raw = btn.getAttribute('data-psi-listen') || '';
+      const text = decodeURIComponent(raw);
+      btn.disabled = true;
+      await hooks.openNarration?.(text);
+      btn.disabled = false;
+    });
+  });
+  log.querySelectorAll('[data-delivery-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pick = btn.getAttribute('data-delivery-pick');
+      const idx = Number(btn.getAttribute('data-msg-index'));
+      const msg = learnMessages[idx];
+      if (!msg || !pick) return;
+      msg.deliveryMode = pick;
+      msg.deliveryChoice = false;
+      if (pick === 'listen') {
+        void hooks.openNarration?.(msg.markdown || msg.content || '');
+      }
+      syncLearnThread();
+    });
+  });
+  hooks.bindVoiceNotePlayers?.(log);
+}
+
+function syncLearnThread() {
+  const thread = document.getElementById('slLearnThread');
+  if (!thread) return;
+  thread.innerHTML = learnThreadHtml();
+  bindLearningThreadHandlers();
+  const scroll = document.getElementById('slTutorScroll');
+  if (scroll) scroll.scrollTop = scroll.scrollHeight;
+}
+
+function syncPhaseChip() {
+  const chip = document.getElementById('slLearnPhase');
+  if (!chip) return;
+  if (learnUi?.phaseLabel) {
+    chip.textContent = learnUi.phaseLabel;
+    chip.classList.remove('hidden');
+    chip.removeAttribute('aria-hidden');
+  }
+}
+
+function setComposeBusy(busy) {
+  learnSending = busy;
+  const form = document.getElementById('slTutorForm');
+  form?.classList.toggle('is-sending', busy);
+  form?.querySelectorAll('button, textarea').forEach((el) => {
+    el.disabled = busy;
+  });
+}
+
+function bindTutorOnce(el) {
+  if (composeBound) {
+    hooks.refreshComposePending?.();
     return;
+  }
+  composeBound = true;
+  const fileInput = el.querySelector('#slTutorFile');
+  el.querySelector('#slTutorAttach')?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', (e) => {
+    hooks.addComposeFiles?.(e.target.files);
+    if (fileInput) fileInput.value = '';
+  });
+  el.querySelector('#slTutorVoice')?.addEventListener('click', () => hooks.toggleVoiceRecording?.());
+  el.querySelector('#slTutorForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void sendTutor();
+  });
+  const ta = el.querySelector('#slTutorInput');
+  ta?.addEventListener('input', () => {
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`;
+  });
+  hooks.refreshComposePending?.();
+}
+
+function bindLessonShell(el) {
+  el.querySelector('#slBackToLessons')?.addEventListener('click', () => {
+    void openSarahLearningHome();
+  });
+  bindTutorOnce(el);
+  bindLearningThreadHandlers();
+}
+
+async function loadLessonsList() {
+  lessonListLoading = true;
+  paintHomeShell();
+  const res = await hooks.fetchLessons?.();
+  lessonListLoading = false;
+  if (res?.error) {
+    hooks.toast?.(res.error);
+    lessonList = [];
+  } else {
+    lessonList = res?.sessions || [];
+  }
+  paintHomeShell();
+}
+
+function paintHomeShell() {
+  const el = root();
+  if (!el) return;
+  learnView = 'home';
+  composeBound = false;
+  setLearnRootMode('home');
+  el.innerHTML = lessonsHomeHtml();
+  bindLessonsHome(el);
+}
+
+function paintLessonShell() {
+  const el = root();
+  if (!el) return;
+  learnView = 'lesson';
+  composeBound = false;
+  setLearnRootMode('lesson');
+  el.innerHTML = lessonShellHtml();
+  bindLessonShell(el);
+  syncLearnThread();
+  requestAnimationFrame(() => {
+    document.getElementById('slTutorInput')?.focus({ preventScroll: true });
+  });
+}
+
+async function loadLessonMessages(chatSessionId) {
+  if (!chatSessionId) {
+    learnMessages = [{ role: 'assistant', content: WELCOME_ASSISTANT, markdown: WELCOME_ASSISTANT }];
+    return;
+  }
+  const res = await hooks.fetchChatSession?.(chatSessionId);
+  const raw = res?.session?.messages;
+  if (res?.error || !Array.isArray(raw) || !raw.length) {
+    learnMessages = [{ role: 'assistant', content: WELCOME_ASSISTANT, markdown: WELCOME_ASSISTANT }];
+    return;
+  }
+  learnMessages = hooks.mapSessionMessages?.(raw) || [];
+  learnMessages = hooks.flagLatestAssistantVoice?.(learnMessages) || learnMessages;
+}
+
+async function openLesson(id) {
+  const res = await hooks.fetchLesson?.(id);
+  if (res?.error || !res?.session) {
+    hooks.toast?.(res?.error || 'Could not open that lesson.');
+    return;
+  }
+  const row = res.session;
+  learnSessionId = row.learningSessionId;
+  learnChatSessionId = row.chatSessionId;
+  learnUi = row;
+  lessonTitle = row.lessonTitle || row.topic || 'Lesson';
+  learnView = 'lesson';
+  paintLessonShell();
+  await loadLessonMessages(learnChatSessionId);
+  syncLearnThread();
+  syncPhaseChip();
+}
+
+function startNewLesson() {
+  learnSessionId = null;
+  learnChatSessionId = null;
+  learnUi = null;
+  lessonTitle = 'New lesson';
+  learnMessages = [];
+  learnView = 'lesson';
+  paintLessonShell();
+}
+
+async function ensureSession(topic) {
+  if (learnSessionId) return true;
+  if (!hooks.createLearningSession) {
+    hooks.toast?.('Sign in to learn with Sarah.');
+    return false;
   }
   const res = await hooks.createLearningSession({
-    topic,
-    subject: 'Life Sciences',
+    topic: topic.slice(0, 200),
+    subject: 'General',
     autonomy: 'guide',
-    startMode: startMode === 'practice' ? 'practice' : undefined,
-    curriculumNodeId: curriculumNodeId || undefined,
+    lessonTitle: topic.slice(0, 80),
   });
   if (res?.error) {
     hooks.toast?.(res.error);
-    return;
+    return false;
   }
   learnSessionId = res.learningSession?.learningSessionId || res.learningSessionId;
-  learnChatSessionId = res.chatSessionId;
-  learnUi = res.learningSession;
-  learnMessages = [{ role: 'assistant', content: `Let's practise **${topic}**. Try the question when you're ready.` }];
-  el.innerHTML = learnHtml();
-  bind(el);
-}
-
-async function startLearn(el) {
-  const topic = el.querySelector('#slLearnTopic')?.value?.trim() || 'General topic';
-  if (!hooks.createLearningSession) {
-    hooks.toast?.('Sign in to use Sarah Learn.');
-    return;
+  learnChatSessionId = res.chatSessionId || res.learningSession?.chatSessionId;
+  learnUi = res.learningSession || null;
+  lessonTitle = learnUi?.lessonTitle || topic.slice(0, 80) || 'Lesson';
+  const titleEl = document.querySelector('.sl-lesson-head-title');
+  if (titleEl) titleEl.textContent = lessonTitle;
+  if (!learnMessages.length) {
+    learnMessages = [{ role: 'assistant', content: WELCOME_ASSISTANT, markdown: WELCOME_ASSISTANT }];
+    syncLearnThread();
   }
-  const res = await hooks.createLearningSession({ topic, subject: 'Life Sciences', autonomy: 'guide' });
-  if (res?.error) {
-    hooks.toast?.(res.error);
-    return;
+  return true;
+}
+
+async function sendTutor() {
+  if (learnSending) return;
+  const input = document.getElementById('slTutorInput');
+  const draftText = input?.value?.trim() || '';
+  const pendingSnapshot = hooks.snapshotComposePending?.() || [];
+  if (!draftText && !pendingSnapshot.length) return;
+
+  const topicSeed = draftText || transcriptFromAttachments([], pendingSnapshot) || 'Voice lesson';
+  const ok = await ensureSession(topicSeed);
+  if (!ok) return;
+
+  if (input) {
+    input.value = '';
+    input.style.height = '';
   }
-  learnSessionId = res.learningSession?.learningSessionId || res.learningSessionId;
-  learnChatSessionId = res.chatSessionId;
-  learnUi = res.learningSession;
-  learnMessages = [{ role: 'assistant', content: `Let's learn about ${topic}. Tell me what you already know, or ask your first question.` }];
-  el.innerHTML = learnHtml();
-  bind(el);
+  hooks.clearComposePending?.();
+  setComposeBusy(true);
+  learnMessages.push({ thinking: true });
+  syncLearnThread();
+
+  try {
+    const attachments = (await hooks.uploadComposePendingItems?.(pendingSnapshot)) || [];
+    const voiceTr = transcriptFromAttachments(attachments, pendingSnapshot);
+  const GENERIC = 'Please help me understand this.';
+    let sendText = draftText;
+    if (voiceTr && (!sendText || sendText === GENERIC)) {
+      sendText = voiceTr;
+    } else if (!sendText && attachments.length) {
+      sendText = voiceTr || GENERIC;
+    }
+    if (!sendText?.trim() && !attachments.length) {
+      learnMessages = learnMessages.filter((m) => !m.thinking);
+      hooks.toast?.('Voice note could not be uploaded. Try again.');
+      syncLearnThread();
+      return;
+    }
+    if (!sendText?.trim() && attachments.length) {
+      sendText = GENERIC;
+    }
+
+    const optimisticAttachments = hooks.optimisticUserAttachments?.(pendingSnapshot) || [];
+    learnMessages = learnMessages.filter((m) => !m.thinking);
+    const userDisplay = draftText || (voiceTr ? '' : sendText);
+    learnMessages.push({
+      role: 'user',
+      content: userDisplay,
+      attachments: optimisticAttachments,
+    });
+    learnMessages.push({ thinking: true });
+    syncLearnThread();
+
+    const res = await hooks.sendLearningMessage?.(learnSessionId, sendText, { attachments });
+    learnMessages = learnMessages.filter((m) => !m.thinking);
+    if (res?.error) {
+      learnMessages.push({
+        role: 'assistant',
+        markdown: `**Could not reach Sarah** — ${res.error}`,
+        content: res.error,
+      });
+    } else if (res?.reply) {
+      learnMessages.push({ role: 'assistant', markdown: res.reply, content: res.reply });
+      learnMessages = hooks.flagLatestAssistantVoice?.(learnMessages) || learnMessages;
+    }
+    learnUi = res?.learningUi || learnUi;
+    if (learnUi?.lessonTitle) lessonTitle = learnUi.lessonTitle;
+    syncPhaseChip();
+    syncLearnThread();
+    void reloadLessonMeta();
+  } finally {
+    setComposeBusy(false);
+    hooks.refreshComposePending?.();
+  }
 }
 
-async function sendLearn(el) {
-  const input = el.querySelector('#slLearnInput');
-  const text = input?.value?.trim();
-  if (!text || !learnSessionId || !hooks.sendLearningMessage) return;
-  input.value = '';
-  learnMessages.push({ role: 'user', content: text });
-  const res = await hooks.sendLearningMessage(learnSessionId, text);
-  if (res?.reply) learnMessages.push({ role: 'assistant', content: res.reply });
-  learnUi = res.learningUi || learnUi;
-  el.innerHTML = learnHtml();
-  bind(el);
-  el.querySelector('#slLearnThread')?.scrollTo?.(0, 99999);
+async function reloadLessonMeta() {
+  if (!learnSessionId) return;
+  const res = await hooks.fetchLesson?.(learnSessionId);
+  if (res?.session) {
+    learnUi = res.session;
+    lessonTitle = res.session.lessonTitle || lessonTitle;
+    const titleEl = document.querySelector('.sl-lesson-head-title');
+    if (titleEl) titleEl.textContent = lessonTitle;
+    syncPhaseChip();
+  }
 }
 
-async function submitAttempt(el) {
-  const answer = el.querySelector('#slExerciseAnswer')?.value?.trim();
-  if (!answer || !hooks.submitLearningAttempt) return;
-  const res = await hooks.submitLearningAttempt(learnSessionId, answer);
-  const fb = res?.markResult?.feedback || res?.learningUi?.feedback || 'Thanks — keep going.';
-  learnMessages.push({ role: 'assistant', content: fb });
-  learnUi = { ...learnUi, ...res?.learningUi, phaseLabel: 'Checking your work' };
-  el.innerHTML = learnHtml();
-  bind(el);
+export function updateSarahLearningHooks(options = {}) {
+  hooks = { ...hooks, ...options };
 }
 
 export function mountSarahLearningHub(options = {}) {
-  hooks = { ...hooks, ...options };
-  view = 'hub';
-  learnSessionId = null;
-  learnMessages = [];
-  void paint();
+  hooks = {
+    formatAssistantMarkdown: globalThis.SARAH_THREAD_FORMAT?.formatAssistantMarkdown,
+    ...options,
+  };
 }
 
-export function openSarahLearningView(nextView) {
-  view = nextView || 'hub';
-  void paint();
+export function openSarahLearningHome() {
+  const el = root();
+  if (!el) return;
+  el.classList.remove('hidden');
+  el.hidden = false;
+  const sub = document.getElementById('slStudySubpanel');
+  sub?.classList.add('hidden');
+  if (sub) sub.hidden = true;
+  hooks.clearComposePending?.();
+  void loadLessonsList();
 }
 
-export { openSarahStudyWorkspace };
+export function openSarahLearningView() {
+  if (learnView === 'lesson' && learnSessionId) {
+    paintLessonShell();
+    return;
+  }
+  openSarahLearningHome();
+}

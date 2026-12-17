@@ -61,7 +61,16 @@ function resolveApiBase(path = '') {
     const direct = c.sites?.api || 'https://ziricai-production.up.railway.app';
     return String(direct).replace(/\/$/, '');
   }
-  return '';
+  if (typeof location !== 'undefined' && location.origin && location.protocol !== 'file:') {
+    return String(location.origin).replace(/\/$/, '');
+  }
+  return 'https://ziricai-production.up.railway.app';
+}
+
+function buildApiUrl(path) {
+  const p = path.startsWith('/') ? path : `/${path}`;
+  const base = resolveApiBase(path);
+  return base ? `${String(base).replace(/\/$/, '')}${p}` : p;
 }
 
 /** Keep browser uploads on sarah.ziricai.com /api proxy (avoids cross-origin PUT failures in TWA). */
@@ -134,7 +143,7 @@ async function apiRequest(path, options = {}) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const finalOptions = await withAuthHeaders({ ...fetchOptions, signal: controller.signal });
-    const res = await fetch(`${resolveApiBase(path)}${path}`, finalOptions);
+    const res = await fetch(buildApiUrl(path), finalOptions);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const { message, code } = normalizeApiErrorBody(data, res.status);
@@ -295,7 +304,7 @@ export async function uploadProfilePhoto(file) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
   try {
-    const res = await fetch(`${resolveApiBase()}/api/auth/profile-photo`, {
+    const res = await fetch(buildApiUrl('/api/auth/profile-photo'), {
       method: 'POST',
       headers,
       body: form,
@@ -715,7 +724,7 @@ export async function transcribePersonalSarahAudioFile(file) {
       body: fd,
       signal: controller?.signal,
     });
-    const res = await fetch(`${resolveApiBase(path)}${path}`, fetchOpts);
+    const res = await fetch(buildApiUrl(path), fetchOpts);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const { message, code } = normalizeApiErrorBody(data, res.status);
@@ -817,7 +826,7 @@ export async function fetchPersonalDocumentPdf(deliverableId) {
       method: 'GET',
       headers: { Accept: 'application/pdf' },
     });
-    const res = await fetch(`${resolveApiBase(path)}${path}`, finalOptions);
+    const res = await fetch(buildApiUrl(path), finalOptions);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return {
@@ -847,7 +856,7 @@ export async function fetchPersonalDocumentWord(deliverableId) {
       method: 'GET',
       headers: { Accept: 'application/msword' },
     });
-    const res = await fetch(`${resolveApiBase(path)}${path}`, finalOptions);
+    const res = await fetch(buildApiUrl(path), finalOptions);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return {
@@ -1004,6 +1013,26 @@ export async function saveLearnerProfile(body = {}) {
   return { profile: res.data?.profile };
 }
 
+export async function fetchLearningSessions({ limit = 48 } = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const qs = new URLSearchParams();
+  if (limit) qs.set('limit', String(limit));
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions?${qs}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { sessions: res.data?.sessions || [] };
+}
+
+export async function fetchLearningSession(learningSessionId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = encodeURIComponent(String(learningSessionId || '').trim());
+  if (!id) return { error: 'Session id required' };
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { session: res.data?.session };
+}
+
 export async function createLearningSession(body = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -1020,14 +1049,15 @@ export async function createLearningSession(body = {}) {
   };
 }
 
-export async function sendLearningSessionMessage(learningSessionId, message) {
+export async function sendLearningSessionMessage(learningSessionId, message, options = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
   const id = encodeURIComponent(String(learningSessionId || '').trim());
+  const attachments = Array.isArray(options.attachments) ? options.attachments : [];
   const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, attachments }),
     timeoutMs: 120000,
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
@@ -1967,7 +1997,7 @@ export async function uploadProfileCover(file) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
   try {
-    const res = await fetch(`${resolveApiBase()}/api/auth/profile-cover`, {
+    const res = await fetch(buildApiUrl('/api/auth/profile-cover'), {
       method: 'POST',
       headers,
       body: form,
@@ -2015,7 +2045,7 @@ export async function fetchDiscoverCompany(companyId) {
   return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}`);
 }
 
-export async function fetchTenantReviews(companyId, { limit, offset, reviewId } = {}) {
+export async function fetchTenantReviews(companyId, { limit, offset, reviewId, silent } = {}) {
   const id = String(companyId || '').trim();
   if (!id) return { error: 'Missing business id' };
   const params = new URLSearchParams();
@@ -2023,7 +2053,7 @@ export async function fetchTenantReviews(companyId, { limit, offset, reviewId } 
   if (offset != null) params.set('offset', String(offset));
   if (reviewId) params.set('reviewId', String(reviewId));
   const qs = params.toString();
-  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews${qs ? `?${qs}` : ''}`);
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews${qs ? `?${qs}` : ''}`, { silent: Boolean(silent) });
 }
 
 export async function fetchCompanyGalleryPosts(companyId, { offset, limit } = {}) {
@@ -2446,6 +2476,20 @@ export async function sendCompanyMessage(companyId, payload) {
   });
 }
 
+function normalizeClientChatUploadMime(file) {
+  const raw = String(file?.type || '').trim().toLowerCase();
+  let base = raw.split(';')[0].trim();
+  const name = String(file?.name || '').toLowerCase();
+  if (!base || base === 'application/octet-stream') {
+    if (name.endsWith('.webm')) base = 'audio/webm';
+    else if (name.endsWith('.m4a') || name.endsWith('.mp4')) base = 'audio/mp4';
+    else if (name.endsWith('.ogg')) base = 'audio/ogg';
+    else if (name.includes('voice')) base = 'audio/webm';
+    else if (raw.includes('audio')) base = raw.split(';')[0];
+  }
+  return base || 'audio/webm';
+}
+
 export async function createChatMediaUpload(meta) {
   return apiRequest('/api/chat/media/uploads', {
     method: 'POST',
@@ -2457,12 +2501,17 @@ export async function createChatMediaUpload(meta) {
 
 export async function uploadChatMedia(file, { timeoutMs = 120000 } = {}) {
   if (!file) return { error: 'No file' };
+  const size = Number(file.size) || 0;
+  if (size < 48) {
+    return { error: 'Voice note is empty — try recording again.', code: 'EMPTY_AUDIO' };
+  }
+  const mimeType = normalizeClientChatUploadMime(file);
   const session = await waitForLiveSession(8000);
   if (!session.ok) return session;
   const tok = await ensureFreshAuthToken();
   if (tok.error) return tok;
   const init = await createChatMediaUpload({
-    mimeType: file.type || 'application/octet-stream',
+    mimeType,
     byteLength: file.size,
     fileName: file.name,
   });
@@ -2477,7 +2526,7 @@ export async function uploadChatMedia(file, { timeoutMs = 120000 } = {}) {
   try {
   const putOpts = await withAuthHeaders({
     method: 'PUT',
-    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    headers: { 'Content-Type': mimeType },
     body: file,
     signal: controller?.signal,
   });
@@ -2561,6 +2610,8 @@ function mountPublicApi() {
     createPersonalSarahTask,
     fetchLearnerProfile,
     saveLearnerProfile,
+    fetchLearningSessions,
+    fetchLearningSession,
     createLearningSession,
     sendLearningSessionMessage,
     submitLearningAttempt,

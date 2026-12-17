@@ -1,6 +1,7 @@
 /**
  * SN-03b — slot ranking, follow-topic boost, cross-slot dedupe.
  */
+import { editorialPriorityScore } from "./sarahNewsEditorialPolicy.js";
 
 const STOPWORDS = new Set([
     "the",
@@ -107,10 +108,12 @@ export function rankStoriesForSlot(stories, followTopics, opts = {}) {
     return [...stories]
         .map((s) => {
             let score = followTopicScore(followTopics, s);
+            score += editorialPriorityScore(s);
             const pub = s.publishedAt || 0;
             if (slot === "lunch" && Number.isFinite(prevMs) && pub > prevMs) score += 2;
             if (slot === "evening" && Number.isFinite(prevMs) && pub > prevMs) score += 2;
             if (s.storyStatus === "updated") score += 3;
+            if (s.breaking) score += 4;
             return { story: s, score, pub };
         })
         .sort((a, b) => b.score - a.score || b.pub - a.pub)

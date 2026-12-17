@@ -40,3 +40,26 @@ if (mismatches.length) {
   );
   process.exit(1);
 }
+
+for (const rel of ['js/live-bridge.mjs', 'js/consumer-registration-geo.mjs', 'js/app.js', 'js/boot-inline.js']) {
+  if (!fs.existsSync(path.join(USERS, rel))) {
+    console.error(
+      `Sarah deploy blocked — missing users/${rel}. Run: npm run prepare:users (or restore users/js from prototype).`
+    );
+    process.exit(1);
+  }
+}
+
+const usersIndex = path.join(USERS, 'index.html');
+if (fs.existsSync(usersIndex)) {
+  const html = fs.readFileSync(usersIndex, 'utf8');
+  const title = html.match(/<title>\s*([^<]+)\s*<\/title>/i)?.[1]?.trim() || '';
+  if (!title || /company portal|ziricai company/i.test(title)) {
+    console.error(
+      'Sarah deploy blocked — users/index.html is not the consumer Sarah shell ' +
+        `(title="${title || 'missing'}"). Did you deploy app/ to the Sarah Netlify site by mistake? ` +
+        'Run: npm run prepare:users'
+    );
+    process.exit(1);
+  }
+}

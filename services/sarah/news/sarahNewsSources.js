@@ -100,15 +100,19 @@ export const INTEREST_FEED_LISTS = Object.freeze({
         { url: "https://www.theguardian.com/politics/rss", publisher: "The Guardian" },
         { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera" },
         { url: "https://feeds.capi24.com/v1/Search/articles/news24/southafrica/rss", publisher: "News24" },
+        { url: "https://www.wionews.com/feeds/rss.xml", publisher: "WION" },
     ],
     business: BUSINESS_FEEDS,
     tech: TECH_FEEDS,
     sports: [
         { url: "https://feeds.bbci.co.uk/sport/rss.xml", publisher: "BBC Sport" },
+        { url: "https://feeds.bbci.co.uk/sport/football/rss.xml", publisher: "BBC Sport" },
         { url: "http://rss.cnn.com/rss/edition_sport.rss", publisher: "CNN" },
         { url: "https://www.theguardian.com/uk/sport/rss", publisher: "The Guardian" },
+        { url: "https://www.theguardian.com/football/rss", publisher: "The Guardian" },
         { url: "https://www.skysports.com/rss/12040", publisher: "Sky Sports" },
         { url: "https://feeds.capi24.com/v1/Search/articles/news24/sport/rss", publisher: "News24" },
+        { url: "https://www.iol.co.za/sport/rss", publisher: "IOL" },
     ],
     health: [
         { url: "https://feeds.bbci.co.uk/news/health/rss.xml", publisher: "BBC News" },
@@ -119,6 +123,8 @@ export const INTEREST_FEED_LISTS = Object.freeze({
         { url: "http://rss.cnn.com/rss/cnn_showbiz.rss", publisher: "CNN" },
         { url: "https://www.theguardian.com/uk/culture/rss", publisher: "The Guardian" },
         { url: "https://www.tmz.com/rss.xml", publisher: "TMZ" },
+        { url: "https://www.iol.co.za/entertainment/rss", publisher: "IOL" },
+        { url: "https://www.timeslive.co.za/entertainment/feed/", publisher: "Sunday Times" },
     ],
     mining: [
         ...BUSINESS_FEEDS,
