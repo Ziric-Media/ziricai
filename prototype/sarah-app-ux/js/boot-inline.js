@@ -3,7 +3,7 @@
  * Defines boot splash dismiss early so it cannot be blocked by deferred app.js or SarahLive.
  */
 (function () {
-  var SARAH_SHELL_BUILD = 'v97-fb0609e';
+  var SARAH_SHELL_BUILD = 'v98-auth-boot-2026-12-17';
   try {
     var prevShellBuild = localStorage.getItem('sarah.shell.build');
     if (prevShellBuild !== SARAH_SHELL_BUILD) {
