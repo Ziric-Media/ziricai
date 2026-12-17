@@ -70,7 +70,9 @@ Same time window as A.1–A.4:
 | OpenAI reconcile documented | Yes |
 | **Production acceptance** | **Only if all above pass** |
 
-**Deliverable:** Redacted JSON pastebacks + OpenAI counts → append to HYBRID-05 doc or HYBRID-07 evidence section (Spencer).
+**Deliverable:** Redacted JSON pastebacks + OpenAI counts → [`HYBRID-07_PHASE-A_EXECUTION.md`](HYBRID-07_PHASE-A_EXECUTION.md).
+
+**Local runner (token in shell only):** `node scripts/hybrid-07-phase-a-prod.mjs` with `HYBRID07_ID_TOKEN` set.
 
 ---
 
