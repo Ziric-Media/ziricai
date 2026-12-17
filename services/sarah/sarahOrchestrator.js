@@ -40,6 +40,7 @@ import {
 import { industryPresetTurnSystemAddendum } from "../platform/industryPresetContext.js";
 import { enhanceAutomotiveOpsStatusReply } from "./automotiveOpsStatusReply.js";
 import { resolveCompanySarahModelRoute } from "../ai/hybridModelRouter.js";
+import { enrichCompanySarahSystemPromptForSalesChat } from "./company/companySarahSalesAgentGuidance.js";
 
 const INTERNAL_TOOL_MESSAGE_RE = /Each line item requires unitAmount/i;
 
@@ -87,6 +88,14 @@ const DEMO_INTENTS = [
 function isPublicLandingCtx(ctx) {
     const persona = ctx.persona || resolvePersonaFromSurface(ctx.surface);
     return persona === SARAH_PERSONA.PUBLIC_RECEPTION || ctx.surface === "landing";
+}
+
+function isCompanySarahCtx(ctx) {
+    if (!ctx?.companyId || isPublicLandingCtx(ctx)) return false;
+    const persona = ctx.persona || resolvePersonaFromSurface(ctx.surface);
+    if (persona === SARAH_PERSONA.COMPANY_RECEPTION) return true;
+    const surface = String(ctx.surface || "").toLowerCase();
+    return surface.startsWith("portal") || surface === "company_app" || Boolean(ctx.financeSarah);
 }
 
 function extractEmployeeFromMessage(message) {
@@ -287,6 +296,9 @@ export async function handleSarahChat(ctx, input) {
     let systemPrompt = buildSarahSystemPrompt(ctx);
     systemPrompt += financeSarahTurnSystemAddendum(ctx, message);
     systemPrompt += industryPresetTurnSystemAddendum(ctx);
+    if (isCompanySarahCtx(ctx)) {
+        systemPrompt = enrichCompanySarahSystemPromptForSalesChat(systemPrompt, message);
+    }
     const tools = getOpenAIToolDefinitions(ctx);
 
     const messages = [{ role: "system", content: systemPrompt }];

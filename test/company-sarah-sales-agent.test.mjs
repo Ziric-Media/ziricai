@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildSarahSystemPrompt } from "../services/sarah/prompts/systemPrompt.js";
 import {
-    COMPANY_SARAH_SALES_AGENT_RULES,
+    enrichCompanySarahSystemPromptForSalesChat,
     isCompanySalesOrMarketingRequest,
 } from "../services/sarah/company/companySarahSalesAgentGuidance.js";
 import { SARAH_PERSONA } from "../services/sarah/sarahPersona.js";
@@ -10,7 +10,15 @@ import { SARAH_PERSONA } from "../services/sarah/sarahPersona.js";
 test("detects sell and market requests", () => {
     assert.ok(isCompanySalesOrMarketingRequest("Help me market this product to schools"));
     assert.ok(isCompanySalesOrMarketingRequest("Sell our dental plan to this client"));
+    assert.ok(isCompanySalesOrMarketingRequest("Can you sell this to me in chat?"));
     assert.equal(isCompanySalesOrMarketingRequest("What are your opening hours?"), false);
+});
+
+test("activates in-chat sales mode on request", () => {
+    const base = "Base system prompt.";
+    const enriched = enrichCompanySarahSystemPromptForSalesChat(base, "Please sell our premium plan in this chat");
+    assert.match(enriched, /ACTIVE MODE/i);
+    assert.equal(enrichCompanySarahSystemPromptForSalesChat(base, "What time do you close?"), base);
 });
 
 test("portal company prompt includes sales agent rules", () => {

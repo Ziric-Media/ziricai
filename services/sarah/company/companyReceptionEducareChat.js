@@ -8,7 +8,10 @@ import { retrieveAgentKnowledgeContext } from "../../ai-core/aiCoreBridge.js";
 import { shouldRunDentalReceptionChat } from "./companyReceptionDentalChat.js";
 import { shouldRunAutomotiveSalesChat } from "./companyReceptionAutomotiveChat.js";
 import { shouldRunEducareSchoolChat } from "../../education/educareIndustryPreset.js";
-import { COMPANY_SARAH_SALES_AGENT_RULES } from "./companySarahSalesAgentGuidance.js";
+import {
+    COMPANY_SARAH_SALES_AGENT_RULES,
+    enrichCompanySarahSystemPromptForSalesChat,
+} from "./companySarahSalesAgentGuidance.js";
 import {
     EDUCARE_SARAH_SYSTEM_PROMPT,
     EDUCARE_SCHOOL_CHAT_TOOLS,
@@ -165,7 +168,10 @@ export async function runCompanySarahEducareTurn(params) {
         /^\[Voice note\]/i.test(String(text || "").trim());
     const aiResult = await askAIWithTools(text, {
         history: chatHistory,
-        systemPrompt: `${basePrompt}\n\n${EDUCARE_SARAH_SYSTEM_PROMPT}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}\n\n${modeDirective(parentStatus)}\n\n${channelRules}${knowledgeBlock}`,
+        systemPrompt: enrichCompanySarahSystemPromptForSalesChat(
+            `${basePrompt}\n\n${EDUCARE_SARAH_SYSTEM_PROMPT}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}\n\n${modeDirective(parentStatus)}\n\n${channelRules}${knowledgeBlock}`,
+            text
+        ),
         tools: getEducareOpenAIToolDefinitions(),
         executeTool: (name, args) => runEducareTool(name, toolCtx, args),
         maxToolRounds: voiceInbound ? 2 : 5,

@@ -14,14 +14,38 @@ Company Sarah — sales & marketing agent (apply when relevant):
 - Avoid false urgency, fake scarcity, or unverified competitor attacks. Never promise what tools and knowledge do not support.
 `.trim();
 
+export const COMPANY_SARAH_SALES_CHAT_ACTIVE_DIRECTIVE = `
+ACTIVE MODE — sell or market in this chat (the user just asked):
+- Reply in this thread as a live sales conversation: persuasive, benefit-led, and grounded in company knowledge (searchCompanyKnowledge / verified excerpts / tool results). Do not deflect to generic reception-only answers.
+- If the speaker is **staff or owner** (company portal): give a strong in-chat pitch or talk track they can reuse; offer a short version phrased as if speaking directly to their customer when that helps.
+- If the speaker is a **customer** (Sarah App / WhatsApp): consultatively recommend the best-fit offering for their need, handle objections honestly, and close toward one clear next step in **this chat** (book, enrol, quote request, test drive, application) using available tools.
+- Structure when helpful: hook → need → solution → proof from knowledge → offer → single CTA (yes/no or A/B choice).
+- Never invent prices, stock, outcomes, or policies; never use false urgency or fake scarcity.
+`.trim();
+
 /**
  * @param {string} message
  */
 export function isCompanySalesOrMarketingRequest(message) {
     const m = String(message || "").toLowerCase();
     return (
-        /\b(market|marketing|sell|selling|sales pitch|promote|promotion|convince|persuade|upsell|cross[- ]?sell|close the (deal|sale)|win (this )?client|pitch (this|our|the))\b/.test(
+        /\b(market|marketing|sell|selling|sales pitch|promote|promotion|convince|persuade|upsell|cross[- ]?sell|close the (deal|sale)|win (this )?client|pitch (this|our|the|me)|act as (a )?sales)\b/.test(
             m
-        ) || /\bhelp me (sell|market|promote)\b/.test(m)
+        ) ||
+        /\bhelp me (sell|market|promote)\b/.test(m) ||
+        /\b(in (this )?chat|right here).{0,40}\b(sell|market|pitch|promote)\b/.test(m) ||
+        /\b(sell|market|pitch|promote).{0,40}\b(in (this )?chat|right here)\b/.test(m)
     );
+}
+
+/**
+ * Appends ACTIVE MODE sales instructions when the user's message asks to sell/market in chat.
+ * @param {string} systemPrompt
+ * @param {string} userMessage
+ */
+export function enrichCompanySarahSystemPromptForSalesChat(systemPrompt, userMessage) {
+    if (!isCompanySalesOrMarketingRequest(userMessage)) {
+        return systemPrompt;
+    }
+    return `${systemPrompt}\n\n${COMPANY_SARAH_SALES_CHAT_ACTIVE_DIRECTIVE}`;
 }
