@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-12-17 | `recovery/sarah-tasks-integration` | `3783d11` | HYBRID-01 model routing + News rewrite cache; Sarah Learning/voice/chat media; Railway + Sarah deploy |
 | 2026-12-13 | `recovery/sarah-tasks-integration` | `7afccb9` | Status Post Studio (MC + company portal Sarah Status); status media video/GIF up to 10 MB; profile + chat-media upload fixes; ZiricAI seed library; app + admin deploy |
 | 2026-12-13 | `recovery/sarah-tasks-integration` | `7060dc8` | SEED: Mission Control Seeded Profiles (avatar/banner/post media), governance APIs, starter library + provision script; Sarah profile flicker (SW v107); Railway + MC deploy |
 | 2026-12-12 | `recovery/sarah-tasks-integration` | `8a2e69e` | Same-origin `/api/users/public/:uid/avatar` proxy + CSP-safe img fallbacks (SW v105) |
