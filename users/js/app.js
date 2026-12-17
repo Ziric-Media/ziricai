@@ -4427,8 +4427,12 @@ async function waitForSarahAuthReady({ timeoutMs = 14_000 } = {}) {
   };
 }
 
+function sarahConsumerLiveApiEnabled() {
+  return Boolean(window.SarahLive?.isLiveEnabled?.());
+}
+
 async function resolveInitialRouteForBoot() {
-  if (!personalSarahLiveActive()) {
+  if (!sarahConsumerLiveApiEnabled()) {
     if (!location.hash) location.hash = 'welcome';
     return;
   }
@@ -4456,7 +4460,10 @@ async function resolveInitialRouteForBoot() {
       }
       if (!consumerRegistrationComplete(profile)) dest = 'register-details';
       location.hash = dest.replace(/^#/, '');
-      await syncPersonalSarahSessionsFromServer({ force: true, silent: true });
+      await Promise.race([
+        syncPersonalSarahSessionsFromServer({ force: true, silent: true }),
+        new Promise((resolve) => setTimeout(resolve, 8000)),
+      ]);
     }
     return;
   }
@@ -17978,17 +17985,23 @@ function activateView() {
 
   const authGatePending =
     (route === 'welcome' || route === 'auth') &&
-    personalSarahLiveActive() &&
-    localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' &&
+    sarahConsumerLiveApiEnabled() &&
+    Boolean(window.SarahLive?.hasLiveSession?.()) &&
     window.SarahLive?.isAuthReady?.() === false;
 
   document.querySelectorAll('.view').forEach((v) => {
     if (authGatePending) {
-      v.classList.remove('is-active');
+      v.classList.toggle('is-active', v.dataset.view === 'auth');
       return;
     }
     v.classList.toggle('is-active', v.dataset.view === route);
   });
+
+  if (authGatePending) {
+    setAuthStatus('Restoring your session…');
+    showNav(false);
+    return;
+  }
 
   document.querySelectorAll('.bottom-nav [data-route]').forEach((btn) => {
     const navActive =
@@ -22251,9 +22264,11 @@ async function bootSarahAppShell() {
     init();
   }
   bindSarahLiveAuth();
+  if (!location.hash) location.hash = 'welcome';
+  activateView();
   await resolveInitialRouteForBoot();
   if (!location.hash) {
-    const signedIn = personalSarahLiveActive() && window.SarahLive?.isSignedIn?.();
+    const signedIn = sarahConsumerLiveApiEnabled() && window.SarahLive?.isSignedIn?.();
     location.hash = signedIn ? 'home' : 'welcome';
   }
   activateView();
