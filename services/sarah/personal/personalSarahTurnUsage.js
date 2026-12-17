@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { estimateSarahCredits } from "../../revenue/sarahCreditEstimator.js";
+import { estimateChatCostUsd } from "../../ai/hybridModelCatalog.js";
 import { PersonalSarahTurnEvidenceRegistry } from "./personalSarahTurnEvidence.js";
 
 const turnStorage = new AsyncLocalStorage();
@@ -66,6 +67,10 @@ export class PersonalSarahTurnUsageCollector {
         this.modelRouting = null;
         /** @type {string|null} */
         this.intelligenceTier = null;
+        /** @type {string|null} */
+        this.capabilityModule = null;
+        /** @type {Array<{ callIndex: number, model: string, round?: number|null, inputTokens: number, outputTokens: number, capabilityModule?: string|null }>} */
+        this.modelCallDetails = [];
         this._finalized = false;
         this._ledgerTurnId = null;
     }
@@ -106,6 +111,15 @@ export class PersonalSarahTurnUsageCollector {
         this.outputTokens += parsed.outputTokens;
         this.cachedInputTokens += parsed.cachedInputTokens;
         this.reasoningTokens += parsed.reasoningTokens;
+        const mod = row.capabilityModule || this.capabilityModule || null;
+        this.modelCallDetails.push({
+            callIndex: this.modelCalls,
+            model: row.model || this.model || "unknown",
+            round: row.round ?? null,
+            inputTokens: parsed.inputTokens,
+            outputTokens: parsed.outputTokens,
+            capabilityModule: mod,
+        });
         if (row.error) {
             this.outcome = this.outcome === "pending" ? "partial" : this.outcome;
         }
@@ -272,6 +286,27 @@ export class PersonalSarahTurnUsageCollector {
         const toolRounds =
             Number(metering.toolRounds) ||
             Object.values(this.toolInvocations).reduce((a, b) => a + b, 0);
+        const inputTokens = Number(metering.inputTokens) || this.inputTokens;
+        const outputTokens = Number(metering.outputTokens) || this.outputTokens;
+        const modelForCost = metering.model || this.model;
+        let estimatedProviderCostUsd = null;
+        if (this.modelCallDetails.length > 0) {
+            estimatedProviderCostUsd = this.modelCallDetails.reduce((sum, row) => {
+                const part = estimateChatCostUsd({
+                    modelId: row.model,
+                    inputTokens: row.inputTokens,
+                    outputTokens: row.outputTokens,
+                });
+                return sum + (typeof part === "number" ? part : 0);
+            }, 0);
+        } else {
+            estimatedProviderCostUsd = estimateChatCostUsd({
+                modelId: modelForCost,
+                inputTokens,
+                outputTokens,
+                cachedInputTokens: this.cachedInputTokens,
+            });
+        }
 
         return {
             turnId: this.turnId,
@@ -285,8 +320,9 @@ export class PersonalSarahTurnUsageCollector {
             model: metering.model || this.model,
             modelTier: this.modelTier,
             modelCalls: this.modelCalls,
-            inputTokens: Number(metering.inputTokens) || this.inputTokens,
-            outputTokens: Number(metering.outputTokens) || this.outputTokens,
+            modelCallDetails: this.modelCallDetails.slice(),
+            inputTokens,
+            outputTokens,
             cachedInputTokens: this.cachedInputTokens,
             reasoningTokens: this.reasoningTokens,
             toolRounds,
@@ -311,6 +347,8 @@ export class PersonalSarahTurnUsageCollector {
             researchBudget: this.researchBudget ? this.researchBudget.toRecord() : null,
             modelRouting: this.modelRouting,
             intelligenceTier: this.intelligenceTier,
+            capabilityModule: this.capabilityModule,
+            estimatedProviderCostUsd: estimatedProviderCostUsd ?? null,
             externalProviderEvents: this.externalProviderEvents.slice(0, 40),
             estimatedProviderCostZar: fin.providerCostZar ?? est.providerCostZar,
             creditsCalculated: fin.creditsCalculated ?? est.credits,
@@ -446,6 +484,10 @@ export function sanitizeTurnUsageForClient(record) {
         researchDepth,
         researchBudget,
         modelRouting,
+        intelligenceTier,
+        capabilityModule,
+        modelCallDetails,
+        estimatedProviderCostUsd,
         estimatedProviderCostZar,
         creditsCalculated,
         creditsDeducted,
@@ -483,6 +525,10 @@ export function sanitizeTurnUsageForClient(record) {
         prefetchKinds,
         researchDepth,
         modelRouting,
+        intelligenceTier,
+        capabilityModule,
+        modelCallDetails: Array.isArray(modelCallDetails) ? modelCallDetails.slice(0, 24) : [],
+        estimatedProviderCostUsd,
         estimatedProviderCostZar,
         creditsCalculated,
         creditsDeducted,

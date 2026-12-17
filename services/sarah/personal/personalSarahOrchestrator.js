@@ -78,6 +78,7 @@ import {
     slimPriorToolMessages,
 } from "./personalSarahContextOptimizer.js";
 import { resolveTurnModelId } from "./personalSarahModelRouting.js";
+import { HYBRID_MODULE } from "../../ai/hybridModelRouter.js";
 
 bootstrapEnv();
 
@@ -333,7 +334,15 @@ export async function handlePersonalSarahChat(auth, input) {
     if (usageCollector) {
         usageCollector.modelRouting = turnModel.routing;
         usageCollector.intelligenceTier = turnModel.intelligenceTier || null;
+        if (input.learningSessionId || session.mode === "learning") {
+            usageCollector.capabilityModule = HYBRID_MODULE.SARAH_LEARNING;
+        } else if (session.mode === "work" || input.preferences?.mode === "work") {
+            usageCollector.capabilityModule = HYBRID_MODULE.SARAH_WORK;
+        } else {
+            usageCollector.capabilityModule = HYBRID_MODULE.PERSONAL_SARAH;
+        }
     }
+    const turnCapabilityModule = usageCollector?.capabilityModule || HYBRID_MODULE.PERSONAL_SARAH;
     let meteringInputTokens = 0;
     let meteringOutputTokens = 0;
     let meteringToolRounds = 0;
@@ -359,6 +368,7 @@ export async function handlePersonalSarahChat(auth, input) {
             modelTier: modelPolicy.tier,
             usage,
             round,
+            capabilityModule: turnCapabilityModule,
         });
 
         const choice = response.choices[0]?.message;

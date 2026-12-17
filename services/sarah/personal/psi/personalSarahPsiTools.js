@@ -11,6 +11,7 @@ import { resolvePersonalSarahModelPolicy } from "../personalSarahModelPolicy.js"
 import { resolveHybridModelRoute, HYBRID_MODULE } from "../../../ai/hybridModelRouter.js";
 import { INTELLIGENCE_TIER } from "../../../ai/hybridModelCatalog.js";
 import { getConsumerEntitlements } from "../../../revenue/entitlementEngine.js";
+import { recordPersonalSarahModelCall } from "../personalSarahTurnUsage.js";
 
 bootstrapEnv();
 
@@ -160,6 +161,12 @@ export async function executePersonalSarahPsiTool(toolName, ctx, args = {}) {
                 },
             ],
             response_format: { type: "json_object" },
+        });
+        recordPersonalSarahModelCall({
+            model: route.modelId,
+            modelTier: policy.tier,
+            usage: res.usage,
+            capabilityModule: HYBRID_MODULE.PERSONAL_SARAH,
         });
         let parsed = {};
         try {

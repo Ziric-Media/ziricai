@@ -14,6 +14,7 @@ import {
 } from "../users/personalSarahLearningService.js";
 import { handlePersonalSarahChat } from "../sarah/personal/personalSarahOrchestrator.js";
 import { enrichMessageWithAttachments } from "../users/chatAttachmentUnderstanding.js";
+import { normalizeAttachments } from "../users/personToPersonConversationService.js";
 
 export async function handleGetLearnerProfile(req, res) {
     try {
@@ -85,43 +86,80 @@ export async function handleSubmitLearningAttempt(req, res) {
 }
 
 export async function handleLearningSessionChat(req, res) {
+    const {
+        createPersonalSarahTurnId,
+        runWithPersonalSarahTurnUsage,
+        completePersonalSarahTurnUsage,
+        sanitizeTurnUsageForClient,
+    } = await import("../sarah/personal/personalSarahTurnUsage.js");
+    const turnId = createPersonalSarahTurnId();
+    /** @type {import("../sarah/personal/personalSarahTurnUsage.js").PersonalSarahTurnUsageCollector|null} */
+    let turnCollector = null;
+    let usageTurnRecord = null;
+
     try {
         const uid = req.consumerAuth.uid;
         const learningSessionId = req.params.id;
-        const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
-        if (!enriched.modelContext) {
+        const normalizedAttachments = normalizeAttachments(req.body?.attachments || []);
+        const rawMessage = String(req.body?.message || "").trim();
+        if (!rawMessage && !normalizedAttachments.length) {
             return res.status(400).json({ error: "message or attachment is required", code: "MESSAGE_REQUIRED" });
         }
-
-        let userMessage = enriched.text || req.body?.message || enriched.modelContext;
-        const attachments = enriched.attachments || [];
-        if (
-            String(userMessage || "").trim() === "Please help me understand this." &&
-            enriched.modelContext &&
-            enriched.modelContext !== userMessage
-        ) {
-            userMessage = enriched.modelContext;
-        }
-        const ctx = await buildLearningChatContext(uid, learningSessionId, userMessage, {
-            hasImage: attachments.some((a) => /image/i.test(String(a?.mimeType || a?.kind || ""))),
+        const seedMessage = rawMessage || "Please help me understand this.";
+        const ctx = await buildLearningChatContext(uid, learningSessionId, seedMessage, {
+            hasImage: normalizedAttachments.some((a) =>
+                /image/i.test(String(a?.mimeType || a?.kind || ""))
+            ),
         });
         if (!ctx) return res.status(404).json({ error: "Learning session not found", code: "LEARNING_SESSION_NOT_FOUND" });
 
-        const result = await handlePersonalSarahChat(
-            { uid, consumerProfile: req.consumerAuth.profile },
-            {
-                message: enriched.modelContext,
-                displayMessage: enriched.text,
-                sessionId: ctx.chatSessionId,
-                learningSessionId,
-                learningPromptBlock: ctx.promptBlock,
-                _learningUi: ctx.learningUi,
-                attachments,
+        let learningUserMessage = seedMessage;
+        const wrapped = await runWithPersonalSarahTurnUsage(
+            { turnId, uid, sessionId: ctx.chatSessionId || null, surface: "learning" },
+            async () => {
+                const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
+                if (!enriched.modelContext) {
+                    const err = new Error("message or attachment is required");
+                    err.status = 400;
+                    err.code = "MESSAGE_REQUIRED";
+                    throw err;
+                }
+                let userMessage = enriched.text || req.body?.message || enriched.modelContext;
+                if (
+                    String(userMessage || "").trim() === "Please help me understand this." &&
+                    enriched.modelContext &&
+                    enriched.modelContext !== userMessage
+                ) {
+                    userMessage = enriched.modelContext;
+                }
+                learningUserMessage = userMessage;
+                return handlePersonalSarahChat(
+                    { uid, consumerProfile: req.consumerAuth.profile },
+                    {
+                        message: enriched.modelContext,
+                        displayMessage: enriched.text,
+                        sessionId: ctx.chatSessionId,
+                        learningSessionId,
+                        learningPromptBlock: ctx.promptBlock,
+                        _learningUi: ctx.learningUi,
+                        attachments: enriched.attachments,
+                    }
+                );
             }
         );
+        turnCollector = wrapped.collector;
+        const result = wrapped.result;
+        usageTurnRecord = await completePersonalSarahTurnUsage({
+            collector: turnCollector,
+            outcome: "success",
+            meteringFromOrchestrator: result.metering || null,
+            creditsRecorded: null,
+            dailyChatReserved: false,
+        });
+
         let learningUi = result.learningUi || ctx.learningUi;
         if (result?.reply) {
-            const meta = await refreshLessonMetaAfterChat(uid, learningSessionId, userMessage, result.reply);
+            const meta = await refreshLessonMetaAfterChat(uid, learningSessionId, learningUserMessage, result.reply);
             if (meta) {
                 learningUi = { ...learningUi, lessonTitle: meta.lessonTitle, phaseLabel: meta.phaseLabel };
             }
@@ -130,8 +168,24 @@ export async function handleLearningSessionChat(req, res) {
             ...result,
             learningUi,
             learningSessionId,
+            usageTurn: sanitizeTurnUsageForClient(usageTurnRecord),
         });
     } catch (err) {
-        res.status(err.status || 500).json({ error: err.message, code: err.code || "LEARNING_CHAT_ERROR" });
+        try {
+            usageTurnRecord = await completePersonalSarahTurnUsage({
+                collector: turnCollector,
+                outcome: "error",
+                errorCode: err.code || "LEARNING_CHAT_ERROR",
+                creditsRecorded: null,
+                dailyChatReserved: false,
+            });
+        } catch {
+            /* ignore */
+        }
+        res.status(err.status || 500).json({
+            error: err.message,
+            code: err.code || "LEARNING_CHAT_ERROR",
+            usageTurn: sanitizeTurnUsageForClient(usageTurnRecord),
+        });
     }
 }

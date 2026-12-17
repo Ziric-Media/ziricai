@@ -195,13 +195,14 @@ export async function handlePersonalSarahChatRequest(req, res) {
     let turnCollector = null;
 
     try {
-        const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
-        if (!enriched.modelContext) {
+        const rawMessage = String(req.body?.message || "").trim();
+        const hasAttachments = Array.isArray(req.body?.attachments) && req.body.attachments.length > 0;
+        if (!rawMessage && !hasAttachments) {
             return res.status(400).json({ error: "message or attachment is required", code: "MESSAGE_REQUIRED" });
         }
 
         const uid = req.consumerAuth.uid;
-        const userMessage = enriched.text || req.body?.message || enriched.modelContext;
+        const userMessage = rawMessage || "[attachment]";
         const creditGate = await assertConsumerSarahCreditsForRequest(uid, {
             ...(req.body?.preferences?.mode === "work" ? { archetype: "WORK-STEP" } : { archetype: "CHAT-TURN" }),
             surface: "chat",
@@ -263,8 +264,15 @@ export async function handlePersonalSarahChatRequest(req, res) {
                 sessionId: sessionId || null,
                 surface: req.body?.preferences?.mode === "work" ? "work" : "chat",
             },
-            () =>
-                handlePersonalSarahChat(
+            async () => {
+                const enriched = await enrichMessageWithAttachments(req.body?.message, req.body?.attachments);
+                if (!enriched.modelContext) {
+                    const err = new Error("message or attachment is required");
+                    err.status = 400;
+                    err.code = "MESSAGE_REQUIRED";
+                    throw err;
+                }
+                return handlePersonalSarahChat(
                     {
                         uid,
                         consumerProfile: req.consumerAuth.profile,
@@ -276,7 +284,8 @@ export async function handlePersonalSarahChatRequest(req, res) {
                         attachments: enriched.attachments,
                         sessionId,
                     }
-                )
+                );
+            }
         );
         turnCollector = wrapped.collector;
         const result = wrapped.result;
@@ -293,13 +302,18 @@ export async function handlePersonalSarahChatRequest(req, res) {
                   researchDepth: turnCollector.researchDepth ?? null,
                   modelTier: result.metering?.modelTier ?? null,
                   modelRouting: result.metering?.modelRouting ?? turnCollector.modelRouting,
+                  intelligenceTier: turnCollector.intelligenceTier ?? null,
+                  capabilityModule: turnCollector.capabilityModule ?? null,
+                  modelCallDetails: turnCollector.modelCallDetails?.length
+                      ? turnCollector.modelCallDetails.slice(0, 12)
+                      : null,
               }
             : null;
         const creditsShadow = await recordShadowSarahCredits(uid, {
             ...(result.metering || {}),
             surface: result.sessionSurface || "chat",
             sessionId: result.sessionId || sessionId || null,
-            messagePreview: enriched.text || req.body?.message || "",
+            messagePreview: userMessage,
             interaction: result.sessionSurface === "work" ? "work_message" : "chat_message",
             turnId,
             usageTurnSummary,
@@ -374,9 +388,10 @@ export async function handlePersonalSarahChatRequest(req, res) {
             console.warn("[api/personal-sarah/chat] usage finalize:", usageErr?.message || usageErr);
         }
         console.error("[api/personal-sarah/chat]", err.message);
-        res.status(500).json({
+        const status = err.status || 500;
+        res.status(status).json({
             error: err.message || "Personal Sarah failed",
-            code: "PERSONAL_SARAH_ERROR",
+            code: err.code || (status === 400 ? "MESSAGE_REQUIRED" : "PERSONAL_SARAH_ERROR"),
             usageTurn: sanitizeTurnUsageForClient(usageTurnRecord),
         });
     }

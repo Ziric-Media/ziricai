@@ -5,6 +5,10 @@ import OpenAI from "openai";
 import { bootstrapEnv } from "../env/startupEnv.js";
 import { transcribeAudio } from "../openai.js";
 import { resolveHybridModelRoute, HYBRID_MODULE } from "../ai/hybridModelRouter.js";
+import {
+    getPersonalSarahTurnUsageCollector,
+    recordPersonalSarahModelCall,
+} from "../sarah/personal/personalSarahTurnUsage.js";
 import { getChatMediaContent, parseChatMediaTokenFromUrl } from "./chatMediaService.js";
 import { normalizeAttachments } from "./personToPersonConversationService.js";
 
@@ -117,5 +121,13 @@ async function describeImage(buffer, mimeType) {
         ],
         max_tokens: 180,
     });
+    if (getPersonalSarahTurnUsageCollector()) {
+        recordPersonalSarahModelCall({
+            model: visionModel,
+            usage: response.usage,
+            capabilityModule: HYBRID_MODULE.PERSONAL_SARAH,
+            round: -1,
+        });
+    }
     return String(response.choices[0]?.message?.content || "").trim() || "Image attached.";
 }
