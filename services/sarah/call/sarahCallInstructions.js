@@ -3,6 +3,7 @@
  */
 import { buildPersonalSarahSystemPrompt } from "../personal/personalSarahContext.js";
 import { buildCompanyReceptionContext } from "../network/companyReceptionContext.js";
+import { COMPANY_SARAH_SALES_AGENT_RULES } from "../company/companySarahSalesAgentGuidance.js";
 
 const CALL_DISCIPLINE = `You are in a live voice call in the Sarah App.
 - Speak naturally in short, conversational sentences.
@@ -52,6 +53,8 @@ export async function buildCompanyCallInstructions(ctx) {
         `You are Company Sarah representing ${name} on a live voice call.`,
         receptionBlock,
         "Answer as reception: helpful, professional, tenant-scoped only.",
+        "When they ask about buying, enrolling, or choosing an offering, be a warm consultative sales agent — benefits, fit, and a clear next step — without inventing facts.",
+        COMPANY_SARAH_SALES_AGENT_RULES,
         "Do not reference other companies or the user's unrelated personal data.",
         CALL_DISCIPLINE,
     ].join("\n\n");

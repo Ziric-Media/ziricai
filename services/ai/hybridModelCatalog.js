@@ -64,10 +64,11 @@ export const VERIFIED_REALTIME_MODEL_PRICING = Object.freeze({
 });
 
 const REALTIME_FALLBACK_IDS = [
+    "gpt-realtime-2.1",
+    "gpt-realtime-2.1-mini",
     "gpt-4o-realtime-preview-2024-12-17",
     "gpt-4o-realtime-preview-2025-06-03",
     "gpt-4o-mini-realtime-preview-2024-12-17",
-    "gpt-4o-realtime-preview",
 ];
 
 function envModel(name, fallback) {
@@ -105,7 +106,8 @@ export function modelIdForIntelligenceTier(tier) {
  * Sarah Call Realtime — env primary first, then verified fallbacks (never exposes API key).
  */
 export function getRealtimeModelCandidates() {
-    const primary = String(process.env.SARAH_CALL_REALTIME_MODEL || "").trim();
+    const primary =
+        String(process.env.SARAH_CALL_REALTIME_MODEL || "").trim() || "gpt-realtime-2.1";
     const list = [];
     if (primary) list.push(primary);
     for (const id of REALTIME_FALLBACK_IDS) {

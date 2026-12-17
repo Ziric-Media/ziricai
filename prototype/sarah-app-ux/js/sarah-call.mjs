@@ -514,8 +514,12 @@ async function startSarahCallSession(callOpts, { skipShell = false } = {}) {
       rememberConsent: callOpts.rememberConsent,
       replaceActive: Boolean(callOpts.replaceActive),
     });
+    if (startRes?.code === 'SARAH_CALL_ACTIVE' && !callOpts.replaceActive) {
+      return startSarahCallSession({ ...callOpts, replaceActive: true }, { skipShell: true });
+    }
     if (startRes?.error || (!startRes?.answerSdp && !startRes?.answerSdpB64)) {
-      throw new Error(startRes?.error || 'Call start failed');
+      const detail = [startRes?.error, startRes?.code].filter(Boolean).join(' — ');
+      throw new Error(detail || 'Call start failed');
     }
     serverCallId = startRes.callId || null;
     const answerSdp = normalizeSdpForWebRtc(decodeAnswerSdp(startRes)).trim();

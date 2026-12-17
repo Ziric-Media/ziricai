@@ -13,6 +13,7 @@ import { listAiEmployees } from "../../tenants/aiEmployeeService.js";
 import { getPortalCompanyAsync } from "../../portal/portalDemo.js";
 import { isAutomotivePresetConfigured } from "../../automotive/automotiveIndustryPreset.js";
 import { listVehiclesByCompany } from "../../inventory/inventoryService.js";
+import { COMPANY_SARAH_SALES_AGENT_RULES } from "./companySarahSalesAgentGuidance.js";
 import { resolveSarahAppInventoryCompanyId } from "../../storage/centralMotorsPilot.js";
 import { retrieveAgentKnowledgeContext } from "../../ai-core/aiCoreBridge.js";
 import { EDUCARE_COMPANY_ID } from "../../education/educareDefaults.js";
@@ -135,7 +136,7 @@ export async function runCompanySarahAutomotiveTurn(params) {
 
     const aiResult = await askAIWithTools(text, {
         history: chatHistory,
-        systemPrompt: `${systemPrompt}\n\n${channelRules}${knowledgeBlock}`,
+        systemPrompt: `${systemPrompt}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}\n\n${channelRules}${knowledgeBlock}`,
         tools: getOpenAIToolDefinitions(),
         executeTool: (name, args) => runTool(name, toolCtx, args),
         maxToolRounds: 4,

@@ -49,6 +49,15 @@ function isPersonalSarahVoiceApiPath(path) {
     || p.startsWith('/api/personal-sarah/voice/pronunciation/');
 }
 
+/** SC-03 Sarah Call / OpenAI Realtime negotiate — use Railway directly (avoid Netlify proxy timeouts). */
+function isSarahCallApiPath(path) {
+  const p = String(path || '').split('?')[0];
+  return p === '/api/sarah-call/config'
+    || p === '/api/sarah-call/history'
+    || p === '/api/sarah-call/sessions'
+    || /^\/api\/sarah-call\/sessions\/[^/]+(\/heartbeat|\/end)?$/.test(p);
+}
+
 function resolveApiBase(path = '') {
   const c = cfg();
   const explicit = c.apiBase;
@@ -57,7 +66,7 @@ function resolveApiBase(path = '') {
   }
   // Short calls (health, profile, lists) stay on sarah.ziricai.com/api — reliable on mobile networks.
   // Long Sarah turns bypass the Netlify proxy (~26s cap) and call Railway directly (CORS allowed).
-  if (isLongRunningApiPath(path) || isPersonalSarahVoiceApiPath(path)) {
+  if (isLongRunningApiPath(path) || isPersonalSarahVoiceApiPath(path) || isSarahCallApiPath(path)) {
     const direct = c.sites?.api || 'https://ziricai-production.up.railway.app';
     return String(direct).replace(/\/$/, '');
   }
@@ -596,7 +605,7 @@ export async function startSarahCall(body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {}),
-    timeoutMs: 45_000,
+    timeoutMs: 90_000,
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   return res.data;

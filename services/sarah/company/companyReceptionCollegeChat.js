@@ -8,6 +8,7 @@ import { shouldRunAutomotiveSalesChat } from "./companyReceptionAutomotiveChat.j
 import { shouldRunDentalReceptionChat } from "./companyReceptionDentalChat.js";
 import { shouldRunEducareReceptionChat } from "./companyReceptionEducareChat.js";
 import { shouldRunSachAccountingReceptionChat } from "./companyReceptionSachAccountingChat.js";
+import { COMPANY_SARAH_SALES_AGENT_RULES } from "./companySarahSalesAgentGuidance.js";
 import {
     buildCollegeCompanySarahGreeting,
     COLLEGE_RECEPTION_CHAT_RULES,
@@ -89,7 +90,7 @@ export async function runCompanySarahCollegeTurn(params) {
 
     const aiResult = await askAIWithTools(text, {
         history: chatHistory,
-        systemPrompt: `${basePrompt}\n\n${COLLEGE_SARAH_SYSTEM_PROMPT}\n\n${COLLEGE_RECEPTION_CHAT_RULES}\n\n${COLLEGE_SARAH_FORMAT_RULES}\n\n${channelRules}${knowledgeBlock}`,
+        systemPrompt: `${basePrompt}\n\n${COLLEGE_SARAH_SYSTEM_PROMPT}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}\n\n${COLLEGE_RECEPTION_CHAT_RULES}\n\n${COLLEGE_SARAH_FORMAT_RULES}\n\n${channelRules}${knowledgeBlock}`,
         tools: [],
         executeTool: async () => ({ ok: false, message: "No tools" }),
         maxToolRounds: 1,

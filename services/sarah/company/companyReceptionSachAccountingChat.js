@@ -9,6 +9,7 @@ import { shouldRunAutomotiveSalesChat } from "./companyReceptionAutomotiveChat.j
 import { shouldRunDentalReceptionChat } from "./companyReceptionDentalChat.js";
 import { shouldRunEducareSchoolChat } from "../../education/educareIndustryPreset.js";
 import { shouldRunSachAccountingChat } from "../../consulting/sachAccountingIndustryPreset.js";
+import { COMPANY_SARAH_SALES_AGENT_RULES } from "./companySarahSalesAgentGuidance.js";
 import {
     SACH_ACCOUNTING_CHAT_TOOLS,
     SACH_SARAH_SYSTEM_PROMPT,
@@ -182,7 +183,7 @@ export async function runCompanySarahSachAccountingTurn(params) {
 
     const aiResult = await askAIWithTools(text, {
         history: chatHistory,
-        systemPrompt: `${basePrompt}\n\n${SACH_SARAH_SYSTEM_PROMPT}\n\n${channelRules}${knowledgeBlock}`,
+        systemPrompt: `${basePrompt}\n\n${SACH_SARAH_SYSTEM_PROMPT}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}\n\n${channelRules}${knowledgeBlock}`,
         tools: getSachOpenAIToolDefinitions(),
         executeTool: (name, args) => runSachTool(name, toolCtx, args),
         maxToolRounds: 5,

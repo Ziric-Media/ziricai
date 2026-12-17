@@ -132,7 +132,9 @@ export async function negotiateRealtimeCall(input) {
             type: "realtime",
             model,
             instructions: String(input.instructions || "").slice(0, 12000),
+            output_modalities: ["audio"],
             audio: {
+                input: { turn_detection: { type: "server_vad" } },
                 output: { voice: normalizeRealtimeVoice(cfg.voice) },
             },
         });
@@ -161,15 +163,16 @@ export async function negotiateRealtimeCall(input) {
             }
         }
         lastError = message;
-        const retryModel =
-            /model|does not exist|not found|invalid.*model/i.test(message) && model !== modelCandidates.at(-1);
+        const isModelError = /model|does not exist|not found|invalid.*model/i.test(message);
+        const hasNext = modelCandidates.indexOf(model) < modelCandidates.length - 1;
         console.error("[sarah-call] realtime negotiate failed", {
             model,
             status: posted.status,
             sdpBytes: offerSdp.length,
             message: message.slice(0, 160),
+            willRetry: isModelError && hasNext,
         });
-        if (!retryModel) break;
+        if (!isModelError || !hasNext) break;
     }
 
     throw Object.assign(new Error(lastError || "Realtime negotiation failed"), {

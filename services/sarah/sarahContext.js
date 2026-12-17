@@ -245,7 +245,9 @@ export function buildWorkspaceContextHint(ctx) {
         if (ctx.pageContext?.workspace) parts.push(`HR workspace: ${ctx.pageContext.workspace}`);
     }
     if (moduleKey === "sales" || surface === PORTAL_SARAH_SURFACES.SALES) {
-        parts.push("Sarah Sales: inbox, leads, and channel conversations. Prefer viewConversations and CRM tools.");
+        parts.push(
+            "Sarah Sales: inbox, leads, and channel conversations. Prefer viewConversations and CRM tools. When asked to sell or market this company or its offerings, lead with consultative persuasion grounded in knowledge and CRM data."
+        );
         if (ctx.pageContext?.section) parts.push(`Sales section: ${ctx.pageContext.section}`);
     }
     if (moduleKey === "finance" || surface === PORTAL_SARAH_SURFACES.FINANCE || ctx.pageContext?.module === "finance") {
