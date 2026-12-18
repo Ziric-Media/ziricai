@@ -6,6 +6,7 @@
  * before listing so entries survive restarts / multiple replicas.
  */
 import { buildPilotSeedEntries } from "../network/pilotListings.js";
+import { buildSaNationalBrandDirectoryEntries } from "../discover/saNationalBrandCatalog.js";
 import { isHardBlockedFromPublicDirectory } from "../network/networkEligibility.js";
 import { deriveCategories, getCategories } from "../network/networkTaxonomy.js";
 import { hydrateSearchConfig } from "../network/searchConfigService.js";
@@ -48,6 +49,12 @@ let store = firestoreDirectoryStore;
 
 function seedPilotCompanies() {
     for (const entry of buildPilotSeedEntries()) {
+        if (!directory.has(entry.companyId)) {
+            seeded.add(entry.companyId);
+            directory.set(entry.companyId, entry);
+        }
+    }
+    for (const entry of buildSaNationalBrandDirectoryEntries()) {
         if (!directory.has(entry.companyId)) {
             seeded.add(entry.companyId);
             directory.set(entry.companyId, entry);

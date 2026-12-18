@@ -9633,14 +9633,21 @@ function renderDiscoverSubpageSkeleton({ mode = 'gallery' } = {}) {
 function resolveListingMediaUrl(url) {
   const raw = String(url || '').trim();
   if (!raw) return raw;
+  if (raw.startsWith('assets/')) return prototypeAsset(raw);
   try {
     const u = new URL(raw, window.location.origin);
     if (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.endsWith('/content')) {
       return `${window.location.origin}${u.pathname}${u.search}`;
     }
+    if (u.pathname.startsWith('/assets/')) {
+      return `${u.origin}${u.pathname}${u.search}`;
+    }
   } catch {
   }
   if (raw.startsWith('/api/network/v1/listing-media/')) {
+    return `${window.location.origin}${raw}`;
+  }
+  if (raw.startsWith('/assets/')) {
     return `${window.location.origin}${raw}`;
   }
   return raw;
@@ -19912,16 +19919,40 @@ function shuffleDiscoverCompanies(list) {
   return arr;
 }
 
-/** Companies rendered in the Discover grid. */
-function discoverCompaniesSource() {
-  return discoverLiveActive() ? liveDiscover.companies : MOCK_DISCOVER_COMPANIES || [];
+function discoverSaNationalBrandFixtures() {
+  return window.DISCOVER_SA_NATIONAL_BRANDS || [];
 }
 
-/** Lookup by id (companyId in live mode). Live mode never falls back to fixtures. */
+function mergeDiscoverCompanyLists(primary, extras) {
+  const byId = new Map();
+  (extras || []).forEach((c) => {
+    if (c?.id) byId.set(c.id, c);
+  });
+  (primary || []).forEach((c) => {
+    if (c?.id) byId.set(c.id, c);
+  });
+  return [...byId.values()];
+}
+
+/** Companies rendered in the Discover grid. */
+function discoverCompaniesSource() {
+  const sa = discoverSaNationalBrandFixtures();
+  if (discoverLiveActive()) {
+    return mergeDiscoverCompanyLists(liveDiscover.companies, sa);
+  }
+  return MOCK_DISCOVER_COMPANIES || [];
+}
+
+/** Lookup by id (companyId in live mode). Live mode merges API + SA demo fixtures. */
 function discoverFind(id) {
   const key = String(id || '');
   if (!key) return undefined;
-  if (discoverLiveActive()) return liveDiscover.byId.get(key);
+  if (discoverLiveActive()) {
+    return (
+      liveDiscover.byId.get(key) ||
+      discoverSaNationalBrandFixtures().find((c) => c.id === key || c.companyId === key)
+    );
+  }
   return (MOCK_DISCOVER_COMPANIES || []).find((c) => c.id === key);
 }
 
@@ -19943,9 +19974,16 @@ async function fetchLiveDiscoverCompanyDetail(companyId) {
   return mergeLiveDiscoverCompany(res.data.company);
 }
 
+const DISCOVER_SA_EXTRA_CATEGORY_IDS = new Set(['banking', 'telecom', 'clothing', 'hotels']);
+
 function discoverCategoriesSource() {
   if (!discoverLiveActive()) return MOCK_DISCOVER_CATEGORIES;
-  return [{ id: 'all', label: 'All' }, ...liveDiscover.facets.map((f) => ({ id: f.id, label: f.label }))];
+  const fromApi = [{ id: 'all', label: 'All' }, ...liveDiscover.facets.map((f) => ({ id: f.id, label: f.label }))];
+  const have = new Set(fromApi.map((c) => c.id));
+  const extras = (MOCK_DISCOVER_CATEGORIES || []).filter(
+    (c) => DISCOVER_SA_EXTRA_CATEGORY_IDS.has(c.id) && !have.has(c.id)
+  );
+  return [...fromApi, ...extras];
 }
 
 function liveDiscoverFetchStale() {
@@ -19984,9 +20022,10 @@ async function refreshLiveDiscover() {
     liveDiscover.companies = [];
   } else {
     const cards = (res.data?.companies || []).map(mapLiveDiscoverCard);
-    liveDiscover.companies = cards;
+    const merged = mergeDiscoverCompanyLists(cards, discoverSaNationalBrandFixtures());
+    liveDiscover.companies = merged;
     liveDiscover.facets = res.data?.facets || [];
-    cards.forEach((c) => liveDiscover.byId.set(c.id, c));
+    merged.forEach((c) => liveDiscover.byId.set(c.id, c));
   }
   const route = parseLocationHash().route;
   if (route === 'discover') renderDiscover();
@@ -20516,10 +20555,11 @@ function renderDiscover() {
     </button>`
   ).join('');
 
-  // Live: server already searched/filtered. Fixtures: client-side filter.
-  let list = live
-    ? discoverCompaniesSource()
-    : filterDiscoverListings(discoverCompaniesSource(), activeDiscoverCategory, discoverSearchQuery);
+  let list = filterDiscoverListings(
+    discoverCompaniesSource(),
+    activeDiscoverCategory,
+    discoverSearchQuery
+  );
   const browsing = !String(discoverSearchQuery || '').trim();
   if (browsing) list = shuffleDiscoverCompanies(list);
 

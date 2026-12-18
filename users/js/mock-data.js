@@ -1225,8 +1225,12 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
 
   MOCK_DISCOVER_CATEGORIES: [
     { id: 'all', label: 'All', icon: 'grid' },
-    { id: 'fitness', label: 'Fitness', icon: 'fitness' },
     { id: 'food', label: 'Food', icon: 'food' },
+    { id: 'banking', label: 'Banking', icon: 'market' },
+    { id: 'telecom', label: 'Telecom', icon: 'market' },
+    { id: 'clothing', label: 'Clothing', icon: 'market' },
+    { id: 'hotels', label: 'Hotels', icon: 'market' },
+    { id: 'fitness', label: 'Fitness', icon: 'fitness' },
     { id: 'market', label: 'Market', icon: 'market' },
     { id: 'health', label: 'Health', icon: 'health' },
     { id: 'auto', label: 'Auto', icon: 'auto' },
@@ -1682,6 +1686,10 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
 
 (function resolveCompanyAvatars() {
   const proto = window.SARAH_PROTOTYPE;
+  const extraBrands = window.DISCOVER_SA_NATIONAL_BRANDS || [];
+  if (extraBrands.length) {
+    proto.MOCK_DISCOVER_COMPANIES.push(...extraBrands);
+  }
   const map = proto.COMPANY_AVATARS || {};
   function apply(item) {
     if (item && item.avatarKey && map[item.avatarKey]) {
