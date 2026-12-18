@@ -43,3 +43,16 @@ Env:
 - `DISCOVER_DEMO_OWNER_EMAIL` — shared demo owner (default `discover+brands@ziricai.com`)
 
 After provision, portal URLs come from `portalUrlForCompany(companyId)`; Sarah Discover deep links: `https://sarah.ziricai.com/#discover/{companyId}`.
+
+## Production provision (2026-12-18)
+
+All **20** tenants provisioned via `railway run node scripts/provision-sa-discover-brands.mjs` (gate `SA-DISCOVER-BRANDS`, exit 0).
+
+| Item | Value |
+|------|--------|
+| Shared portal owner | `discover+brands@ziricai.com` (display name: Discover Demo Owner) |
+| Tenant class | `DISCOVER DEMO` |
+| Per tenant | Company Sarah (`client_support`), 3 KB docs (`about`, `offerings`, `sarah`), directory + SN-ID entity |
+| Portal pattern | `https://app.ziricai.com/?company={companyId}` |
+
+Re-run safely: `SA_BRANDS_SKIP_EXISTING=1 railway run node scripts/provision-sa-discover-brands.mjs` (refreshes directory + KB only when company docs exist).

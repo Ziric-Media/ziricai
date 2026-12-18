@@ -32,6 +32,7 @@ const COPY_PATHS = [
   'js/sdp-writing-card.mjs',
   'js/sarah-learning.mjs',
   'js/sarah-study.mjs',
+  'js/discover-sa-national-brands.js',
   'css/sc-call.css',
   'css/app.css',
   'css/st-tasks.css',
@@ -87,6 +88,19 @@ function syncVerifiedBadge() {
   console.log('sync assets/verified-business-badge.jpg');
 }
 
+function syncSaBrandAssets() {
+  const fromDir = path.join(USERS, 'assets', 'discover', 'sa-brands');
+  const toDir = path.join(PROTOTYPE, 'assets', 'discover', 'sa-brands');
+  if (!fs.existsSync(fromDir)) return;
+  fs.mkdirSync(toDir, { recursive: true });
+  for (const name of fs.readdirSync(fromDir)) {
+    const src = path.join(fromDir, name);
+    const dest = path.join(toDir, name);
+    if (fs.statSync(src).isFile()) fs.copyFileSync(src, dest);
+  }
+  console.log('sync assets/discover/sa-brands/');
+}
+
 if (!fs.existsSync(PROTOTYPE)) {
   console.error('prototype/sarah-app-ux missing');
   process.exit(1);
@@ -96,4 +110,5 @@ for (const rel of COPY_PATHS) copyIfExists(rel);
 syncIndex();
 syncAvatarSvg();
 syncVerifiedBadge();
+syncSaBrandAssets();
 console.log('Sarah UX source synced from users/ → prototype/sarah-app-ux/');
