@@ -4,7 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
-| 2026-12-20 | `recovery/sarah-tasks-integration` | `f1071ed` | Discover Reviews shell v4 + SW v106; portal Discover profile gallery-only (no Products block); Sarah + app Netlify deploy |
+| 2026-12-20 | `recovery/sarah-tasks-integration` | `7e01dd6` | Discover Reviews shell v4 + SW v106; portal Discover profile gallery-only (no Products block); Sarah + app Netlify deploy |
 | 2026-12-18 | `recovery/sarah-tasks-integration` | `fd30b09` | SA Discover brands: prototype mirror + deploy scripts; 20 tenants provisioned; Sarah Netlify `6b24fd18` |
 | 2026-12-17 | `recovery/sarah-tasks-integration` | `3e95d5d` | Company Sarah ACTIVE MODE in-chat sales (portal, reception, WhatsApp); Railway `fb38b109` |
 | 2026-12-17 | `recovery/sarah-tasks-integration` | `0508216` | Company Sarah sales/marketing agent prompts (portal, reception, Call); Realtime model + Sarah App call bridge; Railway `f1462ae4` |
