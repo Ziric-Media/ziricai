@@ -34,7 +34,8 @@ const {
 
 const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) || '';
 /** Reseed feed shuffle on each Status visit + every 5 minutes while browsing. */
-const STATUS_FEED_SHUFFLE_MS = 5 * 60 * 1000;
+/** Stable per session — time-based reshuffle used to reorder the feed and force full re-renders. */
+const STATUS_FEED_SHOWCASE_TARGET = 24;
 const STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS = true;
 let statusFeedShuffleSession = 0;
 let activeProfileViewUid = null;
@@ -814,60 +815,86 @@ function syncFeedEngagementFromApiPosts(rawPosts) {
   persistFeedEngagement();
 }
 
+function ensureFeedPostHasMedia(post, raw) {
+  if (!post || post.video || post.image) return post;
+  const resolveMedia =
+    typeof resolveStatusStarterMedia === 'function'
+      ? resolveStatusStarterMedia
+      : typeof window !== 'undefined'
+        ? window.resolveStatusStarterMedia
+        : null;
+  if (!resolveMedia) return post;
+  const image = resolveMedia({
+    seedLibraryKey: raw?.seedLibraryKey || post.seedLibraryKey || null,
+    body: post.body,
+    author: post.author,
+    id: post.id,
+  });
+  return image ? { ...post, image } : post;
+}
+
 function mapLiveStatusPost(p) {
   const previewComments = mapLivePreviewComments(p.previewComments);
   const commentCount = Math.max(Number(p.commentCount) || 0, previewComments.length);
+  const seedLibraryKey = p.seedLibraryKey ? String(p.seedLibraryKey).trim() : null;
   const base = {
     viewerReacted: Boolean(p.viewerReacted),
     previewComments,
     likes: Number(p.reactions) || 0,
     comments: commentCount,
+    seedLibraryKey,
   };
   const isUser = p.publisherType === 'user' || String(p.postId || '').startsWith('csp_');
   if (isUser && !p.companyId) {
-    return {
+    return ensureFeedPostHasMedia(
+      {
+        ...base,
+        id: p.postId,
+        authorUid: p.authorUid || null,
+        author: p.authorName || 'Member',
+        authorType: 'creator',
+        body: p.body || '',
+        image: p.imageUrl ? resolveApiMediaUrl(p.imageUrl) : null,
+        video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
+        authorPhotoUrl: p.authorPhotoUrl || null,
+        authorAvatarUrl: p.authorAvatarUrl || null,
+        avatar: p.authorPhotoUrl
+          ? resolveApiMediaUrl(p.authorPhotoUrl) ||
+            (/^https?:\/\//i.test(String(p.authorPhotoUrl)) ? String(p.authorPhotoUrl).trim() : null)
+          : p.authorAvatarUrl
+            ? resolveApiMediaUrl(p.authorAvatarUrl) || consumerAvatarProxySrc(p.authorUid)
+            : null,
+        time: statusPostTimeLabel(p.publishedAt || p.createdAt),
+        publishedAt: p.publishedAt || p.createdAt || null,
+        tab: 'for-you',
+        sponsored: false,
+        verified:
+          Boolean(p.authorVerified) ||
+          (p.authorUid && p.authorUid === getViewerUid() && viewerConsumerPlatformVerified()),
+        liveStatus: true,
+      },
+      p
+    );
+  }
+  return ensureFeedPostHasMedia(
+    {
       ...base,
       id: p.postId,
-      authorUid: p.authorUid || null,
-      author: p.authorName || 'Member',
-      authorType: 'creator',
+      author: p.companyName || p.authorName || 'Business',
+      authorType: 'company',
       body: p.body || '',
-      image: p.imageUrl ? resolveApiMediaUrl(p.imageUrl) : null,
+      image: p.imageUrl ? resolveListingMediaUrl(p.imageUrl) : null,
       video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
-      authorPhotoUrl: p.authorPhotoUrl || null,
-      authorAvatarUrl: p.authorAvatarUrl || null,
-      avatar: p.authorPhotoUrl
-        ? resolveApiMediaUrl(p.authorPhotoUrl) ||
-          (/^https?:\/\//i.test(String(p.authorPhotoUrl)) ? String(p.authorPhotoUrl).trim() : null)
-        : p.authorAvatarUrl
-          ? resolveApiMediaUrl(p.authorAvatarUrl) || consumerAvatarProxySrc(p.authorUid)
-          : null,
-      time: statusPostTimeLabel(p.publishedAt || p.createdAt),
+      avatar: p.logoUrl ? resolveListingMediaUrl(p.logoUrl) : null,
+      time: statusPostTimeLabel(p.createdAt),
       publishedAt: p.publishedAt || p.createdAt || null,
       tab: 'for-you',
-      sponsored: false,
-      verified:
-        Boolean(p.authorVerified) ||
-        (p.authorUid && p.authorUid === getViewerUid() && viewerConsumerPlatformVerified()),
+      sponsored: Boolean(p.boosted),
+      verified: true,
       liveStatus: true,
-    };
-  }
-  return {
-    ...base,
-    id: p.postId,
-    author: p.companyName || 'Business',
-    authorType: 'company',
-    body: p.body || '',
-    image: p.imageUrl ? resolveListingMediaUrl(p.imageUrl) : null,
-    video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
-    avatar: p.logoUrl ? resolveListingMediaUrl(p.logoUrl) : null,
-    time: statusPostTimeLabel(p.createdAt),
-    publishedAt: p.publishedAt || p.createdAt || null,
-    tab: 'for-you',
-    sponsored: Boolean(p.boosted),
-    verified: true,
-    liveStatus: true,
-  };
+    },
+    p
+  );
 }
 
 function resetLiveStatusFeedCache() {
@@ -1153,9 +1180,14 @@ function buildStatusFeedMerged(tabId) {
     }
   }
   merged.push(...mockDisplay.filter((p) => !ids.has(p.id)));
-  const hasRealLivePosts = liveMode && filteredLive.length > 0;
-  const sparseLive = liveMode && (!statusFeedLive.loading || statusFeedLive.loaded) && filteredLive.length < 5;
-  if (!hasRealLivePosts && (merged.length < 10 || sparseLive)) {
+  if (liveMode) {
+    for (const p of statusFeedShowcasePosts(tabId, { target: STATUS_FEED_SHOWCASE_TARGET })) {
+      if (!ids.has(p.id)) {
+        ids.add(p.id);
+        merged.push(p);
+      }
+    }
+  } else if (merged.length < 10) {
     for (const p of statusFeedShowcasePosts(tabId)) {
       if (!ids.has(p.id)) {
         ids.add(p.id);
@@ -1163,8 +1195,8 @@ function buildStatusFeedMerged(tabId) {
       }
     }
   }
-  if (!merged.length) merged = statusFeedShowcasePosts(tabId);
-  const seedBucket = `${Math.floor(Date.now() / STATUS_FEED_SHUFFLE_MS)}:${statusFeedShuffleSession}`;
+  if (!merged.length) merged = statusFeedShowcasePosts(tabId, { target: STATUS_FEED_SHOWCASE_TARGET });
+  const seedBucket = `${tabId}:session:${statusFeedShuffleSession}`;
   const optimisticOnly = (p) =>
     Boolean(p?.optimistic && (p.authorType === 'user' || p.authorType === 'creator'));
   if (STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS) {
@@ -1179,13 +1211,15 @@ function buildStatusFeedMerged(tabId) {
     const pool = merged.filter((p) => !isOwnViewerPost(p));
     merged = [...pinned, ...seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`)];
   }
+  merged = merged.map((p) => ensureFeedPostHasMedia(p));
   const q = statusFeedQuery.trim().toLowerCase();
   if (q) {
     const filtered = merged.filter((p) => feedMatchesQuery(p, q));
     return filtered;
   }
   const pad = seededShuffleFeedPosts(statusFeedShowcasePosts(tabId, { target: 12 }), `${tabId}:pad:${seedBucket}`);
-  return merged.length ? merged : pad.length ? pad : feedPool.slice(0, 12);
+  const out = merged.length ? merged : pad.length ? pad : feedPool.slice(0, 12);
+  return out.map((p) => ensureFeedPostHasMedia(p));
 }
 
 function seededShuffleFeedPosts(list, seedKey) {
@@ -1351,7 +1385,9 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
       if (loadMore && liveStatusPosts?.length) {
         const ids = new Set(liveStatusPosts.map((p) => p.id));
         liveStatusPosts = [...liveStatusPosts, ...mapped.filter((p) => !ids.has(p.id))];
-      } else {
+      } else if (mapped.length) {
+        liveStatusPosts = mapped;
+      } else if (!liveStatusPosts?.length) {
         liveStatusPosts = mapped;
       }
       statusFeedLive.error = '';
@@ -1728,7 +1764,7 @@ function renderFeedCommentsSection(item, totalComments, postId) {
 }
 
 /** Same card markup as Status timeline (`#feedList`). */
-function renderFeedCard(item, { instagram = true, feedIndex = 99 } = {}) {
+function renderFeedCard(item, { instagram = true, feedIndex = 99, priorityLoad = false } = {}) {
   const sponsored = item.sponsored ? '<span class="feed-sponsored">Sponsored</span>' : '';
   const verified = item.verified ? verifiedBadge : '';
   const personPost = isPersonFeedPost(item);
@@ -1738,7 +1774,7 @@ function renderFeedCard(item, { instagram = true, feedIndex = 99 } = {}) {
       MOCK_PROFILE.avatarFallback ||
       'assets/discover/green-haven-fallback.svg';
   const avatarSrc = escapeHtml(resolveFeedPostAvatarSrc(item));
-  const eagerAvatar = feedIndex < 12;
+  const eagerAvatar = priorityLoad || feedIndex < 48;
   const avatarLoad = eagerAvatar ? 'eager' : 'lazy';
   const counts = feedEngagementCounts(item);
   const postId = item.id || `post-${escapeHtml(item.author)}-${escapeHtml(item.time)}`;
@@ -1746,7 +1782,7 @@ function renderFeedCard(item, { instagram = true, feedIndex = 99 } = {}) {
   const moreBtn = `<button type="button" class="feed-card-more" data-feed-more="1" data-post-id="${escapeHtml(postId)}" aria-label="More options" aria-haspopup="dialog">⋯</button>`;
   const mediaSrc = item.video || item.image;
   let media = '';
-  const eagerMedia = feedIndex < 5;
+  const eagerMedia = priorityLoad || feedIndex < 48;
   if (item.video) {
     const videoSrc = escapeHtml(resolveFeedMediaSrc(item.video) || prototypeAsset(item.video));
     const preload = eagerMedia ? 'auto' : 'metadata';
@@ -9560,11 +9596,13 @@ function resolveApiMediaUrl(url) {
   if (!raw) return raw;
   try {
     const u = new URL(raw, window.location.origin);
-    if (u.pathname.includes('/api/chat/media/') && u.pathname.includes('/content')) {
-      return sameOriginApiPath(u) || `${window.location.origin}${u.pathname}${u.search}`;
-    }
-    if (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.includes('/content')) {
-      return sameOriginApiPath(u) || `${window.location.origin}${u.pathname}${u.search}`;
+    const path = `${u.pathname}${u.search}`;
+    const isFeedMedia =
+      (u.pathname.includes('/api/chat/media/') && u.pathname.includes('/content'))
+      || (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.includes('/content'));
+    if (isFeedMedia) {
+      const base = window.SarahLive?.resolveApiBase?.(path) || window.location.origin;
+      return `${String(base).replace(/\/$/, '')}${path}`;
     }
     const proxied = sameOriginApiPath(u);
     if (proxied) return proxied;
@@ -9572,7 +9610,8 @@ function resolveApiMediaUrl(url) {
     // ignore
   }
   if (raw.startsWith('/api/chat/media/') || raw.startsWith('/api/network/v1/listing-media/')) {
-    return `${window.location.origin}${raw}`;
+    const base = window.SarahLive?.resolveApiBase?.(raw) || window.location.origin;
+    return `${String(base).replace(/\/$/, '')}${raw}`;
   }
   return raw;
 }
@@ -20034,8 +20073,10 @@ async function refreshLiveDiscover() {
     if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
     else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
     else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
-    else if (isCompanyDetailRendered(companyId)) patchCompanyDetailLiveFields(companyId);
-    else renderCompanyDetail(companyId);
+    else if (isCompanyDetailRendered(companyId)) {
+      patchCompanyDetailLiveFields(companyId);
+      ensureCompanyReviewsPainted(companyId);
+    } else renderCompanyDetail(companyId);
   }
   if (liveDiscover.pendingRefetch || liveDiscoverFetchStale()) {
     liveDiscover.pendingRefetch = false;
@@ -20898,11 +20939,34 @@ function bindTenantReviewInteractions(mount, companyId) {
   });
 }
 
+const COMPANY_DETAIL_SHELL_VERSION = '4';
+
 function isCompanyDetailRendered(companyId) {
   const root = document.getElementById('companyDetailRoot');
   return Boolean(
-    root?.dataset?.companyId === String(companyId || '') && root.querySelector('.company-detail-body .company-head')
+    root?.dataset?.companyId === String(companyId || '') &&
+    root?.dataset?.companyDetailVersion === COMPANY_DETAIL_SHELL_VERSION &&
+    root.querySelector('.company-detail-body .company-head') &&
+    root.querySelector('#companyReviewsMount h2')
   );
+}
+
+function companyReviewsMountNeedsPaint(companyId) {
+  const mount = document.getElementById('companyReviewsMount');
+  const cid = String(companyId || '');
+  if (!mount) return true;
+  if (!mount.querySelector('h2')) return true;
+  if (mount.dataset.reviewsReady !== '1') return true;
+  if (mount.dataset.reviewsCompanyId !== cid) return true;
+  return false;
+}
+
+function ensureCompanyReviewsPainted(companyId) {
+  const cid = String(companyId || '');
+  if (!cid) return;
+  if (companyReviewsMountNeedsPaint(cid)) {
+    void paintCompanyReviews(cid, { force: true });
+  }
 }
 
 /** Update rating / followers on an open Discover profile without tearing down Reviews. */
@@ -20918,6 +20982,16 @@ function patchCompanyDetailLiveFields(companyId) {
     }
   }
   setCompanyFollowerCount(company.id, resolveCompanyFollowerCount(company.id));
+  ensureCompanyReviewsPainted(companyId);
+}
+
+function companyReviewsLoadingSkeletonHtml() {
+  return `<h2>Reviews</h2>
+    <div class="company-reviews-summary" aria-busy="true">
+      <span class="discover-skeleton-line discover-skeleton-line--title company-reviews-score"></span>
+      <span class="discover-skeleton-pill discover-skeleton-pill--wide"></span>
+    </div>
+    <p class="company-reviews-empty company-reviews-loading-hint" aria-busy="true">Loading reviews…</p>`;
 }
 
 function showCompanyReviewsFetchError(mount, message) {
@@ -20938,7 +21012,52 @@ function clearCompanyReviewsFetchError(mount) {
   mount?.querySelector('.company-reviews-fetch-error')?.remove();
 }
 
-async function paintCompanyReviews(companyId, { soft = false, force = false } = {}) {
+function tenantReviewComposeBlockHtml(companyId, signedIn) {
+  return signedIn
+    ? `<div class="tenant-review-compose-card">
+        <p class="company-section-lead">Rate this business and share your experience.</p>
+        <div id="tenantReviewStarPicker">${renderTenantStarIcons(tenantReviewsUi.draftRating || 0, { interactive: true })}</div>
+        <textarea id="tenantReviewBody" class="tenant-review-body-input" rows="3" placeholder="What was great? What could be better?" maxlength="2000"></textarea>
+        <div class="tenant-review-compose-actions">
+          <button type="button" class="btn btn-primary" id="tenantReviewSubmit">Post review</button>
+          <button type="button" class="btn btn-secondary" id="tenantReviewViewAll">View reviews</button>
+        </div>
+      </div>`
+    : `<p class="company-section-lead">Sign in to leave a star rating and comment.</p>
+       <button type="button" class="btn btn-secondary tenant-review-view-all-standalone" id="tenantReviewViewAll">View reviews</button>`;
+}
+
+function companyReviewsSectionInnerHtml(companyId, stats, latest, totalReviews, { loading = false } = {}) {
+  const signedIn = Boolean(window.SarahLive?.isSignedIn?.());
+  const total = Number(totalReviews) || 0;
+  const listInner = loading
+    ? '<p class="company-reviews-empty company-reviews-loading-hint" aria-busy="true">Loading reviews…</p>'
+    : `${latest ? renderTenantReviewCard(latest, { companyId }) : '<p class="company-reviews-empty">No reviews yet — be the first to share your experience.</p>'}${
+        total > 1
+          ? `<p class="company-reviews-more-hint"><button type="button" class="profile-link-btn" data-open-company-reviews="${escapeHtml(companyId)}">See all ${escapeHtml(String(total))} reviews</button></p>`
+          : ''
+      }`;
+  return `
+    <h2>Reviews</h2>
+    <div class="company-reviews-summary">
+      ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : '<span class="company-reviews-score">—</span>'}
+      <span class="company-reviews-count">${escapeHtml(String(total))} review${total === 1 ? '' : 's'}</span>
+    </div>
+    ${tenantReviewComposeBlockHtml(companyId, signedIn)}
+    <div class="tenant-review-list tenant-review-list--preview" data-reviews-list-host>
+      ${listInner}
+    </div>`;
+}
+
+function companyReviewsInitialMarkup(companyId, company) {
+  const stats = {
+    avgRating: company?.rating ?? null,
+    reviewCount: Number(company?.reviewCount ?? 0) || 0,
+  };
+  return companyReviewsSectionInnerHtml(companyId, stats, null, stats.reviewCount, { loading: true });
+}
+
+async function paintCompanyReviews(companyId, { soft = false, force = false, reviewsFetch = null } = {}) {
   const mount = document.getElementById('companyReviewsMount');
   if (!mount) return;
   const cid = String(companyId || '');
@@ -20960,12 +21079,13 @@ async function paintCompanyReviews(companyId, { soft = false, force = false } = 
       sameCompany && settled ? readTenantReviewDraftRating(mount) : tenantReviewsUi.draftRating || 0;
     if (preservedRating) tenantReviewsUi.draftRating = preservedRating;
 
+    const primed = mount.dataset.reviewsPrimed === '1' && sameCompany && mount.querySelector('.company-reviews-summary');
     if (!settled || !sameCompany) {
       mount.dataset.reviewsCompanyId = cid;
       mount.dataset.reviewsReady = '0';
       mount.classList.remove('company-reviews-block--refreshing');
       clearCompanyReviewsFetchError(mount);
-      mount.innerHTML = renderDiscoverSubpageSkeleton({ mode: 'reviews' });
+      if (!primed) mount.innerHTML = companyReviewsLoadingSkeletonHtml();
     } else {
       mount.classList.add('company-reviews-block--refreshing');
     }
@@ -20973,7 +21093,12 @@ async function paintCompanyReviews(companyId, { soft = false, force = false } = 
     const liveReviews = Boolean(window.SarahLive?.fetchTenantReviews);
     let pack = null;
     if (liveReviews) {
-      const res = await window.SarahLive.fetchTenantReviews(companyId, { limit: 1, silent: true });
+      let res;
+      try {
+        res = reviewsFetch ? await reviewsFetch : await window.SarahLive.fetchTenantReviews(companyId, { limit: 1, silent: true });
+      } catch (err) {
+        res = { error: err?.message || 'Reviews could not load' };
+      }
       if (paintSeq !== tenantReviewsPaintSeq) return;
       if (res.error) {
         mount.classList.remove('company-reviews-block--refreshing');
@@ -20995,32 +21120,10 @@ async function paintCompanyReviews(companyId, { soft = false, force = false } = 
     const reviews = Array.isArray(pack.reviews) ? pack.reviews : [];
     const latest = reviews[0] || null;
     applyTenantReviewStatsToCompany(companyId, stats);
-    const signedIn = Boolean(window.SarahLive?.isSignedIn?.());
     const totalReviews = Number(pack.total ?? stats.reviewCount ?? reviews.length) || 0;
-    const composeBlock = signedIn
-      ? `<div class="tenant-review-compose-card">
-        <p class="company-section-lead">Rate this business and share your experience.</p>
-        <div id="tenantReviewStarPicker">${renderTenantStarIcons(tenantReviewsUi.draftRating || 0, { interactive: true })}</div>
-        <textarea id="tenantReviewBody" class="tenant-review-body-input" rows="3" placeholder="What was great? What could be better?" maxlength="2000"></textarea>
-        <div class="tenant-review-compose-actions">
-          <button type="button" class="btn btn-primary" id="tenantReviewSubmit">Post review</button>
-          <button type="button" class="btn btn-secondary" id="tenantReviewViewAll">View reviews</button>
-        </div>
-      </div>`
-      : `<p class="company-section-lead">Sign in to leave a star rating and comment.</p>
-       <button type="button" class="btn btn-secondary tenant-review-view-all-standalone" id="tenantReviewViewAll">View reviews</button>`;
     clearCompanyReviewsFetchError(mount);
-    mount.innerHTML = `
-    <h2>Reviews</h2>
-    <div class="company-reviews-summary">
-      ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : '<span class="company-reviews-score">—</span>'}
-      <span class="company-reviews-count">${escapeHtml(String(totalReviews))} review${totalReviews === 1 ? '' : 's'}</span>
-    </div>
-    ${composeBlock}
-    <div class="tenant-review-list tenant-review-list--preview">
-      ${latest ? renderTenantReviewCard(latest, { companyId }) : '<p class="company-reviews-empty">No reviews yet — be the first to share your experience.</p>'}
-      ${totalReviews > 1 ? `<p class="company-reviews-more-hint"><button type="button" class="profile-link-btn" data-open-company-reviews="${escapeHtml(companyId)}">See all ${escapeHtml(String(totalReviews))} reviews</button></p>` : ''}
-    </div>`;
+    mount.innerHTML = companyReviewsSectionInnerHtml(companyId, stats, latest, totalReviews, { loading: false });
+    mount.dataset.reviewsPrimed = '0';
     mount.dataset.reviewsCompanyId = cid;
     mount.dataset.reviewsReady = '1';
     mount.classList.remove('company-reviews-block--refreshing');
@@ -21406,6 +21509,15 @@ async function renderCompanyDetail(companyId) {
   if (isCompanyDetailRendered(detailCompanyId)) {
     if (discoverLiveActive() && companyId) await fetchLiveDiscoverCompanyDetail(companyId);
     patchCompanyDetailLiveFields(detailCompanyId);
+    const reviewsMountEarly = document.getElementById('companyReviewsMount');
+    if (
+      reviewsMountEarly &&
+      (reviewsMountEarly.dataset.reviewsCompanyId !== detailCompanyId ||
+        reviewsMountEarly.dataset.reviewsReady !== '1' ||
+        !reviewsMountEarly.querySelector('h2'))
+    ) {
+      void paintCompanyReviews(detailCompanyId, { force: true });
+    }
     return;
   }
   let company = discoverFind(companyId);
@@ -21497,19 +21609,15 @@ async function renderCompanyDetail(companyId) {
     })
     .join('');
 
-  if (discoverLiveActive() && window.SarahLive?.isSignedIn?.()) {
-    await ensureLiveConnectionsLoaded();
-    void refreshCompanyFollowerCountFromServer(company.id);
+  let reviewsFetch = null;
+  if (discoverLiveActive() && window.SarahLive?.fetchTenantReviews) {
+    reviewsFetch = window.SarahLive.fetchTenantReviews(company.id, { limit: 1, silent: true });
   }
   const following = isCompanyFollowed(company.id);
   const subbed = isOrgSubscribedSub01(company.id);
 
   root.dataset.companyId = detailCompanyId;
-  const reviewsMount = document.getElementById('companyReviewsMount');
-  if (reviewsMount && reviewsMount.dataset.reviewsCompanyId !== detailCompanyId) {
-    reviewsMount.dataset.reviewsReady = '0';
-    reviewsMount.dataset.reviewsCompanyId = '';
-  }
+  root.dataset.companyDetailVersion = COMPANY_DETAIL_SHELL_VERSION;
 
   root.innerHTML = `
     <div class="company-hero">
@@ -21545,7 +21653,7 @@ async function renderCompanyDetail(companyId) {
 
       <button type="button" class="company-chat-sarah" data-chat-company="${escapeHtml(company.id)}">Chat With Sarah</button>
 
-      <section class="company-block company-section company-reviews-block" id="companyReviewsMount" data-reviews-company-id="" data-reviews-ready="0"></section>
+      <section class="company-block company-section company-reviews-block" id="companyReviewsMount" data-reviews-company-id="${escapeHtml(detailCompanyId)}" data-reviews-ready="0" data-reviews-primed="1">${companyReviewsInitialMarkup(detailCompanyId, company)}</section>
 
       <section class="company-block company-section company-block--description">
         <h2>Description</h2>
@@ -21674,7 +21782,18 @@ async function renderCompanyDetail(companyId) {
     btn?.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
   });
 
-  void paintCompanyReviews(company.id);
+  bindTenantReviewInteractions(root.querySelector('#companyReviewsMount'), company.id);
+  root.querySelectorAll('#tenantReviewViewAll, [data-open-company-reviews]').forEach((btn) => {
+    btn.addEventListener('click', () => openCompanyReviewsPage(company.id));
+  });
+  if (discoverLiveActive() && window.SarahLive?.isSignedIn?.()) {
+    void ensureLiveConnectionsLoaded().then(() => {
+      void refreshCompanyFollowerCountFromServer(company.id);
+      const followBtn = root.querySelector('[data-follow-company]');
+      if (followBtn) paintFollowButton(followBtn, isCompanyFollowed(company.id));
+    });
+  }
+  void paintCompanyReviews(company.id, { reviewsFetch });
 }
 
 function syncUserAvatars() {
@@ -21746,6 +21865,31 @@ function renderProfileStatusPosts() {
   wireFeedEngageButtons(host);
 }
 
+function prefetchStatusFeedMedia(posts, { limit = 96 } = {}) {
+  if (typeof Image === 'undefined') return;
+  const seen = new Set();
+  const batch = (posts || []).slice(0, limit);
+  for (const p of batch) {
+    const rawMedia = p?.video || p?.image;
+    if (rawMedia) {
+      const src = resolveFeedMediaSrc(rawMedia) || prototypeAsset(rawMedia);
+      if (src && !seen.has(src)) {
+        seen.add(src);
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = src;
+      }
+    }
+    const av = resolveFeedPostAvatarSrc(p);
+    if (av && !seen.has(av)) {
+      seen.add(av);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = av;
+    }
+  }
+}
+
 function renderStatusPage() {
   syncSarahTimeGreetings();
 
@@ -21799,9 +21943,10 @@ function renderStatusPage() {
       if (canSoftUpdate) {
         refreshStatusFeedEngagementInPlace(merged);
       } else {
+        if (!q && merged.length) prefetchStatusFeedMedia(merged);
         feedHost.dataset.feedFingerprint = fingerprint;
         feedHost.innerHTML = merged.length
-          ? merged.map((p, i) => renderFeedCard(p, { feedIndex: i })).join('')
+          ? merged.map((p, i) => renderFeedCard(p, { feedIndex: i, priorityLoad: true })).join('')
           : '<p class="feed-empty-search">No posts yet. Follow people or businesses, or check back soon.</p>';
         wireFeedEngageButtons(feedHost);
       }
