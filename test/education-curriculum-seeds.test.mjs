@@ -6,7 +6,7 @@ import {
 } from "../services/education/curriculumStore.js";
 
 const all = listCurricula();
-assert.ok(all.length >= 11, "expected multi-country curriculum seeds including US, AE, CN, SG, MY, AU");
+assert.ok(all.length >= 13, "expected curriculum seeds for all catalog markets incl. CA, ZW");
 
 const za = listCurriculaForCountry("ZA");
 const inn = listCurriculaForCountry("IN");
@@ -25,6 +25,8 @@ assert.equal(cn.length, 1);
 assert.equal(listCurriculaForCountry("SG").length, 1);
 assert.equal(listCurriculaForCountry("MY").length, 1);
 assert.equal(listCurriculaForCountry("AU").length, 1);
+assert.equal(listCurriculaForCountry("CA").length, 1);
+assert.equal(listCurriculaForCountry("ZW").length, 1);
 
 const maths = searchCurriculumNodes({ curriculumId: "cbse-in-2024", limit: 2 });
 assert.ok(maths.length >= 1);

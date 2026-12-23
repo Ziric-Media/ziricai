@@ -72,6 +72,8 @@ const CURRICULUM_SEED_FILES = [
     "data/education/moe-sg-g8-science-v0.json",
     "data/education/kssr-my-g9-science-v0.json",
     "data/education/acara-au-g9-science-v0.json",
+    "data/education/provincial-ca-g9-science-v0.json",
+    "data/education/zimsec-zw-g9-science-v0.json",
 ];
 
 export function bootstrapAllCurriculumSeeds() {

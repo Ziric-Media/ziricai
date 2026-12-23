@@ -6716,6 +6716,1070 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       "country": "AU",
       "marketCountry": "AU"
     }
+  ],
+  "CA": [
+    {
+      "id": "tim-hortons-ca",
+      "companyId": "tim-hortons-ca",
+      "name": "Tim Hortons",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "coffee",
+        "donuts",
+        "breakfast",
+        "canada",
+        "tim hortons"
+      ],
+      "categoryLabel": "Coffee · Tims",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "th-double",
+          "name": "Double-Double",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Popular coffee order."
+        },
+        {
+          "id": "th-timbits",
+          "name": "Timbits",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Bite-sized donuts."
+        },
+        {
+          "id": "th-breakfast",
+          "name": "Breakfast wraps",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Morning sandwiches and wraps."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Canada",
+      "contact": {
+        "website": "https://www.timhortons.ca"
+      },
+      "description": "Tim Hortons is a Canadian coffee and QSR chain. Menus and Rewards on timhortons.ca. Sarah helps with menu questions — confirm prices locally.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "CA",
+      "marketCountry": "CA"
+    },
+    {
+      "id": "rbc-ca",
+      "companyId": "rbc-ca",
+      "name": "RBC Royal Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "mortgage",
+        "credit card",
+        "canada",
+        "rbc royal bank"
+      ],
+      "categoryLabel": "Bank · RBC Mobile",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "rb-chequing",
+          "name": "Chequing accounts",
+          "price": "see rbcroyalbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Everyday banking packages."
+        },
+        {
+          "id": "rb-mortgage",
+          "name": "Mortgages",
+          "price": "see rbcroyalbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home financing information."
+        },
+        {
+          "id": "rb-avion",
+          "name": "Avion Rewards cards",
+          "price": "see rbcroyalbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Travel rewards credit cards."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Canada",
+      "contact": {
+        "website": "https://www.rbcroyalbank.com"
+      },
+      "description": "Royal Bank of Canada offers personal and business banking. Sarah shares public product families — not financial advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "CA",
+      "marketCountry": "CA"
+    },
+    {
+      "id": "rogers-ca",
+      "companyId": "rogers-ca",
+      "name": "Rogers",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "ignite",
+        "5g",
+        "canada",
+        "rogers"
+      ],
+      "categoryLabel": "Mobile · Ignite",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "rg-wireless",
+          "name": "Wireless plans",
+          "price": "from rogers.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Phone and data plans."
+        },
+        {
+          "id": "rg-ignite",
+          "name": "Ignite Internet",
+          "price": "from rogers.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home broadband."
+        },
+        {
+          "id": "rg-roam",
+          "name": "Roaming add-ons",
+          "price": "from rogers.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "US and international travel packs."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Canada",
+      "contact": {
+        "website": "https://www.rogers.com"
+      },
+      "description": "Rogers provides mobile and home connectivity across Canada. Plans on rogers.com and the MyRogers app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "CA",
+      "marketCountry": "CA"
+    },
+    {
+      "id": "loblaws-ca",
+      "companyId": "loblaws-ca",
+      "name": "Loblaws",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "pc express",
+        "delivery",
+        "canada",
+        "loblaws"
+      ],
+      "categoryLabel": "Grocery · PC Express",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "lb-pc",
+          "name": "PC Optimum",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Loyalty points programme."
+        },
+        {
+          "id": "lb-express",
+          "name": "PC Express",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Grocery pickup and delivery."
+        },
+        {
+          "id": "lb-private",
+          "name": "PC brands",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "President's Choice product lines."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Canada",
+      "contact": {
+        "website": "https://www.loblaws.ca"
+      },
+      "description": "Loblaws banner stores offer grocery in-store and online via PC Express. Sarah helps with services from public info.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "CA",
+      "marketCountry": "CA"
+    },
+    {
+      "id": "air-canada-ca",
+      "companyId": "air-canada-ca",
+      "name": "Air Canada",
+      "categories": [
+        "hotels"
+      ],
+      "tags": [
+        "airline",
+        "aeroplan",
+        "travel",
+        "canada",
+        "air canada"
+      ],
+      "categoryLabel": "Airline · Aeroplan",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ac-economy",
+          "name": "Economy",
+          "price": "from aircanada.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Standard cabin fares."
+        },
+        {
+          "id": "ac-aeroplan",
+          "name": "Aeroplan",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Points earn and redemption."
+        },
+        {
+          "id": "ac-upgrade",
+          "name": "Upgrades",
+          "price": "offer dependent",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Upgrade offers when available."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Canada",
+      "contact": {
+        "website": "https://www.aircanada.com"
+      },
+      "description": "Air Canada is Canada's largest airline with Aeroplan rewards. Booking on aircanada.com.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "CA",
+      "marketCountry": "CA"
+    },
+    {
+      "id": "canadian-tire-ca",
+      "companyId": "canadian-tire-ca",
+      "name": "Canadian Tire",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "retail",
+        "automotive",
+        "triangle",
+        "canada",
+        "canadian tire"
+      ],
+      "categoryLabel": "Retail · Triangle Rewards",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ct-auto",
+          "name": "Automotive",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Tires, parts, and service booking."
+        },
+        {
+          "id": "ct-triangle",
+          "name": "Triangle Rewards",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Loyalty at Canadian Tire group stores."
+        },
+        {
+          "id": "ct-sport",
+          "name": "SportChek",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Sporting goods via group banners."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Canada",
+      "contact": {
+        "website": "https://www.canadiantire.ca"
+      },
+      "description": "Canadian Tire sells automotive, hardware, and sporting goods with Triangle Rewards. Sarah navigates departments from canadiantire.ca.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "CA",
+      "marketCountry": "CA"
+    }
+  ],
+  "ZW": [
+    {
+      "id": "econet-zw",
+      "companyId": "econet-zw",
+      "name": "Econet Wireless",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "ecocash",
+        "data",
+        "zimbabwe",
+        "econet wireless"
+      ],
+      "categoryLabel": "Mobile · EcoCash",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ec-data",
+          "name": "Data bundles",
+          "price": "from econet.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Daily and monthly data."
+        },
+        {
+          "id": "ec-ecocash",
+          "name": "EcoCash",
+          "price": "tariff schedule",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Send money and pay bills."
+        },
+        {
+          "id": "ec-roam",
+          "name": "Roaming",
+          "price": "from econet.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Travel bundles where offered."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Zimbabwe",
+      "contact": {
+        "website": "https://www.econet.co.zw"
+      },
+      "description": "Econet provides mobile connectivity and EcoCash payments in Zimbabwe. Sarah explains services from econet.co.zw — transactions via EcoCash channels.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "ZW",
+      "marketCountry": "ZW"
+    },
+    {
+      "id": "cbz-zw",
+      "companyId": "cbz-zw",
+      "name": "CBZ Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "nrt",
+        "cards",
+        "zimbabwe",
+        "cbz bank"
+      ],
+      "categoryLabel": "Bank · Digital",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "cb-account",
+          "name": "Bank accounts",
+          "price": "see cbzbank.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Individual and business accounts."
+        },
+        {
+          "id": "cb-loans",
+          "name": "Loans",
+          "price": "see cbzbank.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Personal and SME loan info."
+        },
+        {
+          "id": "cb-digital",
+          "name": "Digital banking",
+          "price": "service",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Online and mobile transfers."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Zimbabwe",
+      "contact": {
+        "website": "https://www.cbzbank.co.zw"
+      },
+      "description": "CBZ Bank offers retail banking in Zimbabwe. Sarah shares public product summaries — refer to branch for financial advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "ZW",
+      "marketCountry": "ZW"
+    },
+    {
+      "id": "picknpay-zw",
+      "companyId": "picknpay-zw",
+      "name": "Pick n Pay Zimbabwe",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "supermarket",
+        "zimbabwe",
+        "pick n pay zimbabwe"
+      ],
+      "categoryLabel": "Supermarket · Groceries",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "pn-grocery",
+          "name": "Groceries",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fresh and packaged foods."
+        },
+        {
+          "id": "pn-household",
+          "name": "Household",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Cleaning and personal care."
+        },
+        {
+          "id": "pn-promo",
+          "name": "Promotions",
+          "price": "promotional",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Weekly special offers."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Zimbabwe",
+      "contact": {
+        "website": "https://www.picknpay.co.zw"
+      },
+      "description": "Pick n Pay Zimbabwe operates retail stores nationwide. Sarah helps with store services and promotions from public information.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "ZW",
+      "marketCountry": "ZW"
+    },
+    {
+      "id": "chicken-inn-zw",
+      "companyId": "chicken-inn-zw",
+      "name": "Chicken Inn Zimbabwe",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "chicken",
+        "fast food",
+        "zimbabwe",
+        "chicken inn zimbabwe"
+      ],
+      "categoryLabel": "Chicken · Fast food",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ci-meal",
+          "name": "Chicken meals",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Combo plates and sides."
+        },
+        {
+          "id": "ci-burger",
+          "name": "Burgers",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Chicken burgers and wraps."
+        },
+        {
+          "id": "ci-chips",
+          "name": "Chips & sides",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Sides and beverages."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Zimbabwe",
+      "contact": {
+        "website": "https://www.chickeninn.co.zw"
+      },
+      "description": "Chicken Inn serves QSR chicken meals across Zimbabwe. Sarah helps with menu navigation — confirm local prices.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "ZW",
+      "marketCountry": "ZW"
+    },
+    {
+      "id": "telone-zw",
+      "companyId": "telone-zw",
+      "name": "TelOne",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "broadband",
+        "fibre",
+        "adsl",
+        "zimbabwe",
+        "telone"
+      ],
+      "categoryLabel": "Broadband · Fibre",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "to-fibre",
+          "name": "Fibre packages",
+          "price": "from telone.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home fibre speeds."
+        },
+        {
+          "id": "to-adsl",
+          "name": "ADSL",
+          "price": "from telone.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Copper broadband where available."
+        },
+        {
+          "id": "to-voice",
+          "name": "Voice",
+          "price": "from telone.co.zw",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fixed-line voice services."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Zimbabwe",
+      "contact": {
+        "website": "https://www.telone.co.zw"
+      },
+      "description": "TelOne provides fixed-line and internet services in Zimbabwe. Sarah outlines product families from telone.co.zw.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "ZW",
+      "marketCountry": "ZW"
+    },
+    {
+      "id": "ok-zw",
+      "companyId": "ok-zw",
+      "name": "OK Zimbabwe",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "retail",
+        "grocery",
+        "zimbabwe",
+        "ok zimbabwe"
+      ],
+      "categoryLabel": "Retail · OK stores",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ok-grocery",
+          "name": "Groceries",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Staples and household."
+        },
+        {
+          "id": "ok-general",
+          "name": "General merchandise",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home and seasonal goods."
+        },
+        {
+          "id": "ok-bakery",
+          "name": "Bakery",
+          "price": "from menu board",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "In-store bakery where offered."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Zimbabwe",
+      "contact": {
+        "website": "https://www.okzimbabwe.co.zw"
+      },
+      "description": "OK Zimbabwe operates OK stores with grocery and general merchandise. Sarah helps shoppers understand departments from public store info.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "ZW",
+      "marketCountry": "ZW"
+    }
   ]
 };
 window.DISCOVER_SA_NATIONAL_BRANDS = window.DISCOVER_MARKET_NATIONAL_BRANDS.ZA || [];
