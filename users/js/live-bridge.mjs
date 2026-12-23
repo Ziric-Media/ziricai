@@ -1043,6 +1043,15 @@ export async function createPersonalSarahTask(body = {}) {
   return { task: res.data?.task };
 }
 
+export async function fetchEducationMarketOptions(countryCode) {
+  const cc = String(countryCode || getConsumerMarketCountryCode() || 'ZA').slice(0, 4);
+  const res = await apiRequest(`/api/platform/education/market-options?country=${encodeURIComponent(cc)}`, {
+    silent: true,
+  });
+  if (res.error) return res;
+  return { options: res.data?.options || res.options, status: res.status };
+}
+
 export async function fetchLearnerProfile() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -2669,6 +2678,7 @@ function mountPublicApi() {
     fetchPersonalSarahTasks,
     createPersonalSarahTask,
     fetchLearnerProfile,
+    fetchEducationMarketOptions,
     saveLearnerProfile,
     fetchLearningSessions,
     fetchLearningSession,

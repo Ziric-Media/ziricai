@@ -133,3 +133,36 @@ export function gradeBandHintsForMarket(countryCode, educationLevel) {
 export function formatEducationLevelLabel(level) {
     return EDUCATION_LEVEL_LABELS[String(level || "").toLowerCase()] || "Learning";
 }
+
+/**
+ * @param {string|null|undefined} countryCode
+ * @param {string|null|undefined} educationLevel
+ */
+export function gradeBandsForEducationLevel(countryCode, educationLevel) {
+    return gradeBandHintsForMarket(countryCode, educationLevel);
+}
+
+/**
+ * Options for Sarah Learning profile UI and APIs.
+ * @param {string|null|undefined} countryCode
+ */
+export function getEducationMarketOptions(countryCode) {
+    const market = normalizeCountryCode(countryCode) || "ZA";
+    const edu = educationMarketForCountry(market);
+    const levels = (edu.levels || ["primary", "secondary", "college", "university"]).map((id) => ({
+        id,
+        label: formatEducationLevelLabel(id),
+        gradeBands: gradeBandsForEducationLevel(market, id),
+    }));
+    return {
+        marketCountry: market,
+        marketName: countryNameForCode(market) || market,
+        defaultCurriculumId: edu.defaultCurriculumId,
+        curriculumLabel: edu.label,
+        levels,
+        curricula: levels.map(() => ({
+            curriculumId: edu.defaultCurriculumId,
+            label: edu.label,
+        })),
+    };
+}

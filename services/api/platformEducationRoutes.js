@@ -3,14 +3,22 @@
  */
 import {
     listCurricula,
+    listCurriculaForCountry,
     getCurriculum,
     searchCurriculumNodes,
     getCurriculumNode,
 } from "../education/curriculumStore.js";
+import { getEducationMarketOptions } from "../education/educationMarketCatalog.js";
 
 export function mountPlatformEducationRoutes(app) {
-    app.get("/api/platform/education/curricula", (_req, res) => {
-        res.json({ curricula: listCurricula() });
+    app.get("/api/platform/education/curricula", (req, res) => {
+        const country = String(req.query?.country || "").slice(0, 4);
+        res.json({ curricula: country ? listCurriculaForCountry(country) : listCurricula() });
+    });
+
+    app.get("/api/platform/education/market-options", (req, res) => {
+        const country = String(req.query?.country || "ZA").slice(0, 4);
+        res.json({ options: getEducationMarketOptions(country) });
     });
 
     app.get("/api/platform/education/curricula/:curriculumId", (req, res) => {

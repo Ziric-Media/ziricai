@@ -18,6 +18,10 @@ let lessonList = [];
 let lessonListLoading = false;
 let learnSending = false;
 let composeBound = false;
+/** @type {object|null} */
+let learnerProfile = null;
+/** @type {object|null} */
+let marketEduOptions = null;
 
 const WELCOME_ASSISTANT =
   "Hi — I'm Sarah, your tutor. Tell me what you're working on, or share your assignment. I'll teach at your level and check that you understand along the way.";
@@ -104,6 +108,41 @@ function composeStackHtml() {
       </div>`;
 }
 
+function learnerProfileSetupHtml() {
+  const opts = marketEduOptions?.options || marketEduOptions || null;
+  if (!opts) {
+    return `<section class="sl-learner-setup sl-learner-setup--loading"><p class="st-lead">Loading your learning profile…</p></section>`;
+  }
+  const level = learnerProfile?.educationLevel || 'secondary';
+  const grade = learnerProfile?.gradeBand || '';
+  const levelRows = (opts.levels || [])
+    .map(
+      (l) =>
+        `<option value="${esc(l.id)}"${l.id === level ? ' selected' : ''}>${esc(l.label)}</option>`
+    )
+    .join('');
+  const levelDef = (opts.levels || []).find((l) => l.id === level) || opts.levels?.[1] || opts.levels?.[0];
+  const gradeBands = levelDef?.gradeBands || [];
+  const gradeOpts = gradeBands
+    .map((g) => `<option value="${esc(g)}"${g === grade ? ' selected' : ''}>${esc(g)}</option>`)
+    .join('');
+  const curriculum = learnerProfile?.curriculumLabel || opts.curriculumLabel || '';
+  return `
+    <section class="sl-learner-setup" id="slLearnerSetup">
+      <h3 class="sl-learner-setup-title">Your level & curriculum</h3>
+      <p class="st-lead">${esc(opts.marketName || '')} · ${esc(curriculum)}</p>
+      <div class="sl-learner-setup-grid">
+        <label class="st-field"><span>School level</span>
+          <select id="slLearnerLevel">${levelRows}</select>
+        </label>
+        <label class="st-field"><span>Grade / year</span>
+          <select id="slLearnerGrade">${gradeOpts || `<option value="">Select</option>`}</select>
+        </label>
+      </div>
+      <button type="button" class="ms-link-btn" id="slLearnerProfileSave">Save learning profile</button>
+    </section>`;
+}
+
 function lessonsHomeHtml() {
   const items = lessonListLoading
     ? '<p class="sl-lessons-status">Loading your lessons…</p>'
@@ -128,6 +167,7 @@ function lessonsHomeHtml() {
       : '<p class="sl-lessons-empty">No lessons yet. Start one below — Sarah saves each conversation so you can continue anytime.</p>';
   return `
     <div class="sl-lessons-home">
+      ${learnerProfileSetupHtml()}
       <header class="sl-hero sl-hero--lessons">
         <h2 class="st-title">Your lessons</h2>
         <p class="st-lead">Each chat with Sarah is saved as a lesson. Pick one to continue, or start fresh.</p>
@@ -156,7 +196,34 @@ function lessonShellHtml() {
     </div>`;
 }
 
+function refreshGradeSelectForLevel() {
+  const opts = marketEduOptions?.options || marketEduOptions;
+  const levelSel = document.getElementById('slLearnerLevel');
+  const gradeSel = document.getElementById('slLearnerGrade');
+  if (!opts || !levelSel || !gradeSel) return;
+  const levelDef = (opts.levels || []).find((l) => l.id === levelSel.value) || opts.levels?.[0];
+  const bands = levelDef?.gradeBands || [];
+  gradeSel.innerHTML = bands.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+}
+
 function bindLessonsHome(el) {
+  el.querySelector('#slLearnerLevel')?.addEventListener('change', refreshGradeSelectForLevel);
+  el.querySelector('#slLearnerProfileSave')?.addEventListener('click', async () => {
+    const level = document.getElementById('slLearnerLevel')?.value || 'secondary';
+    const grade = document.getElementById('slLearnerGrade')?.value || '';
+    const opts = marketEduOptions?.options || marketEduOptions;
+    const res = await hooks.saveProfile?.({
+      educationLevel: level,
+      gradeBand: grade,
+      curriculumId: opts?.defaultCurriculumId,
+      curriculumLabel: opts?.curriculumLabel,
+    });
+    if (res?.error) hooks.toast?.(res.error);
+    else {
+      learnerProfile = res?.profile || learnerProfile;
+      hooks.toast?.('Learning profile saved.');
+    }
+  });
   el.querySelector('#slStartNewLesson')?.addEventListener('click', () => void startNewLesson());
   el.querySelectorAll('[data-sl-lesson-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -256,8 +323,21 @@ function bindLessonShell(el) {
   bindLearningThreadHandlers();
 }
 
+async function loadLearnerProfileSetup() {
+  const market = window.SarahLive?.getConsumerMarketCountryCode?.() || 'ZA';
+  const [optRes, profRes] = await Promise.all([
+    hooks.fetchEducationMarketOptions?.(market),
+    hooks.fetchLearnerProfile?.(),
+  ]);
+  if (optRes?.options) marketEduOptions = optRes;
+  else if (optRes?.data?.options) marketEduOptions = { options: optRes.data.options };
+  else marketEduOptions = optRes?.error ? null : optRes;
+  learnerProfile = profRes?.profile || profRes?.data?.profile || null;
+}
+
 async function loadLessonsList() {
   lessonListLoading = true;
+  void loadLearnerProfileSetup().then(() => paintHomeShell());
   paintHomeShell();
   const res = await hooks.fetchLessons?.();
   lessonListLoading = false;

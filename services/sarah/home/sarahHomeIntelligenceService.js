@@ -21,6 +21,7 @@ import {
     formatEducationLevelLabel,
     gradeBandHintsForMarket,
 } from "../../education/educationMarketCatalog.js";
+import { searchCurriculumNodes } from "../../education/curriculumStore.js";
 import { searchDiscoverCompanies } from "../../users/businessDirectoryService.js";
 
 const MAX_CARDS = 4;
@@ -304,6 +305,12 @@ function buildFixedChatHomePanels(ctx) {
     const recentLearning = ctx.learningSessions[0];
     const curriculumId =
         ctx.learnerProfile?.curriculumId || defaultCurriculumIdForCountry(market, level);
+    const sampleNodes = searchCurriculumNodes({
+        curriculumId,
+        educationLevel: level,
+        gradeBand: grade || undefined,
+        limit: 3,
+    });
     const learnLines = [
         `${formatEducationLevelLabel(level)} · ${grade || gradeBandHintsForMarket(market, level)[0]}`,
         `Curriculum: ${eduMarket.label}`,
@@ -312,8 +319,10 @@ function buildFixedChatHomePanels(ctx) {
             : recentLearning
               ? `Last session: ${recentLearning.topic || recentLearning.subject || "practice"}`
               : "Start Sarah Learn from a topic you choose",
-        "Primary, high school, college & university levels supported",
     ];
+    for (const n of sampleNodes) {
+        learnLines.push(`Topic ready: ${n.title || n.topic}`);
+    }
     const learningCard = {
         id: "home_panel_learning",
         title: "Sarah Learning",

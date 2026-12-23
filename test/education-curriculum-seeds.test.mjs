@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import {
+    listCurricula,
+    listCurriculaForCountry,
+    searchCurriculumNodes,
+} from "../services/education/curriculumStore.js";
+
+const all = listCurricula();
+assert.ok(all.length >= 5, "expected multi-country curriculum seeds");
+
+const za = listCurriculaForCountry("ZA");
+const inn = listCurriculaForCountry("IN");
+const ng = listCurriculaForCountry("NG");
+const gb = listCurriculaForCountry("GB");
+assert.equal(za.length, 1);
+assert.equal(inn.length, 1);
+assert.equal(ng.length, 1);
+assert.equal(gb.length, 1);
+
+const maths = searchCurriculumNodes({ curriculumId: "cbse-in-2024", limit: 2 });
+assert.ok(maths.length >= 1);
+assert.match(maths[0].nodeId, /^cbse-in-2024:/);
+
+console.log("education-curriculum-seeds.test.mjs: ok", all.map((c) => c.curriculumId).join(", "));

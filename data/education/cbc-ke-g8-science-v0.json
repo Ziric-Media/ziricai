@@ -1,0 +1,50 @@
+{
+  "curriculumId": "cbc-ke-2024",
+  "title": "CBC Integrated Science — Grade 8 (pilot seed)",
+  "country": "KE",
+  "authority": "Kenya Institute of Curriculum Development (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "8",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "cbc-ke-2024:G8:science:living_things",
+      "subject": "Integrated Science",
+      "topic": "Classification of living things",
+      "title": "Classification",
+      "learningObjectives": [
+        "Use kingdom-level classification.",
+        "Construct dichotomous keys for local examples.",
+        "Relate adaptations to environment."
+      ],
+      "assessmentHints": "CBC competency focus; practical examples from Kenya."
+    },
+    {
+      "nodeId": "cbc-ke-2024:G8:science:acids_bases",
+      "subject": "Integrated Science",
+      "topic": "Acids and bases",
+      "title": "Acids, bases and indicators",
+      "learningObjectives": [
+        "Identify acids and bases from pH or indicators.",
+        "Describe neutralisation in everyday contexts.",
+        "State safety when handling household chemicals."
+      ],
+      "assessmentHints": "Link to agriculture and water treatment where relevant."
+    },
+    {
+      "nodeId": "cbc-ke-2024:G8:science:maps_climate",
+      "subject": "Geography crossover",
+      "topic": "Weather and climate",
+      "title": "Weather observations",
+      "learningObjectives": [
+        "Read simple weather instruments.",
+        "Interpret rainfall and temperature graphs.",
+        "Explain seasons in East Africa."
+      ],
+      "assessmentHints": "Use local station data when available."
+    }
+  ]
+}

@@ -60,17 +60,44 @@ export function bootstrapCurriculumFromSeed(relPath = "data/education/caps-za-g1
     return { ok: true, curriculumId, nodeCount: seed.nodes?.length || 0 };
 }
 
-bootstrapCurriculumFromSeed();
+const CURRICULUM_SEED_FILES = [
+    "data/education/caps-za-g10-life-sciences-v0.json",
+    "data/education/cbse-in-g9-maths-v0.json",
+    "data/education/waec-ng-jss3-science-v0.json",
+    "data/education/gcse-uk-g10-combined-v0.json",
+    "data/education/cbc-ke-g8-science-v0.json",
+];
+
+export function bootstrapAllCurriculumSeeds() {
+    memoryCurricula.clear();
+    memoryNodes.clear();
+    const results = [];
+    for (const rel of CURRICULUM_SEED_FILES) {
+        results.push(bootstrapCurriculumFromSeed(rel));
+    }
+    return results;
+}
+
+bootstrapAllCurriculumSeeds();
 
 export function listCurricula() {
     return [...memoryCurricula.values()].map((c) => ({
         curriculumId: c.curriculumId,
         title: c.title,
+        country: c.country || null,
         educationLevel: c.educationLevel,
         gradeBand: c.gradeBand,
         version: c.version,
         reviewStatus: c.reviewStatus,
     }));
+}
+
+/** @param {string|null|undefined} countryCode */
+export function listCurriculaForCountry(countryCode) {
+    const code = String(countryCode || "").toUpperCase();
+    const all = listCurricula();
+    if (!code) return all;
+    return all.filter((c) => String(c.country || "").toUpperCase() === code);
 }
 
 export function getCurriculum(curriculumId) {
@@ -89,9 +116,11 @@ export function searchCurriculumNodes(opts = {}) {
     const subject = String(opts.subject || "").trim().toLowerCase();
     const educationLevel = opts.educationLevel ? String(opts.educationLevel).toLowerCase() : null;
     const gradeBand = opts.gradeBand ? String(opts.gradeBand) : null;
+    const curriculumId = opts.curriculumId ? String(opts.curriculumId).trim() : null;
     const limit = Math.min(Math.max(Number(opts.limit) || 12, 1), 40);
     const out = [];
     for (const node of memoryNodes.values()) {
+        if (curriculumId && node.curriculumId !== curriculumId) continue;
         if (educationLevel && String(node.educationLevel || "").toLowerCase() !== educationLevel) continue;
         if (gradeBand && String(node.gradeBand || "") !== gradeBand) continue;
         if (subject && !String(node.subject || "").toLowerCase().includes(subject)) continue;
@@ -119,11 +148,9 @@ export function formatCurriculumBlockForPrompt(node) {
     return `Curriculum alignment (${node.curriculumId}, ${node.title}):
 Learning objectives:
 ${objectives}
-Assessment guidance: ${node.assessmentHints || "Grade-appropriate CAPS-style responses."}`;
+Assessment guidance: ${node.assessmentHints || "Grade-appropriate responses for the learner curriculum."}`;
 }
 
 export function __resetCurriculumStoreForTests() {
-    memoryCurricula.clear();
-    memoryNodes.clear();
-    bootstrapCurriculumFromSeed();
+    bootstrapAllCurriculumSeeds();
 }

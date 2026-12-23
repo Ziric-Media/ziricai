@@ -45,6 +45,7 @@ export const ROUTE_CATALOG = [
     { method: "POST", path: "/api/personal-sarah/learning/sessions/:id/attempts", domain: "consumer", tenantScoped: false, description: "Sarah Learn practice attempt" },
     { method: "GET", path: "/api/personal-sarah/learning/progress", domain: "consumer", tenantScoped: false, description: "Sarah Learning progress" },
     { method: "GET", path: "/api/platform/education/curricula", domain: "consumer", tenantScoped: false, description: "Platform curriculum list (SL-03)" },
+    { method: "GET", path: "/api/platform/education/market-options", domain: "consumer", tenantScoped: false, description: "Education levels and grade bands by consumer country" },
     { method: "GET", path: "/api/platform/education/nodes/search", domain: "consumer", tenantScoped: false, description: "Platform curriculum node search" },
     { method: "GET", path: "/api/personal-sarah/deliverables", domain: "consumer", tenantScoped: false, description: "Sarah Document Studio PDF deliverables index" },
     { method: "GET", path: "/api/personal-sarah/deliverables/:id", domain: "consumer", tenantScoped: false, description: "Sarah Document Studio deliverable metadata" },

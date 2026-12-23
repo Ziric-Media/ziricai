@@ -137,7 +137,10 @@ function inferLearnerLevelHint(message, profile) {
     if (/\b(university|undergrad|postgrad|lecture|thesis|dissertation|b\.?sc|m\.?sc|mba)\b/i.test(hay)) {
         return "university — precise terminology, structured reasoning, cite methods where relevant";
     }
-    if (profile?.gradeBand) return `secondary Grade ${profile.gradeBand} — CAPS-aware explanations`;
+    if (profile?.gradeBand) {
+        const label = profile.curriculumLabel || profile.curriculumId || "local curriculum";
+        return `${profile.educationLevel || "secondary"} ${profile.gradeBand} — align to ${label}`;
+    }
     if (profile?.educationLevel === "university") return "university — rigorous but supportive";
     return "adaptive — infer level from the learner's first messages";
 }
@@ -151,6 +154,7 @@ export async function createLearningSession(uid, input = {}) {
         const hits = searchCurriculumNodes({
             q: topic,
             subject,
+            curriculumId: profile?.curriculumId,
             educationLevel: profile?.educationLevel || "secondary",
             gradeBand: profile?.gradeBand,
             limit: 1,
