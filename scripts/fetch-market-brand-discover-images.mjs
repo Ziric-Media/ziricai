@@ -17,6 +17,7 @@ import {
     discoverBrandLogoReady,
     websiteDomainFromBrand,
 } from "../services/discover/discoverBrandAssetPaths.js";
+import { fetchWebsiteCoverImageUrl } from "./lib/discoverBrandCoverFetch.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -111,11 +112,32 @@ async function fetchBrand(brand, assetSubdir, force, logosOnly) {
         console.warn("no domain", id);
     }
 
-    try {
-        await download(picsumCover(`${id}-cover-${brand.vertical}`), path.join(dir, `${id}-cover.jpg`));
-        console.log("cover", id);
-    } catch (e) {
-        console.warn("cover fail", id, e.message);
+    const coverPath = path.join(dir, `${id}-cover.jpg`);
+    let coverOk = false;
+    if (domain) {
+        const og = await fetchWebsiteCoverImageUrl(domain, brand.contact?.website);
+        if (og) {
+            try {
+                await download(og, coverPath);
+                const bytes = fs.statSync(coverPath).size;
+                if (bytes < 12_000) {
+                    console.warn("cover og too small", id, bytes);
+                } else {
+                    console.log("cover (og)", id);
+                    coverOk = true;
+                }
+            } catch (e) {
+                console.warn("cover og fail", id, e.message);
+            }
+        }
+    }
+    if (!coverOk) {
+        try {
+            await download(picsumCover(`${id}-cover-${brand.vertical}`), coverPath);
+            console.log("cover (picsum)", id);
+        } catch (e) {
+            console.warn("cover fail", id, e.message);
+        }
     }
 
     const productCount = Math.min(3, (brand.products || []).length || 3);

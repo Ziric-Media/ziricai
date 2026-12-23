@@ -2525,10 +2525,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Malls · Dubai destinations",
       "image": "assets/discover/ae-brands/emaar-malls-ae-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/ae-brands/emaar-malls-ae-logo.png",
       "gallery": [
         "assets/discover/ae-brands/emaar-malls-ae-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ae-brands/emaar-malls-ae-logo.png"
       ],
       "products": [
         {
@@ -2680,10 +2680,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "炸鸡 · 快餐",
       "image": "assets/discover/cn-brands/kfc-cn-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/cn-brands/kfc-cn-logo.png",
       "gallery": [
         "assets/discover/cn-brands/kfc-cn-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/cn-brands/kfc-cn-logo.png"
       ],
       "products": [
         {
@@ -3957,10 +3957,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Chicken · Fast food",
       "image": "assets/discover/ng-brands/chicken-republic-ng-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/ng-brands/chicken-republic-ng-logo.png",
       "gallery": [
         "assets/discover/ng-brands/chicken-republic-ng-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ng-brands/chicken-republic-ng-logo.png"
       ],
       "products": [
         {
@@ -4232,10 +4232,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Bank · Eazzy banking",
       "image": "assets/discover/ke-brands/equity-ke-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/ke-brands/equity-ke-logo.png",
       "gallery": [
         "assets/discover/ke-brands/equity-ke-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ke-brands/equity-ke-logo.png"
       ],
       "products": [
         {
@@ -4323,10 +4323,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Supermarket · Groceries",
       "image": "assets/discover/ke-brands/naivas-ke-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/ke-brands/naivas-ke-logo.png",
       "gallery": [
         "assets/discover/ke-brands/naivas-ke-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ke-brands/naivas-ke-logo.png"
       ],
       "products": [
         {
@@ -5604,10 +5604,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Chicken · Fast food",
       "image": "assets/discover/sg-brands/kfc-sg-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/sg-brands/kfc-sg-logo.png",
       "gallery": [
         "assets/discover/sg-brands/kfc-sg-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/sg-brands/kfc-sg-logo.png"
       ],
       "products": [
         {
@@ -7253,10 +7253,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Mobile · EcoCash",
       "image": "assets/discover/zw-brands/econet-zw-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/zw-brands/econet-zw-logo.png",
       "gallery": [
         "assets/discover/zw-brands/econet-zw-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/zw-brands/econet-zw-logo.png"
       ],
       "products": [
         {
@@ -7434,10 +7434,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Supermarket · Groceries",
       "image": "assets/discover/zw-brands/picknpay-zw-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/zw-brands/picknpay-zw-logo.png",
       "gallery": [
         "assets/discover/zw-brands/picknpay-zw-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/zw-brands/picknpay-zw-logo.png"
       ],
       "products": [
         {
@@ -7524,10 +7524,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       ],
       "categoryLabel": "Chicken · Fast food",
       "image": "assets/discover/zw-brands/chicken-inn-zw-cover.jpg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "imageFallback": "assets/discover/zw-brands/chicken-inn-zw-logo.png",
       "gallery": [
         "assets/discover/zw-brands/chicken-inn-zw-cover.jpg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/zw-brands/chicken-inn-zw-logo.png"
       ],
       "products": [
         {

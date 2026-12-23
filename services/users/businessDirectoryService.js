@@ -7,6 +7,7 @@
  */
 import { buildPilotSeedEntries } from "../network/pilotListings.js";
 import { buildAllMarketNationalBrandDirectoryEntries } from "../discover/marketNationalBrandCatalog.js";
+import { pickBestDiscoverCoverUrl } from "../discover/discoverMediaPriority.js";
 import { isHardBlockedFromPublicDirectory } from "../network/networkEligibility.js";
 import { deriveCategories, getCategories } from "../network/networkTaxonomy.js";
 import { hydrateSearchConfig } from "../network/searchConfigService.js";
@@ -188,22 +189,12 @@ function publicDiscoverProfileFields(entry) {
     };
 }
 
-const DISCOVER_PLACEHOLDER_COVER_RE = /market-placeholder-cover\.svg/i;
-
-function discoverCoverIsPlaceholder(url) {
-    const u = String(url || "").trim();
-    return !u || DISCOVER_PLACEHOLDER_COVER_RE.test(u);
-}
-
-/** Prefer tenant-uploaded gallery hero when cover is empty or a demo placeholder. */
 function resolveDiscoverCoverUrl(entry) {
-    const cover = entry?.coverUrl || null;
-    if (!discoverCoverIsPlaceholder(cover)) return cover;
-    for (const row of Array.isArray(entry?.gallery) ? entry.gallery : []) {
-        const u = row?.imageUrl || (typeof row === "string" ? row : null);
-        if (u && !discoverCoverIsPlaceholder(u)) return u;
-    }
-    return cover;
+    return pickBestDiscoverCoverUrl({
+        companyId: entry?.companyId,
+        coverUrl: entry?.coverUrl,
+        gallery: entry?.gallery,
+    });
 }
 
 /** Public card shape for Discover (never includes restricted/private fields). */

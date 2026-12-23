@@ -19939,13 +19939,22 @@ async function handleLiveUnsubscribe(companyId) {
   return true;
 }
 
-const DISCOVER_PLACEHOLDER_MEDIA_RE = /market-placeholder-(cover|logo)\.svg/i;
+function isDiscoverListingMediaUrl(url) {
+  return /\/api\/network\/v1\/listing-media\//i.test(String(url || ''));
+}
 
-function isWeakDiscoverHeroImage(url) {
+function isDiscoverDemoCoverUrl(url) {
   const u = String(url || '').trim();
   if (!u) return true;
-  if (DISCOVER_PLACEHOLDER_MEDIA_RE.test(u)) return true;
+  if (/market-placeholder-(cover|logo)\.svg/i.test(u)) return true;
+  if (/picsum\.photos/i.test(u)) return true;
+  if (/\/assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\./i.test(u)) return true;
+  if (/^assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\./i.test(u)) return true;
   return false;
+}
+
+function isWeakDiscoverHeroImage(url) {
+  return isDiscoverDemoCoverUrl(url);
 }
 
 function discoverGalleryImageUrl(g) {
@@ -19985,14 +19994,41 @@ function mergeDiscoverCompanyRecord(primary, secondary) {
   return out;
 }
 
+function discoverAssetSubdirForCompanyId(companyId) {
+  const id = String(companyId || '').trim();
+  const m = id.match(/-([a-z]{2})$/i);
+  if (!m) return 'sa-brands';
+  const cc = m[1].toLowerCase();
+  if (cc === 'za') return 'sa-brands';
+  return `${cc}-brands`;
+}
+
+function nationalBrandCoverAssetPath(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id) return null;
+  return `assets/discover/${discoverAssetSubdirForCompanyId(id)}/${id}-cover.jpg`;
+}
+
 function pickDiscoverHeroImage(mapped) {
-  let hero = mapped.image;
-  if (!isWeakDiscoverHeroImage(hero)) return hero;
+  const candidates = [];
+  const push = (u) => {
+    const v = String(u || '').trim();
+    if (v) candidates.push(v);
+  };
+  push(mapped.image);
+  push(mapped.coverUrl);
   for (const g of mapped.gallery || []) {
-    const imageUrl = typeof g === 'string' ? discoverGalleryImageUrl(g) : g?.imageUrl;
-    if (imageUrl && !isWeakDiscoverHeroImage(imageUrl)) return imageUrl;
+    push(typeof g === 'string' ? discoverGalleryImageUrl(g) : g?.imageUrl);
   }
-  return hero;
+  const portal = candidates.find((u) => isDiscoverListingMediaUrl(u));
+  if (portal) return resolveListingMediaUrl(portal) || portal;
+  const custom = candidates.find((u) => !isDiscoverDemoCoverUrl(u));
+  if (custom) return resolveListingMediaUrl(custom) || custom;
+  if (isDiscoverDemoCoverUrl(mapped.image)) {
+    const asset = nationalBrandCoverAssetPath(mapped.companyId || mapped.id);
+    if (asset) return prototypeAsset(asset);
+  }
+  return resolveListingMediaUrl(mapped.image) || mapped.image;
 }
 
 /** Map a /api/discover/companies card into the shape the Discover/detail renderers expect. */
@@ -20127,15 +20163,17 @@ function discoverMarketNationalBrandFixtures() {
 
 function mergeDiscoverCompanyLists(primary, extras) {
   const byId = new Map();
-  (extras || []).forEach((c) => {
-    if (c?.id) byId.set(c.id, c);
-  });
   (primary || []).forEach((c) => {
     if (!c?.id) return;
-    const prev = byId.get(c.id);
-    const merged = prev ? mergeDiscoverCompanyRecord(c, prev) : c;
-    merged.image = pickDiscoverHeroImage(merged);
-    byId.set(c.id, merged);
+    const next = { ...c };
+    next.image = pickDiscoverHeroImage(next);
+    byId.set(c.id, next);
+  });
+  (extras || []).forEach((c) => {
+    if (!c?.id || byId.has(c.id)) return;
+    const next = { ...c };
+    next.image = pickDiscoverHeroImage(next);
+    byId.set(c.id, next);
   });
   return [...byId.values()];
 }
@@ -20171,14 +20209,12 @@ function discoverFind(id) {
 
 function mergeLiveDiscoverCompany(card) {
   if (!card?.companyId) return null;
-  const fixture = discoverMarketNationalBrandFixtures().find(
-    (c) => c.id === card.companyId || c.companyId === card.companyId
-  );
   const existing = liveDiscover.byId.get(String(card.companyId));
   let mapped = mapLiveDiscoverCard(card);
-  if (fixture) mapped = mergeDiscoverCompanyRecord(mapped, fixture);
-  if (existing) mapped = mergeDiscoverCompanyRecord(mapped, existing);
-  mapped.image = pickDiscoverHeroImage(mapped);
+  if (existing?.gallery?.length && (!mapped.gallery?.length || discoverGalleryRichness(existing.gallery) > discoverGalleryRichness(mapped.gallery))) {
+    mapped = { ...mapped, gallery: existing.gallery };
+    mapped.image = pickDiscoverHeroImage(mapped);
+  }
   liveDiscover.byId.set(mapped.id, mapped);
   const idx = liveDiscover.companies.findIndex((c) => c.id === mapped.id);
   if (idx >= 0) liveDiscover.companies[idx] = mapped;

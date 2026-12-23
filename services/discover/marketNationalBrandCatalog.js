@@ -1511,6 +1511,20 @@ export function getIntlMarketNationalBrand(companyId) {
 }
 
 /**
+ * @param {string} companyId
+ * @returns {string|null} e.g. `sa-brands`, `us-brands`
+ */
+export function nationalBrandAssetSubdir(companyId) {
+    const id = String(companyId || "");
+    if (!id) return null;
+    for (const pack of Object.values(MARKET_PACKS)) {
+        if (pack.brands.some((b) => b.companyId === id)) return pack.assetSubdir;
+    }
+    if (getSaNationalBrand(id)) return "sa-brands";
+    return null;
+}
+
+/**
  * @param {string|null|undefined} countryCode
  */
 export function getMarketNationalBrand(companyId, countryCode) {
