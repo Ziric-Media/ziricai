@@ -11,6 +11,7 @@ import { isHardBlockedFromPublicDirectory } from "../network/networkEligibility.
 import { deriveCategories, getCategories } from "../network/networkTaxonomy.js";
 import { hydrateSearchConfig } from "../network/searchConfigService.js";
 import { clampRadiusKm, haversineKm, locateEntry, matchesCity, matchesRegion, parseNear } from "../network/networkGeo.js";
+import { discoverListingMatchesConsumerMarket, normalizeCountryCode } from "./consumerMarketContext.js";
 import { rankCards } from "../network/networkSearchScoring.js";
 import { recordSearch } from "../network/networkSearchStats.js";
 import {
@@ -273,7 +274,7 @@ function decodeCursor(cursor) {
 /**
  * Ranked Discover search (SNET-05): name/category/keyword/location scoring with synonyms, verified boost,
  * cursor pagination. Facets are computed over the text-matched set (before category/verified filters).
- * @param {{ q?: string, category?: string, verifiedOnly?: boolean, limit?: number, cursor?: string }} [opts]
+ * @param {{ q?: string, category?: string, verifiedOnly?: boolean, limit?: number, cursor?: string, marketCountry?: string }} [opts]
  */
 export async function searchDiscoverCompanies({
     q = "",
@@ -286,6 +287,7 @@ export async function searchDiscoverCompanies({
     near = "",
     radiusKm,
     sort = "",
+    marketCountry = "",
 } = {}) {
     const cards = await listDiscoverCards();
     const ranked = rankCards(cards, q);
@@ -295,11 +297,13 @@ export async function searchDiscoverCompanies({
     const radius = clampRadiusKm(radiusKm);
     const cityFilter = String(city || "").trim().slice(0, 80);
     const regionFilter = String(region || "").trim().slice(0, 80);
+    const marketFilter = normalizeCountryCode(marketCountry);
     let filtered = ranked
         .filter((r) => !cat || cat === "all" || r.card.categories.includes(cat))
         .filter((r) => !verifiedOnly || r.card.verified)
         .filter((r) => !cityFilter || matchesCity(r.card, cityFilter))
-        .filter((r) => !regionFilter || matchesRegion(r.card, regionFilter));
+        .filter((r) => !regionFilter || matchesRegion(r.card, regionFilter))
+        .filter((r) => !marketFilter || discoverListingMatchesConsumerMarket(r.card, marketFilter));
     if (origin) {
         filtered = filtered
             .map((r) => ({ ...r, distanceKm: r.card.geo ? Math.round(haversineKm(origin, r.card.geo) * 10) / 10 : null }))
@@ -317,8 +321,16 @@ export async function searchDiscoverCompanies({
         nextCursor: offset + max < filtered.length ? encodeCursor(offset + max) : null,
         facets: discoverCategoryFacets(ranked.map((r) => r.card)),
         query: String(q || ""),
-        ...(origin || cityFilter || regionFilter
-            ? { geo: { near: origin ? { lat: origin.lat, lng: origin.lng, label: origin.label } : null, radiusKm: origin ? radius : null, city: cityFilter || null, region: regionFilter || null } }
+        ...(origin || cityFilter || regionFilter || marketFilter
+            ? {
+                  geo: {
+                      near: origin ? { lat: origin.lat, lng: origin.lng, label: origin.label } : null,
+                      radiusKm: origin ? radius : null,
+                      city: cityFilter || null,
+                      region: regionFilter || null,
+                      marketCountry: marketFilter || null,
+                  },
+              }
             : {}),
     };
 }

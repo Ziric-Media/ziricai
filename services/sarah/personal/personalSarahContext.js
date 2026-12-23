@@ -6,16 +6,21 @@ import { buildFounderCompanyIdentityBriefBlock } from "../knowledge/founderCompa
 import { PERSONAL_SARAH_INTIMATE_VOICE_RULES } from "./personalSarahConversationVoice.js";
 import { buildPersonalSarahCapabilityBlock } from "./personalSarahCapabilityIdentity.js";
 import { PERSONAL_SARAH_SPIRITUAL_COUNSEL_BLOCK } from "./personalSarahSpiritualCounsel.js";
+import {
+    buildPersonalSarahMarketBlock,
+    consumerMarketCountryCode,
+    defaultTimezoneForCountryCode,
+    intlLocaleForCountryCode,
+    normalizeCountryCode,
+} from "../../users/consumerMarketContext.js";
 
 const FOUNDER_COMPANY_IDENTITY_BLOCK = buildFounderCompanyIdentityBriefBlock();
 
 function defaultTimeZoneForContext(ctx) {
     const tz = String(ctx.timeZone || ctx.consumerProfile?.timeZone || "").trim();
     if (tz) return tz;
-    const country = String(ctx.country || "").toUpperCase();
-    if (country === "ZW" || country === "ZIMBABWE") return "Africa/Harare";
-    if (country === "GB" || country === "UK") return "Europe/London";
-    return "Africa/Johannesburg";
+    const code = consumerMarketCountryCode(ctx.consumerProfile || {}, { code: ctx.countryCode });
+    return defaultTimezoneForCountryCode(code);
 }
 
 /** Authoritative clock for "today" / reminder scheduling (server-side; user profile TZ). */
@@ -48,6 +53,10 @@ For reminders: interpret "today" as ${ymd}, "tomorrow" as the next local day. Al
 export function buildPersonalSarahSystemPrompt(ctx) {
     const name = ctx.firstName || ctx.preferredName || "there";
     const clockBlock = buildPersonalSarahClockBlock(ctx);
+    const marketCode = consumerMarketCountryCode(ctx.consumerProfile || {}, {
+        code: ctx.countryCode || normalizeCountryCode(ctx.country),
+    });
+    const marketBlock = buildPersonalSarahMarketBlock(marketCode, ctx.country);
     const knowledgeBlock = ctx.knowledgeDigest
         ? `Authorized My Knowledge preview (user-controlled — refresh with tools for full detail):\n${ctx.knowledgeDigest}`
         : "My Knowledge preview: empty or no authorized sections in digest — call listKnowledgeSections or searchMyKnowledge when the user asks about their saved information.";
@@ -81,7 +90,7 @@ Sarah Network (live — use tools, do not refuse):
 User geography (default lens — profile country/city):
 - "Here", "locally", and vague place references mean the user's **Country** and **City** below unless they name somewhere else.
 - Local politics, elections, coalition talks, municipal news: use **searchOpenWeb** (not generic explanations). Include their country in the search mentally; tools auto-bias to profile location.
-- If their profile country is empty, assume **South Africa** when locale is en-ZA.
+- Do **not** default to South Africa unless profile country/locale clearly indicates ZA — follow the User market lens block below.
 
 Open web (live internet — primary for local/current affairs; Sarah News is optional):
 - searchOpenWeb — public web search (Wikipedia + DuckDuckGo instant answers; Brave when API key is set). Use for definitions, facts, how-to, places, sports, weather-style questions, prices, general knowledge.
@@ -147,13 +156,16 @@ ${buildPersonalSarahCapabilityBlock(ctx)}
 
 ${clockBlock}
 
+${marketBlock}
+
 User context:
 - Preferred name: ${name}
 - Full name: ${ctx.fullName || "unknown"}
 - Email: ${ctx.email || "unknown"}
 - City: ${ctx.city || "unknown"}
 - Country: ${ctx.country || "unknown"}
-- Locale: ${ctx.locale || "en-ZA"}
+- Country code: ${marketCode || "unknown"}
+- Locale: ${ctx.locale || intlLocaleForCountryCode(marketCode)}
 ${ctx.sarahBehaviorBlock ? `\n${ctx.sarahBehaviorBlock}\n` : ""}
 ${knowledgeBlock}${memoryBlock}`;
 }
@@ -163,6 +175,7 @@ ${knowledgeBlock}${memoryBlock}`;
  */
 export async function buildPersonalSarahContext(input) {
     const profile = input.consumerProfile || {};
+    const countryCode = consumerMarketCountryCode(profile);
     const { buildPersonalKnowledgeDigest, getSarahBehaviorForUser } = await import("../../users/personalKnowledgeService.js");
     const knowledgeDigest = input.uid ? await buildPersonalKnowledgeDigest(input.uid) : null;
     const sarahBehaviorBlock = input.uid ? await getSarahBehaviorForUser(input.uid) : null;
@@ -186,7 +199,8 @@ export async function buildPersonalSarahContext(input) {
         email: profile.email || null,
         city: profile.city || null,
         country: profile.country || null,
-        locale: input.preferences?.locale || "en-ZA",
+        countryCode: countryCode || profile.countryCode || null,
+        locale: input.preferences?.locale || intlLocaleForCountryCode(countryCode),
         timeZone: profile.timeZone || profile.timezone || null,
         knowledgeDigest,
         memoryDigest,

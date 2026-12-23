@@ -204,9 +204,12 @@ export function mountConsumerRoutes(app) {
                 locale: body.locale,
             });
             let profile = current;
-            if (!String(current?.country || "").trim() && inferred.name) {
+            const hasCountry = String(current?.country || "").trim();
+            const hasCode = String(current?.countryCode || "").trim();
+            if ((!hasCountry || !hasCode) && inferred.code) {
                 profile = await updateConsumerProfile(uid, {
-                    country: inferred.name,
+                    ...(hasCountry ? {} : { country: inferred.name || countryDisplayNameForCode(inferred.code) }),
+                    ...(hasCode ? {} : { countryCode: inferred.code }),
                     countrySource: inferred.source,
                     countryDetectedAt: new Date().toISOString(),
                 });

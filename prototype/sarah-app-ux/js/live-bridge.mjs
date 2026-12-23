@@ -8,6 +8,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
+  setPersistence,
+  browserLocalPersistence,
 } from 'firebase/auth';
 
 const POPIA_CONSENT_VERSION = 'sarah-u1-2026-11-04';
@@ -58,6 +60,13 @@ function isSarahCallApiPath(path) {
     || /^\/api\/sarah-call\/sessions\/[^/]+(\/heartbeat|\/end)?$/.test(p);
 }
 
+/** Status / chat attachments — bypass Netlify proxy (~26s cap) for faster parallel image loads. */
+function isPublicMediaContentPath(path) {
+  const p = String(path || '').split('?')[0];
+  return /^\/api\/chat\/media\/[^/]+\/content$/.test(p)
+    || /^\/api\/network\/v1\/listing-media\/[^/]+\/content$/.test(p);
+}
+
 function resolveApiBase(path = '') {
   const c = cfg();
   const explicit = c.apiBase;
@@ -66,7 +75,12 @@ function resolveApiBase(path = '') {
   }
   // Short calls (health, profile, lists) stay on sarah.ziricai.com/api — reliable on mobile networks.
   // Long Sarah turns bypass the Netlify proxy (~26s cap) and call Railway directly (CORS allowed).
-  if (isLongRunningApiPath(path) || isPersonalSarahVoiceApiPath(path) || isSarahCallApiPath(path)) {
+  if (
+    isLongRunningApiPath(path)
+    || isPersonalSarahVoiceApiPath(path)
+    || isSarahCallApiPath(path)
+    || isPublicMediaContentPath(path)
+  ) {
     const direct = c.sites?.api || 'https://ziricai-production.up.railway.app';
     return String(direct).replace(/\/$/, '');
   }
@@ -433,6 +447,24 @@ function readClientGeoHints() {
     /* ignore */
   }
   return { timezone, locale };
+}
+
+/** ISO country code for Sarah market (profile or last detect-country). */
+export function getConsumerMarketCountryCode() {
+  const p = consumerProfile || {};
+  const code = String(p.countryCode || '').trim();
+  if (/^[A-Za-z]{2}$/.test(code)) return code.toUpperCase();
+  const country = String(p.country || '').trim().toLowerCase();
+  if (/india/.test(country)) return 'IN';
+  if (/china/.test(country)) return 'CN';
+  if (/zimbabwe/.test(country)) return 'ZW';
+  if (/south africa/.test(country)) return 'ZA';
+  if (/nigeria/.test(country)) return 'NG';
+  if (/pakistan/.test(country)) return 'PK';
+  if (/bangladesh/.test(country)) return 'BD';
+  if (/united states|usa/.test(country)) return 'US';
+  if (/united kingdom|britain/.test(country)) return 'GB';
+  return '';
 }
 
 export async function detectConsumerCountry() {
@@ -2034,7 +2066,16 @@ export async function recordDiscoverLead(snId) {
   return apiRequest(`/api/network/v1/entities/${encodeURIComponent(snId)}/metrics/lead`, { method: 'POST' });
 }
 
-export async function fetchDiscoverCompanies({ q = '', category = '', limit = 50, city = '', region = '', near = '', radiusKm = '' } = {}) {
+export async function fetchDiscoverCompanies({
+  q = '',
+  category = '',
+  limit = 50,
+  city = '',
+  region = '',
+  near = '',
+  radiusKm = '',
+  marketCountry = '',
+} = {}) {
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (category && category !== 'all') params.set('category', category);
@@ -2043,6 +2084,7 @@ export async function fetchDiscoverCompanies({ q = '', category = '', limit = 50
   if (region) params.set('region', region);
   if (near) params.set('near', near);
   if (near && radiusKm) params.set('radiusKm', String(radiusKm));
+  if (marketCountry) params.set('marketCountry', String(marketCountry).slice(0, 4));
   if (limit) params.set('limit', String(limit));
   const qs = params.toString();
   return apiRequest(`/api/discover/companies${qs ? `?${qs}` : ''}`);
@@ -2685,6 +2727,7 @@ function mountPublicApi() {
     signUp,
     patchConsumerProfile,
     detectConsumerCountry,
+    getConsumerMarketCountryCode,
     fetchPublicConsumerProfile,
     searchConsumers,
     fetchConsumerFollowing,
@@ -2777,6 +2820,11 @@ async function start() {
 
   const app = initializeApp(firebaseConfig());
   auth = getAuth(app);
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch (persistErr) {
+    console.warn('[SarahLive] auth persistence', persistErr?.message || persistErr);
+  }
   mountPublicApi();
   window.clearTimeout(liveBootWatchdog);
   signalSarahLiveBoot('sarah-live-ready');

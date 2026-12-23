@@ -103,10 +103,12 @@ export async function executePersonalSarahNetworkTool(toolName, ctx, args = {}) 
         try {
             const limit = Math.min(30, Math.max(1, Number(args.limit) || 15));
             const category = normalizeDiscoverCategory(args.category);
+            const marketCountry = ctx.countryCode || ctx.consumerProfile?.countryCode || null;
             const { companies, total } = await searchDiscoverCompanies({
                 q: String(args.query || "").trim(),
                 category,
                 limit,
+                marketCountry,
             });
             const lines = (companies || []).map((c) => {
                 const cats = (c.categories || []).join(", ") || "general";

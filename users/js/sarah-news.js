@@ -22,6 +22,8 @@
     { id: 'za', label: 'South Africa' },
     { id: 'zw', label: 'Zimbabwe' },
     { id: 'africa', label: 'Africa' },
+    { id: 'in', label: 'India & South Asia' },
+    { id: 'cn', label: 'China & Greater China' },
     { id: 'world', label: 'World' },
   ];
 

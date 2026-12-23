@@ -60,6 +60,21 @@ export const REGION_FEED_LISTS = Object.freeze({
         { url: "https://rss.dw.com/xml/rss_en_all", publisher: "DW News" },
         { url: "https://www.france24.com/en/rss", publisher: "France 24" },
     ],
+    in: [
+        { url: "https://www.thehindu.com/news/national/feeder/default.rss", publisher: "The Hindu", nativeRegion: "in" },
+        { url: "https://indianexpress.com/feed/", publisher: "Indian Express", nativeRegion: "in" },
+        { url: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", publisher: "Times of India", nativeRegion: "in" },
+        { url: "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml", publisher: "BBC News" },
+        { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera" },
+        { url: "https://feeds.bbci.co.uk/news/world/rss.xml", publisher: "BBC News" },
+    ],
+    cn: [
+        { url: "https://feeds.bbci.co.uk/news/world/asia/china/rss.xml", publisher: "BBC News" },
+        { url: "https://www.scmp.com/rss/2/feed", publisher: "South China Morning Post", nativeRegion: "cn" },
+        { url: "https://www.theguardian.com/world/china/rss", publisher: "The Guardian" },
+        { url: "https://feeds.bbci.co.uk/news/world/rss.xml", publisher: "BBC News" },
+        { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera" },
+    ],
 });
 
 /** Shared tech / international desks */
@@ -155,6 +170,8 @@ export const REGION_FEEDS = Object.freeze({
     zw: REGION_FEED_LISTS.zw[0],
     africa: REGION_FEED_LISTS.africa[0],
     world: REGION_FEED_LISTS.world[0],
+    in: REGION_FEED_LISTS.in[0],
+    cn: REGION_FEED_LISTS.cn[0],
 });
 
 export const INTEREST_FEEDS = Object.freeze({
@@ -177,6 +194,12 @@ export const ZIMBABWE_KEYWORDS =
 
 export const SOUTH_AFRICA_KEYWORDS =
     /\bsouth africa|pretoria|cape town|johannesburg|eskom|anc\b|gauteng\b|durban|sasol\b/i;
+
+export const INDIA_KEYWORDS =
+    /\bindia|mumbai|delhi|bengaluru|bangalore|chennai|kolkata|hyderabad|modi\b|bjp\b|congress party\b|ipl\b|bollywood\b/i;
+
+export const CHINA_KEYWORDS =
+    /\bchina|beijing|shanghai|shenzhen|guangzhou|xi jinping|ccp\b|chinese\b|hong kong\b/i;
 
 export const MINING_KEYWORDS =
     /\bmining|minerals|gold|platinum|lithium|coal|resources|anglo|sibanye\b/i;

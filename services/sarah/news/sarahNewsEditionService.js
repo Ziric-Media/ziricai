@@ -7,6 +7,8 @@ import {
     INTEREST_FEED_LISTS,
     ZIMBABWE_KEYWORDS,
     SOUTH_AFRICA_KEYWORDS,
+    INDIA_KEYWORDS,
+    CHINA_KEYWORDS,
     MINING_KEYWORDS,
     SARAH_NEWS_PUBLISHER_ALLOWLIST,
 } from "./sarahNewsSources.js";
@@ -62,6 +64,8 @@ function matchesRegionFilter(region, item, feedMeta) {
     const hay = `${item.title} ${item.description}`;
     if (region === "zw") return ZIMBABWE_KEYWORDS.test(hay);
     if (region === "za") return SOUTH_AFRICA_KEYWORDS.test(hay);
+    if (region === "in") return INDIA_KEYWORDS.test(hay);
+    if (region === "cn") return CHINA_KEYWORDS.test(hay);
     if (region === "africa") return true;
     if (region === "world") return true;
     return true;

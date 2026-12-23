@@ -3452,10 +3452,11 @@ function sub01RefreshSurfaces() {
   const { route, msPanel } = parseLocationHash();
   if (route === 'discover') renderDiscover();
   if (route === 'discover-company') {
-    const { companyId, companySub, reviewId } = parseLocationHash();
+    const { companyId, companySub, reviewId, productId } = parseLocationHash();
     if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
     else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
     else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+    else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
     else if (companyId) {
       if (isCompanyDetailRendered(companyId)) patchCompanyDetailLiveFields(companyId);
       else renderCompanyDetail(companyId);
@@ -3698,11 +3699,15 @@ function parseLocationHash() {
       const sub = parts[1] || '';
       let companySub = 'profile';
       let reviewId = null;
+      let productId = null;
       if (sub === 'reviews') {
         companySub = parts[2] ? 'review' : 'reviews';
         reviewId = parts[2] ? decodeURIComponent(parts[2]) : null;
       } else if (sub === 'gallery') {
         companySub = 'gallery';
+      } else if (sub === 'product' && parts[2]) {
+        companySub = 'product';
+        productId = decodeURIComponent(parts[2]);
       }
       return {
         route: 'discover-company',
@@ -3710,6 +3715,7 @@ function parseLocationHash() {
         companyId,
         companySub,
         reviewId,
+        productId: productId || null,
       };
     }
   }
@@ -4467,6 +4473,29 @@ function sarahConsumerLiveApiEnabled() {
   return Boolean(window.SarahLive?.isLiveEnabled?.());
 }
 
+/** Live Sarah app: splash → home only; never welcome/auth sign-in screens. */
+function consumerSkipAuthMarketingScreens() {
+  return sarahConsumerLiveApiEnabled();
+}
+
+function consumerDefaultAppRoute(profile) {
+  const p = profile ?? window.SarahLive?.getConsumerProfile?.();
+  if (window.SarahLive?.isSignedIn?.() && p && !consumerRegistrationComplete(p)) {
+    return 'register-details';
+  }
+  return 'home';
+}
+
+function ensureConsumerNotOnAuthMarketingRoute() {
+  if (!consumerSkipAuthMarketingScreens()) return;
+  const { route } = parseLocationHash();
+  if (route !== 'welcome' && route !== 'auth') return;
+  const dest = consumerDefaultAppRoute();
+  if (location.hash.replace(/^#/, '') !== dest) {
+    location.hash = dest;
+  }
+}
+
 async function resolveInitialRouteForBoot() {
   if (!sarahConsumerLiveApiEnabled()) {
     if (!location.hash) location.hash = 'welcome';
@@ -4478,16 +4507,18 @@ async function resolveInitialRouteForBoot() {
     signedIn = true;
     profile = window.SarahLive.getConsumerProfile?.() || profile;
   }
-  const { route } = parseLocationHash();
   if (signedIn) {
     try {
       localStorage.setItem(SARAH_HAD_SESSION_KEY, '1');
     } catch {
       /* ignore */
     }
-    const landingOnAuthGate = !location.hash || route === 'welcome' || route === 'auth';
-    if (landingOnAuthGate) {
-      let dest = 'home';
+  }
+  ensureConsumerNotOnAuthMarketingRoute();
+  const { route } = parseLocationHash();
+  if (signedIn && (route === 'home' || route === 'register-details' || route === 'welcome' || route === 'auth')) {
+    let dest = consumerDefaultAppRoute(profile);
+    if (route === 'home' || route === 'register-details') {
       try {
         const saved = sessionStorage.getItem(SARAH_ROUTE_RESTORE_KEY);
         if (saved && saved !== 'welcome' && saved !== 'auth') dest = saved;
@@ -4495,19 +4526,15 @@ async function resolveInitialRouteForBoot() {
         /* ignore */
       }
       if (!consumerRegistrationComplete(profile)) dest = 'register-details';
-      location.hash = dest.replace(/^#/, '');
-      await Promise.race([
-        syncPersonalSarahSessionsFromServer({ force: true, silent: true }),
-        new Promise((resolve) => setTimeout(resolve, 8000)),
-      ]);
     }
-    return;
+    if (location.hash.replace(/^#/, '') !== dest) {
+      location.hash = dest.replace(/^#/, '');
+    }
+    await Promise.race([
+      syncPersonalSarahSessionsFromServer({ force: true, silent: true }),
+      new Promise((resolve) => setTimeout(resolve, 8000)),
+    ]);
   }
-  if (hadSession && route === 'auth') {
-    location.hash = 'welcome';
-    return;
-  }
-  if (!location.hash) location.hash = 'welcome';
 }
 
 function syncThreadComposeStackHeight() {
@@ -4550,7 +4577,10 @@ function setRoute(route) {
     setMySarahPanel('knowledge');
     return;
   }
-  if (!VIEWS.includes(route)) route = 'welcome';
+  if (consumerSkipAuthMarketingScreens() && (route === 'welcome' || route === 'auth')) {
+    route = consumerDefaultAppRoute();
+  }
+  if (!VIEWS.includes(route)) route = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
   rememberSignedInRoute(route);
   const prev = parseLocationHash();
   if (route === 'chat-thread' && prev.route !== 'chat-thread') {
@@ -9721,6 +9751,45 @@ function resolveDiscoverProductImage(url, cardFallback) {
   const fb = String(cardFallback || '').trim();
   if (fb.startsWith('assets/')) return prototypeAsset(fb);
   return resolveListingMediaUrl(fb) || fb || '';
+}
+
+function getProductImageList(product, company) {
+  const fb = product?.imageFallback || 'assets/dental-products/fallback.svg';
+  const cardFb = company?.image || company?.avatar;
+  const seen = new Set();
+  const out = [];
+  const push = (url) => {
+    const resolved = resolveDiscoverProductImage(url, cardFb);
+    if (!resolved || seen.has(resolved)) return;
+    seen.add(resolved);
+    out.push(resolved);
+  };
+  if (Array.isArray(product?.imageUrls)) product.imageUrls.forEach(push);
+  if (Array.isArray(product?.images)) product.images.forEach(push);
+  push(product?.image);
+  push(product?.imageUrl);
+  if (!out.length) push(fb);
+  return out;
+}
+
+function findCompanyProduct(companyId, productId) {
+  const company = discoverFind(companyId);
+  if (!company) return null;
+  const pid = String(productId || '');
+  const product = getCompanyProducts(company).find((p) => String(p.id) === pid);
+  return product ? { company, product } : null;
+}
+
+function feedbackDiscoverProductBuy(btn) {
+  if (!btn) return;
+  const label = btn.textContent;
+  btn.textContent = 'Added';
+  btn.disabled = true;
+  setTimeout(() => {
+    btn.textContent = label || 'Buy';
+    btn.disabled = false;
+  }, 1200);
+  showProtoToast?.('Added to basket (mock) — open Chat with Sarah to complete an order.');
 }
 
 function discoverImgAttrs(src, company) {
@@ -18005,6 +18074,7 @@ function renderThread() {
 let lastActivatedRoute = '';
 
 function consumerAuthGateBypass() {
+  if (consumerSkipAuthMarketingScreens()) return true;
   if (!personalSarahLiveActive() || !window.SarahLive) return false;
   if (window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.()) return true;
   try {
@@ -18022,32 +18092,24 @@ function activateView() {
   const reopeningChatsFromThread = route === 'chats' && lastActivatedRoute === 'chat-thread';
 
   if (consumerAuthGateBypass() && (route === 'welcome' || route === 'auth')) {
-    const profile = window.SarahLive?.getConsumerProfile?.();
-    route = consumerRegistrationComplete(profile) ? 'home' : 'register-details';
+    route = consumerDefaultAppRoute();
     if (location.hash.replace(/^#/, '') !== route) {
       location.hash = route;
     }
   }
 
-  const authGatePending =
-    (route === 'welcome' || route === 'auth') &&
-    sarahConsumerLiveApiEnabled() &&
-    Boolean(window.SarahLive?.hasLiveSession?.()) &&
-    window.SarahLive?.isAuthReady?.() === false;
+  const authRestorePending =
+    consumerSkipAuthMarketingScreens() &&
+    !window.SarahLive?.isAuthReady?.() &&
+    (localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' || Boolean(window.SarahLive?.hasLiveSession?.()));
+
+  if (authRestorePending && (route === 'welcome' || route === 'auth')) {
+    route = 'home';
+  }
 
   document.querySelectorAll('.view').forEach((v) => {
-    if (authGatePending) {
-      v.classList.toggle('is-active', v.dataset.view === 'auth');
-      return;
-    }
     v.classList.toggle('is-active', v.dataset.view === route);
   });
-
-  if (authGatePending) {
-    setAuthStatus('Restoring your session…');
-    showNav(false);
-    return;
-  }
 
   document.querySelectorAll('.bottom-nav [data-route]').forEach((btn) => {
     const navActive =
@@ -18122,10 +18184,11 @@ function activateView() {
       stopDiscoverHeroAutoplay();
     }
     if (route === 'discover-company') {
-      const { companyId, companySub, reviewId } = parseLocationHash();
+      const { companyId, companySub, reviewId, productId } = parseLocationHash();
       if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
       else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
       else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+      else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
       else if (isCompanyDetailRendered(companyId)) patchCompanyDetailLiveFields(companyId);
       else renderCompanyDetail(companyId);
     }
@@ -19457,11 +19520,12 @@ const DISCOVER_SVG = {
     '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.4 8.4H7l-4 3v-5.6A8.4 8.4 0 0112.6 3.1 8.4 8.4 0 0121 11.5z"/></svg>',
 };
 
-function companyDiscoverHash(companyId, sub = 'profile', reviewId = '') {
+function companyDiscoverHash(companyId, sub = 'profile', extra = '') {
   const base = `discover/${encodeURIComponent(String(companyId || '').trim())}`;
   if (sub === 'reviews') return `${base}/reviews`;
-  if (sub === 'review' && reviewId) return `${base}/reviews/${encodeURIComponent(reviewId)}`;
+  if (sub === 'review' && extra) return `${base}/reviews/${encodeURIComponent(extra)}`;
   if (sub === 'gallery') return `${base}/gallery`;
+  if (sub === 'product' && extra) return `${base}/product/${encodeURIComponent(extra)}`;
   return base;
 }
 
@@ -19480,6 +19544,11 @@ function openCompanyReviewsPage(companyId, reviewId) {
 function openCompanyGalleryPage(companyId) {
   if (!companyId) return;
   location.hash = companyDiscoverHash(companyId, 'gallery');
+}
+
+function openDiscoverProduct(companyId, productId) {
+  if (!companyId || !productId) return;
+  location.hash = companyDiscoverHash(companyId, 'product', productId);
 }
 
 globalThis.openDiscoverCompany = openDiscoverCompany;
@@ -19895,15 +19964,23 @@ function mapLiveDiscoverCard(card) {
         };
       })
       .filter(Boolean),
-    products: (card.products || []).map((p) => ({
-      id: p.id || p.name,
-      name: p.name,
-      price: p.price || '',
-      image: resolveDiscoverProductImage(p.imageUrl, card.logoUrl || card.coverUrl),
-      imageFallback: 'assets/dental-products/fallback.svg',
-      description: p.description || '',
-      promotion: p.promotion || '',
-    })),
+    products: (card.products || []).map((p) => {
+      const cardFb = card.logoUrl || card.coverUrl;
+      const imageUrls = Array.isArray(p.imageUrls)
+        ? p.imageUrls.map((u) => resolveDiscoverProductImage(u, cardFb)).filter(Boolean)
+        : [];
+      const primary = resolveDiscoverProductImage(p.imageUrl, cardFb);
+      return {
+        id: p.id || p.name,
+        name: p.name,
+        price: p.price || '',
+        image: primary,
+        imageUrls,
+        imageFallback: 'assets/dental-products/fallback.svg',
+        description: p.description || '',
+        promotion: p.promotion || '',
+      };
+    }),
     hours: Array.isArray(card.hours) ? card.hours.filter((h) => h && h.day && h.time) : [],
     contact:
       card.contact && typeof card.contact === 'object'
@@ -19958,7 +20035,18 @@ function shuffleDiscoverCompanies(list) {
   return arr;
 }
 
+function consumerMarketCountryCode() {
+  try {
+    const fromBridge = window.SarahLive?.getConsumerMarketCountryCode?.();
+    if (fromBridge) return String(fromBridge).toUpperCase();
+  } catch {
+    /* ignore */
+  }
+  return 'ZA';
+}
+
 function discoverSaNationalBrandFixtures() {
+  if (consumerMarketCountryCode() !== 'ZA') return [];
   return window.DISCOVER_SA_NATIONAL_BRANDS || [];
 }
 
@@ -19973,10 +20061,17 @@ function mergeDiscoverCompanyLists(primary, extras) {
   return [...byId.values()];
 }
 
+/** Live Discover grid: wait for API before showing listings (no stale session / fixture flash). */
+function discoverLiveGridPending() {
+  if (!discoverLiveActive()) return false;
+  return !liveDiscover.loaded || liveDiscover.loading;
+}
+
 /** Companies rendered in the Discover grid. */
 function discoverCompaniesSource() {
   const sa = discoverSaNationalBrandFixtures();
   if (discoverLiveActive()) {
+    if (discoverLiveGridPending()) return [];
     return mergeDiscoverCompanyLists(liveDiscover.companies, sa);
   }
   return MOCK_DISCOVER_COMPANIES || [];
@@ -20042,17 +20137,22 @@ async function refreshLiveDiscover() {
   liveDiscover.loading = true;
   liveDiscover.pendingRefetch = false;
   liveDiscover.error = '';
+  if (liveDiscoverFetchStale()) {
+    liveDiscover.loaded = false;
+  }
   if (parseLocationHash().route === 'discover') renderDiscover();
   liveDiscover.query = discoverSearchQuery;
   liveDiscover.category = activeDiscoverCategory;
   liveDiscover.place = discoverPlaceQuery;
   const placeKey = discoverPlaceQuery.toLowerCase();
   const isProvince = DISCOVER_PROVINCES.includes(placeKey);
+  const marketCountry = consumerMarketCountryCode();
   const res = await window.SarahLive.fetchDiscoverCompanies({
     q: discoverSearchQuery,
     category: activeDiscoverCategory,
     city: discoverPlaceQuery && !isProvince ? discoverPlaceQuery : '',
     region: isProvince ? discoverPlaceQuery : '',
+    marketCountry: marketCountry && marketCountry !== 'ZA' ? marketCountry : '',
   });
   liveDiscover.loading = false;
   liveDiscover.loaded = true;
@@ -20069,10 +20169,11 @@ async function refreshLiveDiscover() {
   const route = parseLocationHash().route;
   if (route === 'discover') renderDiscover();
   else if (route === 'discover-company') {
-    const { companyId, companySub, reviewId } = parseLocationHash();
+    const { companyId, companySub, reviewId, productId } = parseLocationHash();
     if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
     else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
     else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+    else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
     else if (isCompanyDetailRendered(companyId)) {
       patchCompanyDetailLiveFields(companyId);
       ensureCompanyReviewsPainted(companyId);
@@ -20589,6 +20690,13 @@ function renderDiscover() {
     return;
   }
 
+  if (discoverLiveGridPending()) {
+    gridHost.innerHTML = buildDiscoverGridSkeletonHtml();
+    gridHost.classList.add('is-loading');
+    startDiscoverHeroAutoplay();
+    return;
+  }
+
   catsHost.innerHTML = discoverCategoriesSource().map(
     (cat) => `
     <button type="button" class="discover-cat ${cat.id === activeDiscoverCategory ? 'is-active' : ''}" data-discover-cat="${escapeHtml(cat.id)}" role="tab">
@@ -20604,12 +20712,6 @@ function renderDiscover() {
   const browsing = !String(discoverSearchQuery || '').trim();
   if (browsing) list = shuffleDiscoverCompanies(list);
 
-  if (live && liveDiscover.loading && !list.length) {
-    gridHost.innerHTML = buildDiscoverGridSkeletonHtml();
-    gridHost.classList.add('is-loading');
-    startDiscoverHeroAutoplay();
-    return;
-  }
   gridHost.classList.remove('is-loading');
   if (live && liveDiscover.error) {
     gridHost.innerHTML = `<p class="feed-empty-search">Couldn't load Discover: ${escapeHtml(liveDiscover.error)}</p>`;
@@ -21305,6 +21407,95 @@ async function renderCompanyReviewThreadPage(companyId, reviewId) {
   bindTenantReviewInteractions(root, companyId);
 }
 
+async function renderCompanyProductPage(companyId, productId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId || !productId) return;
+  delete root.dataset.companyDetailVersion;
+  root.innerHTML =
+    '<div class="company-detail-body discover-subpage-skeleton" aria-busy="true"><p style="padding:16px">Loading product…</p></div>';
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  const match = findCompanyProduct(companyId, productId);
+  if (!company || !match) {
+    root.innerHTML = `<div class="company-detail-body"><p>Product not found.</p><button type="button" class="btn btn-primary" onclick="location.hash='${escapeHtml(companyDiscoverHash(companyId, 'profile'))}'">Back to business</button></div>`;
+    return;
+  }
+  const { product } = match;
+  const backHash = companyDiscoverHash(companyId, 'profile');
+  const images = getProductImageList(product, company);
+  const liked = isProductLiked(company.id, product.id);
+  const thumbsHtml = images
+    .map(
+      (src, i) =>
+        `<button type="button" class="product-detail-gallery-thumb ${i === 0 ? 'is-active' : ''}" data-product-img-idx="${i}" aria-label="Photo ${i + 1}">
+          <img src="${escapeHtml(src)}" alt="" loading="lazy" />
+        </button>`
+    )
+    .join('');
+  const heroSrc = images[0] || '';
+  root.dataset.companyId = String(companyId);
+  root.innerHTML = `<div class="company-detail-body company-subpage product-detail product-detail-page">
+    <div class="product-detail-hero">
+      <img id="productDetailHeroImg" src="${escapeHtml(heroSrc)}" alt="${escapeHtml(product.name)}" />
+      <button type="button" class="product-detail-back company-back" data-company-sub-back="${escapeHtml(backHash)}" aria-label="Back to ${escapeHtml(company.name)}">
+        <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <div class="product-detail-hero-caption">
+        <p class="product-detail-hero-kicker">${escapeHtml(company.name)}</p>
+        <h1 class="product-detail-hero-title">${escapeHtml(product.name)}</h1>
+      </div>
+      ${product.promotion ? `<span class="product-card-promo product-detail-hero-promo">${escapeHtml(product.promotion)}</span>` : ''}
+    </div>
+    ${
+      images.length > 1
+        ? `<div class="product-detail-gallery" role="tablist" aria-label="More photos">${thumbsHtml}</div>`
+        : ''
+    }
+    <div class="product-detail-copy">
+      <p class="product-detail-price">${escapeHtml(formatDiscoverProductPrice(product.price))}</p>
+      ${product.description ? `<p class="product-detail-desc">${escapeHtml(product.description)}</p>` : ''}
+      <div class="product-detail-actions">
+        <button type="button" class="product-like ${liked ? 'is-active' : ''}" data-product-like="${escapeHtml(product.id)}" aria-label="Like product">${DISCOVER_SVG.heart}</button>
+        <button type="button" class="product-buy" data-product-buy="${escapeHtml(product.id)}">Buy</button>
+      </div>
+      <button type="button" class="company-chat-sarah product-detail-chat" data-chat-company="${escapeHtml(company.id)}">Chat With Sarah</button>
+    </div>
+  </div>`;
+
+  root.querySelectorAll('[data-company-sub-back]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      location.hash = btn.getAttribute('data-company-sub-back') || backHash;
+    });
+  });
+
+  const heroImg = root.querySelector('#productDetailHeroImg');
+  root.querySelectorAll('[data-product-img-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-product-img-idx')) || 0;
+      if (heroImg && images[idx]) {
+        heroImg.src = images[idx];
+        root.querySelectorAll('[data-product-img-idx]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      }
+    });
+  });
+
+  root.querySelector('[data-product-like]')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const on = toggleProductLike(company.id, product.id);
+    btn.classList.toggle('is-active', on);
+  });
+
+  root.querySelector('[data-product-buy]')?.addEventListener('click', (e) => {
+    feedbackDiscoverProductBuy(e.currentTarget);
+  });
+
+  const chatBtn = root.querySelector('[data-chat-company]');
+  if (chatBtn) {
+    bindAppPrimaryTap(chatBtn, () => {
+      openCompanySarahChat(chatBtn.getAttribute('data-chat-company'), chatBtn);
+    });
+  }
+}
+
 async function renderCompanyGalleryFeedPage(companyId) {
   const root = document.getElementById('companyDetailRoot');
   if (!root || !companyId) return;
@@ -21592,18 +21783,20 @@ async function renderCompanyDetail(companyId) {
       const liked = isProductLiked(company.id, p.id);
       return `
       <article class="product-card">
-        <div class="product-card-media">
-          ${p.promotion ? `<span class="product-card-promo">${escapeHtml(p.promotion)}</span>` : ''}
-          <img ${discoverImgAttrs(p.image || p.imageUrl, { imageFallback: p.imageFallback || 'assets/dental-products/fallback.svg' })} />
-        </div>
-        <div class="product-card-body">
-          <h3 class="product-card-title">${escapeHtml(p.name)}</h3>
-          ${p.description ? `<p class="product-card-desc">${escapeHtml(p.description)}</p>` : ''}
-          <p class="product-card-price">${escapeHtml(formatDiscoverProductPrice(p.price))}</p>
-          <div class="product-card-actions">
-            <button type="button" class="product-like ${liked ? 'is-active' : ''}" data-product-like="${escapeHtml(p.id)}" aria-label="Like product">${DISCOVER_SVG.heart}</button>
-            <button type="button" class="product-buy" data-product-buy="${escapeHtml(p.id)}">Buy</button>
+        <button type="button" class="product-card--nav" data-product-open="${escapeHtml(p.id)}" aria-label="View ${escapeHtml(p.name)}">
+          <div class="product-card-media">
+            ${p.promotion ? `<span class="product-card-promo">${escapeHtml(p.promotion)}</span>` : ''}
+            <img ${discoverImgAttrs(p.image || p.imageUrl, { imageFallback: p.imageFallback || 'assets/dental-products/fallback.svg' })} />
           </div>
+          <div class="product-card-body">
+            <h3 class="product-card-title">${escapeHtml(p.name)}</h3>
+            ${p.description ? `<p class="product-card-desc">${escapeHtml(p.description)}</p>` : ''}
+            <p class="product-card-price">${escapeHtml(formatDiscoverProductPrice(p.price))}</p>
+          </div>
+        </button>
+        <div class="product-card-actions">
+          <button type="button" class="product-like ${liked ? 'is-active' : ''}" data-product-like="${escapeHtml(p.id)}" aria-label="Like product">${DISCOVER_SVG.heart}</button>
+          <button type="button" class="product-buy" data-product-buy="${escapeHtml(p.id)}">Buy</button>
         </div>
       </article>`;
     })
@@ -21751,8 +21944,16 @@ async function renderCompanyDetail(companyId) {
     btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   });
 
-  root.querySelectorAll('[data-product-like]').forEach((btn) => {
+  root.querySelectorAll('[data-product-open]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const pid = btn.getAttribute('data-product-open');
+      if (pid) openDiscoverProduct(company.id, pid);
+    });
+  });
+
+  root.querySelectorAll('[data-product-like]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const pid = btn.getAttribute('data-product-like');
       if (!pid) return;
       const on = toggleProductLike(company.id, pid);
@@ -21761,15 +21962,11 @@ async function renderCompanyDetail(companyId) {
   });
 
   root.querySelectorAll('[data-product-buy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const pid = btn.getAttribute('data-product-buy');
       const product = products.find((p) => p.id === pid);
-      if (product) {
-        btn.textContent = 'Added';
-        setTimeout(() => {
-          btn.textContent = 'Buy';
-        }, 1200);
-      }
+      if (product) feedbackDiscoverProductBuy(btn);
     });
   });
 
@@ -22109,8 +22306,7 @@ function bindSarahLiveAuth() {
           await syncPersonalSarahSessionsFromServer({ force: true });
           const regProfile = window.SarahLive.getConsumerProfile?.() || prof;
           if (route === 'auth' || route === 'welcome') {
-            if (!consumerRegistrationComplete(regProfile)) setRoute('register-details');
-            else setRoute('home');
+            setRoute(consumerDefaultAppRoute(regProfile));
           }
           if (route === 'chats') void renderChatsList({ force: false });
           if (statusFeedLiveMode() && statusFeedHasSession()) void ensureLiveStatusFeed();
@@ -22449,13 +22645,13 @@ async function bootSarahAppShell() {
     init();
   }
   bindSarahLiveAuth();
-  if (!location.hash) location.hash = 'welcome';
+  if (!location.hash) {
+    location.hash = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
+  }
+  ensureConsumerNotOnAuthMarketingRoute();
   activateView();
   await resolveInitialRouteForBoot();
-  if (!location.hash) {
-    const signedIn = sarahConsumerLiveApiEnabled() && window.SarahLive?.isSignedIn?.();
-    location.hash = signedIn ? 'home' : 'welcome';
-  }
+  ensureConsumerNotOnAuthMarketingRoute();
   activateView();
   try {
     const pendingTask = sessionStorage.getItem(SARAH_PENDING_TASK_DEEPLINK_KEY);
@@ -22478,15 +22674,28 @@ async function bootSarahAppShell() {
   void maybeSyncLocalProfileAvatarToServer();
 }
 
+async function dismissBootSplashAfterAuth() {
+  if (sarahConsumerLiveApiEnabled()) {
+    const hadSession = localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1';
+    await waitForSarahAuthReady({ timeoutMs: hadSession ? 22_000 : 10_000 });
+    ensureConsumerNotOnAuthMarketingRoute();
+    activateView();
+  }
+  window.dismissAppBootSplash?.();
+}
+
 function bootSarahApp() {
   void bootSarahAppShell()
     .catch((err) => {
       console.warn('[SarahApp] boot', err);
-      if (!location.hash) location.hash = 'welcome';
+      if (!location.hash) {
+        location.hash = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
+      }
+      ensureConsumerNotOnAuthMarketingRoute();
       activateView();
     })
     .finally(() => {
-      window.dismissAppBootSplash?.();
+      void dismissBootSplashAfterAuth();
     });
 }
 

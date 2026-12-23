@@ -94,6 +94,7 @@ export function mountUserConversationRoutes(app, deps = {}) {
                 near: String(req.query?.near || "").slice(0, 60),
                 radiusKm: req.query?.radiusKm,
                 sort: String(req.query?.sort || "").slice(0, 20),
+                marketCountry: String(req.query?.marketCountry || "").slice(0, 4),
             });
             const companies = await enrichDiscoverCards(result.companies);
             res.json({
