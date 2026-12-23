@@ -10,7 +10,7 @@ assert.ok(!isDiscoverListingMediaUrl("https://sarah.ziricai.com/assets/discover/
 
 assert.ok(isDiscoverDemoCoverUrl("assets/discover/market-placeholder-cover.svg"));
 assert.ok(isDiscoverDemoCoverUrl("https://picsum.photos/seed/x/1200/675"));
-assert.ok(isDiscoverDemoCoverUrl("https://sarah.ziricai.com/assets/discover/sa-brands/mtn-za-cover.jpg"));
+assert.ok(!isDiscoverDemoCoverUrl("https://sarah.ziricai.com/assets/discover/sa-brands/mtn-za-cover.jpg"));
 
 const portal = pickBestDiscoverCoverUrl({
     companyId: "mtn-za",

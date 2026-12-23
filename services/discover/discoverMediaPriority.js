@@ -8,6 +8,9 @@ const SARAH_APP_PUBLIC_ORIGIN = String(
     process.env.SARAH_APP_PUBLIC_ORIGIN || "https://sarah.ziricai.com"
 ).replace(/\/$/, "");
 
+/** Bust long-lived CDN cache when national-brand cover JPGs are replaced in-repo. */
+const DISCOVER_BRAND_COVER_CACHE_BUST = "20251223-spencer-banners";
+
 /** @param {string|null|undefined} url */
 export function isDiscoverListingMediaUrl(url) {
     return /\/api\/network\/v1\/listing-media\//i.test(String(url || ""));
@@ -19,8 +22,6 @@ export function isDiscoverDemoCoverUrl(url) {
     if (!u) return true;
     if (/market-placeholder-(cover|logo)\.svg/i.test(u)) return true;
     if (/picsum\.photos/i.test(u)) return true;
-    if (/\/assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\./i.test(u)) return true;
-    if (/^assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\./i.test(u)) return true;
     return false;
 }
 
@@ -51,7 +52,7 @@ export function pickBestDiscoverCoverUrl(entry, opts = {}) {
     if (companyId) {
         const subdir = nationalBrandAssetSubdir(companyId);
         if (subdir && discoverBrandAssetsReady(companyId, subdir)) {
-            return `${origin}/assets/discover/${subdir}/${companyId}-cover.jpg`;
+            return `${origin}/assets/discover/${subdir}/${companyId}-cover.jpg?v=${encodeURIComponent(DISCOVER_BRAND_COVER_CACHE_BUST)}`;
         }
     }
 

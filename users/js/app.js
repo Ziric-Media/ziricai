@@ -3182,7 +3182,9 @@ const liveDiscover = {
   byId: new Map(),
 };
 
-const DISCOVER_LIST_CACHE_KEY = 'sarah.discover.listCache.v3';
+const DISCOVER_LIST_CACHE_KEY = 'sarah.discover.listCache.v4';
+/** Bust immutable CDN cache when national-brand cover JPGs change. */
+const DISCOVER_BRAND_COVER_CACHE_BUST = '20251223-spencer-banners';
 const DISCOVER_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function getDiscoverScrollElement() {
@@ -9866,10 +9868,10 @@ function resolveDiscoverProductImage(url, cardFallback) {
 }
 
 function discoverImgSrcForAttr(url) {
-  const resolved = discoverResolveMediaUrl(url) || String(url || '').trim();
+  const resolved = withDiscoverCoverCacheBust(discoverResolveMediaUrl(url) || String(url || '').trim());
   if (!resolved) return '';
   if (/^(https?:|\/api\/)/i.test(resolved)) return escapeHtml(resolved);
-  return escapeHtml(prototypeAsset(resolved));
+  return escapeHtml(withDiscoverCoverCacheBust(prototypeAsset(resolved)));
 }
 
 function getProductImageList(product, company) {
@@ -20064,9 +20066,18 @@ function isDiscoverDemoCoverUrl(url) {
   if (!u) return true;
   if (/market-placeholder-(cover|logo)\.svg/i.test(u)) return true;
   if (/picsum\.photos/i.test(u)) return true;
-  if (/\/assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\./i.test(u)) return true;
-  if (/^assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\./i.test(u)) return true;
   return false;
+}
+
+function isDiscoverNationalBrandCoverUrl(url) {
+  return /(^|\/)(assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\.jpe?g)/i.test(String(url || ''));
+}
+
+function withDiscoverCoverCacheBust(url) {
+  const raw = String(url || '').trim();
+  if (!raw || !isDiscoverNationalBrandCoverUrl(raw)) return raw;
+  const base = raw.split('?')[0];
+  return `${base}?v=${encodeURIComponent(DISCOVER_BRAND_COVER_CACHE_BUST)}`;
 }
 
 function isWeakDiscoverHeroImage(url) {
@@ -20138,13 +20149,17 @@ function pickDiscoverHeroImage(mapped) {
   }
   const portal = candidates.find((u) => isDiscoverListingMediaUrl(u));
   if (portal) return discoverResolveMediaUrl(portal) || portal;
-  const custom = candidates.find((u) => !isDiscoverDemoCoverUrl(u));
-  if (custom) return discoverResolveMediaUrl(custom) || custom;
-  if (isDiscoverDemoCoverUrl(mapped.image)) {
-    const asset = nationalBrandCoverAssetPath(mapped.companyId || mapped.id);
-    if (asset) return prototypeAsset(asset);
+  const cid = mapped.companyId || mapped.id;
+  const needsCatalogCover =
+    candidates.some((u) => isDiscoverDemoCoverUrl(u)) ||
+    candidates.some((u) => isDiscoverNationalBrandCoverUrl(u));
+  if (needsCatalogCover && cid) {
+    const asset = nationalBrandCoverAssetPath(cid);
+    if (asset) return withDiscoverCoverCacheBust(prototypeAsset(asset));
   }
-  return discoverResolveMediaUrl(mapped.image) || mapped.image;
+  const custom = candidates.find((u) => !isDiscoverDemoCoverUrl(u));
+  if (custom) return withDiscoverCoverCacheBust(discoverResolveMediaUrl(custom) || custom);
+  return withDiscoverCoverCacheBust(discoverResolveMediaUrl(mapped.image) || mapped.image);
 }
 
 /** Map a /api/discover/companies card into the shape the Discover/detail renderers expect. */
@@ -20312,9 +20327,10 @@ let discoverBannerEnrichGeneration = 0;
 function patchDiscoverCardBannerImage(companyId, imageUrl) {
   const id = String(companyId || '').trim();
   if (!id || !imageUrl) return;
-  const resolved = discoverResolveMediaUrl(imageUrl) || imageUrl;
-  const src =
-    /^(https?:|\/api\/)/i.test(resolved) ? resolved : prototypeAsset(resolved);
+  const resolved = withDiscoverCoverCacheBust(discoverResolveMediaUrl(imageUrl) || imageUrl);
+  const src = /^(https?:|\/api\/)/i.test(resolved)
+    ? resolved
+    : withDiscoverCoverCacheBust(prototypeAsset(resolved));
   document.querySelectorAll(`.discover-card[data-company-id="${CSS.escape(id)}"] img`).forEach((img) => {
     if (img.getAttribute('src') !== src) img.setAttribute('src', src);
   });
