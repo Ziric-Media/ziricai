@@ -20,7 +20,12 @@ import {
     toDiscoverDirectoryEntry,
 } from "../services/discover/saNationalBrandCatalog.js";
 import { bootstrapSaNationalBrandProfile } from "../services/discover/saNationalBrandBootstrap.js";
-import { saveBusinessDirectoryEntry } from "../services/users/businessDirectoryService.js";
+import {
+    getBusinessDirectoryEntry,
+    hydrateBusinessDirectory,
+    saveBusinessDirectoryEntry,
+} from "../services/users/businessDirectoryService.js";
+import { effectiveDiscoverDirectoryEntry } from "../services/discover/discoverPortalEntryMerge.js";
 import { ensureOrgEntitySafe } from "../services/network/networkIdentityService.js";
 import { portalUrlForCompany } from "../services/core/siteUrls.js";
 
@@ -87,7 +92,19 @@ async function main() {
         }
 
         const boot = await bootstrapSaNationalBrandProfile(companyId);
-        const directory = await saveBusinessDirectoryEntry(companyId, toDiscoverDirectoryEntry(brand));
+        await hydrateBusinessDirectory({ force: true });
+        const existing = getBusinessDirectoryEntry(companyId);
+        const seed = toDiscoverDirectoryEntry(brand);
+        const merged = existing
+            ? effectiveDiscoverDirectoryEntry({
+                  ...seed,
+                  ...existing,
+                  draft: existing.draft,
+                  publishedAt: existing.publishedAt,
+                  publishedBy: existing.publishedBy,
+              })
+            : seed;
+        const directory = await saveBusinessDirectoryEntry(companyId, merged);
         await ensureOrgEntitySafe(companyId);
 
         report.push({

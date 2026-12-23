@@ -8,6 +8,7 @@
 import { buildPilotSeedEntries } from "../network/pilotListings.js";
 import { buildAllMarketNationalBrandDirectoryEntries } from "../discover/marketNationalBrandCatalog.js";
 import { pickBestDiscoverCoverUrl } from "../discover/discoverMediaPriority.js";
+import { effectiveDiscoverDirectoryEntry } from "../discover/discoverPortalEntryMerge.js";
 import { isHardBlockedFromPublicDirectory } from "../network/networkEligibility.js";
 import { deriveCategories, getCategories } from "../network/networkTaxonomy.js";
 import { hydrateSearchConfig } from "../network/searchConfigService.js";
@@ -237,7 +238,7 @@ export function toDiscoverCard(entry, entity) {
  */
 export async function getDiscoverCompanyPublicCard(companyId) {
     await hydrateBusinessDirectory();
-    const entry = await assertCompanyDiscoverableAsync(companyId);
+    const entry = effectiveDiscoverDirectoryEntry(await assertCompanyDiscoverableAsync(companyId));
     const entity = await resolveEntity(entry);
     if (entity?.status === "suspended") {
         throw Object.assign(new Error("This business is not available on Sarah Discover yet."), {
@@ -261,7 +262,7 @@ export async function listDiscoverCards() {
         if (isHardBlockedFromPublicDirectory(entry.companyId, entry.displayName)) continue; // demo / test / acceptance
         const entity = await resolveEntity(entry);
         if (entity?.status === "suspended") continue;
-        cards.push(toDiscoverCard(entry, entity));
+        cards.push(toDiscoverCard(effectiveDiscoverDirectoryEntry(entry), entity));
     }
     return cards;
 }
