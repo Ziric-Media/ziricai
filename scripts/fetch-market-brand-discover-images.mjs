@@ -12,7 +12,11 @@ import {
     marketPackForCountry,
     listIntlMarketNationalBrands,
 } from "../services/discover/marketNationalBrandCatalog.js";
-import { discoverBrandAssetsReady, websiteDomainFromBrand } from "../services/discover/discoverBrandAssetPaths.js";
+import {
+    discoverBrandAssetsReady,
+    discoverBrandLogoReady,
+    websiteDomainFromBrand,
+} from "../services/discover/discoverBrandAssetPaths.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -33,6 +37,7 @@ async function download(url, dest) {
 
 function parseArgs() {
     const force = process.argv.includes("--force");
+    const logosOnly = process.argv.includes("--logos-only");
     const all = process.argv.includes("--all") || !process.argv.some((a) => a.startsWith("--country="));
     const countryArg = process.argv.find((a) => a.startsWith("--country="));
     const country = countryArg ? countryArg.split("=")[1]?.toUpperCase() : null;
@@ -40,13 +45,46 @@ function parseArgs() {
     if (!all && country) {
         codes = codes.includes(country) ? [country] : [];
     }
-    return { force, codes };
+    return { force, logosOnly, codes };
 }
 
-async function fetchBrand(brand, assetSubdir, force) {
+async function fetchBrandLogo(brand, assetSubdir, force) {
     const id = brand.companyId;
     const dir = path.join(ROOT, "users", "assets", "discover", assetSubdir);
-    if (!force && discoverBrandAssetsReady(id, assetSubdir)) {
+    if (!force && discoverBrandLogoReady(id, assetSubdir)) {
+        return true;
+    }
+    const domain = websiteDomainFromBrand(brand);
+    if (!domain) {
+        console.warn("no domain", id);
+        return false;
+    }
+    const logoCandidates = [
+        `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
+        `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`,
+        `https://${domain}/favicon.ico`,
+    ];
+    for (const logoUrl of logoCandidates) {
+        try {
+            await download(logoUrl, path.join(dir, `${id}-logo.png`));
+            console.log("logo", id);
+            return true;
+        } catch {
+            /* try next */
+        }
+    }
+    console.warn("logo fail", id);
+    return false;
+}
+
+async function fetchBrand(brand, assetSubdir, force, logosOnly) {
+    const id = brand.companyId;
+    const dir = path.join(ROOT, "users", "assets", "discover", assetSubdir);
+    if (logosOnly) {
+        await fetchBrandLogo(brand, assetSubdir, force);
+        return;
+    }
+    if (!force && discoverBrandAssetsReady(id, assetSubdir) && discoverBrandLogoReady(id, assetSubdir)) {
         console.log("skip (ready)", id);
         return;
     }
@@ -54,6 +92,7 @@ async function fetchBrand(brand, assetSubdir, force) {
     if (domain) {
         const logoCandidates = [
             `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
+            `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`,
             `https://${domain}/favicon.ico`,
         ];
         let logoOk = false;
@@ -90,7 +129,7 @@ async function fetchBrand(brand, assetSubdir, force) {
 }
 
 async function main() {
-    const { force, codes } = parseArgs();
+    const { force, logosOnly, codes } = parseArgs();
     if (!codes.length) {
         console.error("No markets matched. Use --country=US or --all");
         process.exit(1);
@@ -100,7 +139,7 @@ async function main() {
         if (!pack) continue;
         console.log(`\n— ${code} (${pack.assetSubdir}) —`);
         for (const brand of listIntlMarketNationalBrands(code)) {
-            await fetchBrand(brand, pack.assetSubdir, force);
+            await fetchBrand(brand, pack.assetSubdir, force, logosOnly);
         }
     }
     console.log("\nDone. Run: node scripts/build-discover-market-brands-browser.mjs");

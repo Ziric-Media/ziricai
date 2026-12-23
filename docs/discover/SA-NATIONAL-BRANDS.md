@@ -19,7 +19,7 @@ Source of truth: `services/discover/saNationalBrandCatalog.js`
 ## Sarah App (mock / offline)
 
 1. `node scripts/build-discover-market-brands-browser.mjs` → `users/js/discover-market-national-brands.js` (ZA + international packs per `marketNationalBrandCatalog.js`) and refreshes `discover-sa-national-brands.js` (ZA only)
-2. `node scripts/fetch-market-brand-discover-images.mjs --all` → logos (site favicon) + cover/product art under `users/assets/discover/{us-brands,…}/`; rebuild browser bundle after
+2. `node scripts/fetch-market-brand-discover-images.mjs --all` → logos (site favicon) + cover/product art under `users/assets/discover/{us-brands,…}/`; `--logos-only` retries missing favicons; rebuild browser bundle after
 2. `node scripts/fetch-sa-brand-discover-images.mjs` → `users/assets/discover/sa-brands/*`
 3. `index.html` loads `discover-sa-national-brands.js` before `mock-data.js`
 
