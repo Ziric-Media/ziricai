@@ -39,23 +39,14 @@ export function mountUserConversationRoutes(app, deps = {}) {
     const guard = deps.consumerGuard || requireConsumerScope();
     /** Public Discover: anonymous read of listed, non-suspended entries only (per-IP rate limit). */
     const publicDiscoverGuard = deps.discoverGuard || publicReadRateLimit();
+    /** List view: follower counts only (review stats are fetched on detail — avoids N Firestore reads per grid load). */
     async function enrichDiscoverCards(companies) {
         if (!Array.isArray(companies) || !companies.length) return companies;
         const followerMap = await followerCountsBySnIdMap();
-        const withStats = await Promise.all(
-            companies.map(async (card) => {
-                const stats = await getTenantReviewStats(card.companyId);
-                const followerCount = await countFollowersForSnId(card.snId, followerMap);
-                return {
-                    ...card,
-                    reviewStats: stats,
-                    avgRating: stats.avgRating,
-                    reviewCount: stats.reviewCount,
-                    followerCount,
-                };
-            })
-        );
-        return withStats;
+        return companies.map((card) => ({
+            ...card,
+            followerCount: countFollowersForSnId(card.snId, followerMap),
+        }));
     }
 
     app.get("/api/discover/companies/:companyId", publicDiscoverGuard, async (req, res) => {

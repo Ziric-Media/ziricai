@@ -3175,9 +3175,110 @@ const liveDiscover = {
   query: null,
   category: null,
   place: '',
+  savedScrollY: 0,
+  /** Scroll grid back to this card after closing company profile */
+  savedAnchorCompanyId: '',
   /** every live card seen this session, keyed by companyId (detail pages / chat headers survive new searches) */
   byId: new Map(),
 };
+
+const DISCOVER_LIST_CACHE_KEY = 'sarah.discover.listCache.v1';
+const DISCOVER_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function getDiscoverScrollElement() {
+  return document.scrollingElement || document.documentElement;
+}
+
+function saveDiscoverListScrollState(companyId) {
+  liveDiscover.savedScrollY = getDiscoverScrollElement().scrollTop || 0;
+  liveDiscover.savedAnchorCompanyId = String(companyId || '').trim();
+}
+
+function restoreDiscoverListScrollState(gridHost) {
+  const anchorId = liveDiscover.savedAnchorCompanyId;
+  const scrollY = Number(liveDiscover.savedScrollY) || 0;
+  if (!anchorId && scrollY <= 0) return;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (anchorId && gridHost) {
+        const card = gridHost.querySelector(
+          `.discover-card[data-company-id="${CSS.escape(anchorId)}"]`
+        );
+        if (card) {
+          const top = card.getBoundingClientRect().top + getDiscoverScrollElement().scrollTop - 96;
+          getDiscoverScrollElement().scrollTop = Math.max(0, top);
+          liveDiscover.savedAnchorCompanyId = '';
+          liveDiscover.savedScrollY = 0;
+          return;
+        }
+      }
+      if (scrollY > 0) {
+        getDiscoverScrollElement().scrollTop = scrollY;
+      }
+      liveDiscover.savedAnchorCompanyId = '';
+      liveDiscover.savedScrollY = 0;
+    });
+  });
+}
+
+function readDiscoverListCache() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(DISCOVER_LIST_CACHE_KEY) || 'null');
+    if (!raw?.savedAt || Date.now() - raw.savedAt > DISCOVER_LIST_CACHE_TTL_MS) return null;
+    if (!Array.isArray(raw.companies) || !raw.companies.length) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function writeDiscoverListCache(companies, facets) {
+  try {
+    sessionStorage.setItem(
+      DISCOVER_LIST_CACHE_KEY,
+      JSON.stringify({
+        savedAt: Date.now(),
+        companies: (companies || []).slice(0, 80).map((c) => ({
+          id: c.id,
+          companyId: c.companyId,
+          snId: c.snId,
+          name: c.name,
+          image: c.image,
+          coverUrl: c.coverUrl,
+          gallery: c.gallery,
+          rating: c.rating,
+          reviewCount: c.reviewCount,
+          followerCount: c.followerCount,
+          verified: c.verified,
+          categories: c.categories,
+          tags: c.tags,
+          categoryLabel: c.categoryLabel,
+          featured: c.featured,
+          live: c.live,
+        })),
+        facets: facets || [],
+      })
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+function hydrateDiscoverFromSessionCache() {
+  if (!discoverLiveActive() || liveDiscover.companies.length) return false;
+  const cached = readDiscoverListCache();
+  if (!cached) return false;
+  const cards = cached.companies.map((c) => ({
+    ...c,
+    id: c.id || c.companyId,
+    live: true,
+  }));
+  liveDiscover.companies = cards;
+  liveDiscover.facets = cached.facets || [];
+  liveDiscover.loaded = true;
+  cards.forEach((c) => liveDiscover.byId.set(c.id, c));
+  return true;
+}
 let activeProfileSocialTab = 'photos';
 /** BP-01: 'posts' | 'about' for Business Profile public tab */
 let activeProfileBusinessSocialTab = 'posts';
@@ -19542,6 +19643,7 @@ function companyDiscoverHash(companyId, sub = 'profile', extra = '') {
 
 function openDiscoverCompany(id) {
   if (!id) return;
+  if (parseLocationHash().route === 'discover') saveDiscoverListScrollState(id);
   location.hash = companyDiscoverHash(id, 'profile');
 }
 
@@ -20178,10 +20280,57 @@ function mergeDiscoverCompanyLists(primary, extras) {
   return [...byId.values()];
 }
 
-/** Live Discover grid: wait for API before showing listings (no stale session / fixture flash). */
+/** Live Discover grid: skeleton only when we have nothing to show yet (cache or prior fetch can paint immediately). */
 function discoverLiveGridPending() {
   if (!discoverLiveActive()) return false;
+  if (liveDiscover.companies.length) return false;
   return !liveDiscover.loaded || liveDiscover.loading;
+}
+
+let discoverBannerEnrichGeneration = 0;
+
+function patchDiscoverCardBannerImage(companyId, imageUrl) {
+  const id = String(companyId || '').trim();
+  if (!id || !imageUrl) return;
+  const src = prototypeAsset(resolveListingMediaUrl(imageUrl) || imageUrl);
+  document.querySelectorAll(`.discover-card[data-company-id="${CSS.escape(id)}"] img`).forEach((img) => {
+    if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+  });
+}
+
+function discoverGridBannerPrefetchCandidates(companies) {
+  return (companies || [])
+    .map((c) => c.id || c.companyId)
+    .filter((id) => {
+      const card = liveDiscover.byId.get(id) || (companies || []).find((c) => (c.id || c.companyId) === id);
+      if (!card) return false;
+      const hero = card.image || card.coverUrl;
+      if (isDiscoverListingMediaUrl(hero)) return false;
+      return isDiscoverDemoCoverUrl(hero) || /-za$/i.test(id);
+    });
+}
+
+async function enrichDiscoverGridBanners(companyIds) {
+  if (!discoverLiveActive() || !companyIds?.length) return;
+  const gen = ++discoverBannerEnrichGeneration;
+  const unique = [...new Set(companyIds.map(String))];
+  for (let i = 0; i < unique.length; i += 6) {
+    if (gen !== discoverBannerEnrichGeneration) return;
+    const batch = unique.slice(i, i + 6);
+    await Promise.all(
+      batch.map(async (id) => {
+        const full = await fetchLiveDiscoverCompanyDetail(id);
+        if (gen !== discoverBannerEnrichGeneration || !full?.image) return;
+        if (isDiscoverDemoCoverUrl(full.image) && !isDiscoverListingMediaUrl(full.image)) return;
+        const idx = liveDiscover.companies.findIndex((c) => c.id === id);
+        if (idx >= 0) {
+          liveDiscover.companies[idx] = { ...liveDiscover.companies[idx], ...full, image: full.image };
+        }
+        liveDiscover.byId.set(id, full);
+        if (parseLocationHash().route === 'discover') patchDiscoverCardBannerImage(id, full.image);
+      })
+    );
+  }
 }
 
 /** Companies rendered in the Discover grid. */
@@ -20259,10 +20408,10 @@ async function refreshLiveDiscover() {
   liveDiscover.loading = true;
   liveDiscover.pendingRefetch = false;
   liveDiscover.error = '';
-  if (liveDiscoverFetchStale()) {
-    liveDiscover.loaded = false;
+  const showStaleWhileRefresh = liveDiscover.companies.length > 0 && liveDiscoverFetchStale();
+  if (parseLocationHash().route === 'discover' && (showStaleWhileRefresh || !liveDiscover.companies.length)) {
+    renderDiscover();
   }
-  if (parseLocationHash().route === 'discover') renderDiscover();
   liveDiscover.query = discoverSearchQuery;
   liveDiscover.category = activeDiscoverCategory;
   liveDiscover.place = discoverPlaceQuery;
@@ -20287,6 +20436,8 @@ async function refreshLiveDiscover() {
     liveDiscover.companies = merged;
     liveDiscover.facets = res.data?.facets || [];
     merged.forEach((c) => liveDiscover.byId.set(c.id, c));
+    writeDiscoverListCache(merged, liveDiscover.facets);
+    void enrichDiscoverGridBanners(discoverGridBannerPrefetchCandidates(merged));
   }
   const route = parseLocationHash().route;
   if (route === 'discover') renderDiscover();
@@ -20310,6 +20461,7 @@ async function refreshLiveDiscover() {
 /** Kick a live fetch when the directory has not been loaded or the query/category changed. */
 function ensureLiveDiscoverFresh() {
   if (!discoverLiveActive()) return;
+  if (!liveDiscover.companies.length) hydrateDiscoverFromSessionCache();
   if (liveDiscover.loading) {
     if (liveDiscoverFetchStale()) liveDiscover.pendingRefetch = true;
     return;
@@ -20803,13 +20955,9 @@ function renderDiscover() {
   ensureLiveDiscoverFresh();
   const signedInLive = live && window.SarahLive?.isSignedIn?.();
   if (signedInLive && !liveConnections.loaded) {
-    gridHost.innerHTML = buildDiscoverGridSkeletonHtml();
-    gridHost.classList.add('is-loading');
     void ensureLiveConnectionsLoaded().then(() => {
       if (parseLocationHash().route === 'discover') renderDiscover();
     });
-    startDiscoverHeroAutoplay();
-    return;
   }
 
   if (discoverLiveGridPending()) {
@@ -20933,6 +21081,12 @@ function renderDiscover() {
       openDiscoverCompany(btn.getAttribute('data-view-profile'));
     });
   });
+
+  restoreDiscoverListScrollState(gridHost);
+
+  if (live && liveDiscover.loaded) {
+    void enrichDiscoverGridBanners(discoverGridBannerPrefetchCandidates(list));
+  }
 }
 
 const tenantReviewsUi = { draftRating: 0, companyId: '' };
