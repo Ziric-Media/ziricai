@@ -36,7 +36,8 @@ assert.equal(chat.cards[0].id, "home_panel_news");
 assert.equal(chat.cards[1].id, "home_panel_tasks");
 assert.equal(chat.cards[2].id, "home_panel_network");
 assert.equal(chat.cards[3].id, "home_panel_learning");
-assert.equal(chat.cards[0].lines.length, 4);
+assert.equal(chat.cards[0].lines.length, 2);
+assert.equal(chat.cards[1].lines.length, 4);
 
 const work = await getSarahHomeCards(uid, { mode: "work" });
 assert.equal(work.mode, "work");
@@ -50,6 +51,6 @@ assert.ok(!dismissed.cards.some((c) => c.id === "chat_insights"));
 const withNews = await getSarahHomeCards(uid, { mode: "chat" });
 assert.equal(withNews.signals?.newsConfigured, true);
 assert.equal(withNews.cards[0].id, "home_panel_news");
-assert.equal(withNews.cards[0].lines.length, 4);
+assert.equal(withNews.cards[0].lines.length, 2);
 
 console.log("sarah-home-intelligence.test.mjs: ok");

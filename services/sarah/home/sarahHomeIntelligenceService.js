@@ -27,6 +27,8 @@ import { searchDiscoverCompanies } from "../../users/businessDirectoryService.js
 const MAX_CARDS = 4;
 const HOME_CARD_LINE_MAX = 52;
 const HOME_CARD_MAX_LINES = 4;
+/** News headlines use ~two UI lines each; keep the home News panel to two bullets. */
+const HOME_NEWS_CARD_MAX_LINES = 2;
 
 function truncateHomeCardLine(text, maxLen = HOME_CARD_LINE_MAX) {
     const t = String(text || "").replace(/\s+/g, " ").trim();
@@ -38,27 +40,36 @@ function truncateHomeCardLine(text, maxLen = HOME_CARD_LINE_MAX) {
     return `${cut}…`;
 }
 
-function normalizeHomeCardLines(lines) {
+function normalizeHomeCardLines(lines, maxLines = HOME_CARD_MAX_LINES) {
+    const cap = Math.max(1, Math.min(maxLines, HOME_CARD_MAX_LINES));
     const arr = (Array.isArray(lines) ? lines : [])
         .map((l) => truncateHomeCardLine(l))
         .filter(Boolean)
-        .slice(0, HOME_CARD_MAX_LINES);
-    while (arr.length < HOME_CARD_MAX_LINES) {
-        arr.push("Open for more in the app");
+        .slice(0, cap);
+    while (arr.length < cap) {
+        arr.push(cap <= HOME_NEWS_CARD_MAX_LINES ? "Tap to open" : "Open for more in the app");
     }
-    return arr.length ? arr.slice(0, HOME_CARD_MAX_LINES) : Array(HOME_CARD_MAX_LINES).fill("Tap to open");
+    return arr.length ? arr.slice(0, cap) : Array(cap).fill("Tap to open");
 }
 
-function fillHomeLines(lines, fallbacks) {
-    const out = normalizeHomeCardLines(lines);
+function homeCardLineCap(card) {
+    return card?.id === "home_panel_news" ? HOME_NEWS_CARD_MAX_LINES : HOME_CARD_MAX_LINES;
+}
+
+function fillHomeLines(lines, fallbacks, maxLines = HOME_CARD_MAX_LINES) {
+    const cap = Math.max(1, Math.min(maxLines, HOME_CARD_MAX_LINES));
+    const arr = (Array.isArray(lines) ? lines : [])
+        .map((l) => truncateHomeCardLine(l))
+        .filter(Boolean)
+        .slice(0, cap);
     for (const f of fallbacks || []) {
-        if (out.length >= HOME_CARD_MAX_LINES) break;
-        if (!out.includes(f)) out.push(truncateHomeCardLine(f));
+        if (arr.length >= cap) break;
+        if (!arr.includes(f)) arr.push(truncateHomeCardLine(f));
     }
-    while (out.length < HOME_CARD_MAX_LINES) {
-        out.push("Tap to open");
+    while (arr.length < cap) {
+        arr.push("Tap to open");
     }
-    return out.slice(0, HOME_CARD_MAX_LINES);
+    return arr.slice(0, cap);
 }
 
 function timeOfDay(date = new Date()) {
@@ -231,11 +242,14 @@ function buildFixedChatHomePanels(ctx) {
     const newsCard = {
         id: "home_panel_news",
         title: "Sarah News",
-        lines: fillHomeLines(newsLines, [
-            ctx.news?.configured ? "Open News for your regional briefing" : "Set up regions in the News tab",
-            "Headlines match your country and interests",
-            "Tap for today's full Sarah-written edition",
-        ]),
+        lines: fillHomeLines(
+            newsLines,
+            [
+                ctx.news?.configured ? "Open News for your regional briefing" : "Set up regions in the News tab",
+                "Tap for today's full Sarah-written edition",
+            ],
+            HOME_NEWS_CARD_MAX_LINES
+        ),
         reason: ctx.news?.configured ? "From your news profile" : "Personalise in News",
         icon: "insight",
         priority: 100,
@@ -401,7 +415,7 @@ function buildCandidates(ctx) {
         if (!card) return;
         out.push({
             ...card,
-            lines: normalizeHomeCardLines(card.lines || card.statements),
+            lines: normalizeHomeCardLines(card.lines || card.statements, homeCardLineCap(card)),
         });
     };
 
@@ -762,7 +776,7 @@ export async function getSarahHomeCards(uid, options = {}) {
         .slice(0, MAX_CARDS)
         .map((c) => ({
             ...c,
-            lines: normalizeHomeCardLines(c.lines || c.statements),
+            lines: normalizeHomeCardLines(c.lines || c.statements, homeCardLineCap(c)),
         }));
     const moreCards = [];
     return {

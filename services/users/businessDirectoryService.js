@@ -188,6 +188,24 @@ function publicDiscoverProfileFields(entry) {
     };
 }
 
+const DISCOVER_PLACEHOLDER_COVER_RE = /market-placeholder-cover\.svg/i;
+
+function discoverCoverIsPlaceholder(url) {
+    const u = String(url || "").trim();
+    return !u || DISCOVER_PLACEHOLDER_COVER_RE.test(u);
+}
+
+/** Prefer tenant-uploaded gallery hero when cover is empty or a demo placeholder. */
+function resolveDiscoverCoverUrl(entry) {
+    const cover = entry?.coverUrl || null;
+    if (!discoverCoverIsPlaceholder(cover)) return cover;
+    for (const row of Array.isArray(entry?.gallery) ? entry.gallery : []) {
+        const u = row?.imageUrl || (typeof row === "string" ? row : null);
+        if (u && !discoverCoverIsPlaceholder(u)) return u;
+    }
+    return cover;
+}
+
 /** Public card shape for Discover (never includes restricted/private fields). */
 export function toDiscoverCard(entry, entity) {
     return {
@@ -214,7 +232,7 @@ export function toDiscoverCard(entry, entity) {
         categories: deriveCategories(entry),
         tags: Array.isArray(entry.tags) ? entry.tags : [],
         logoUrl: entry.logoUrl || null,
-        coverUrl: entry.coverUrl || null,
+        coverUrl: resolveDiscoverCoverUrl(entry),
         serviceAreas: Array.isArray(entry.serviceAreas) ? entry.serviceAreas : [],
         ...publicLocation(entry),
         ...publicDiscoverProfileFields(entry),

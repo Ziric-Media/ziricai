@@ -16925,7 +16925,8 @@ function paintSarahHomeQuickGrid(quickHost, cards, { showDismiss = true } = {}) 
   bindHomeCardClicks(quickHost);
 }
 
-function normalizeHomeCardDisplayLines(lines) {
+function normalizeHomeCardDisplayLines(lines, { maxLines = 4 } = {}) {
+  const cap = Math.max(1, Math.min(Number(maxLines) || 4, 4));
   const raw = Array.isArray(lines) ? lines : [];
   const trimmed = raw
     .map((line) => {
@@ -16937,13 +16938,15 @@ function normalizeHomeCardDisplayLines(lines) {
       return `${cutAt > 26 ? slice.slice(0, cutAt) : slice}…`;
     })
     .filter(Boolean)
-    .slice(0, 4);
+    .slice(0, cap);
   return trimmed.length ? trimmed : ['Tap to open'];
 }
 
 function renderHomeCardMarkup(q, { showDismiss = false } = {}) {
+  const homeLineCap = q.id === 'home_panel_news' ? 2 : 4;
   const statements = normalizeHomeCardDisplayLines(
-    Array.isArray(q.lines) ? q.lines : Array.isArray(q.statements) ? q.statements : q.subtitle ? [q.subtitle] : []
+    Array.isArray(q.lines) ? q.lines : Array.isArray(q.statements) ? q.statements : q.subtitle ? [q.subtitle] : [],
+    { maxLines: homeLineCap }
   );
   const statementLines = statements.map((line) => `<li class="ms-quick-sub">${escapeHtml(line)}</li>`).join('');
   const reason = q.reason ? `<p class="ms-quick-reason">${escapeHtml(q.reason)}</p>` : '';
@@ -19936,12 +19939,69 @@ async function handleLiveUnsubscribe(companyId) {
   return true;
 }
 
+const DISCOVER_PLACEHOLDER_MEDIA_RE = /market-placeholder-(cover|logo)\.svg/i;
+
+function isWeakDiscoverHeroImage(url) {
+  const u = String(url || '').trim();
+  if (!u) return true;
+  if (DISCOVER_PLACEHOLDER_MEDIA_RE.test(u)) return true;
+  return false;
+}
+
+function discoverGalleryImageUrl(g) {
+  if (typeof g === 'string') return resolveListingMediaUrl(g);
+  return resolveListingMediaUrl(g?.imageUrl || g?.src);
+}
+
+function discoverGalleryRichness(gallery) {
+  const items = Array.isArray(gallery) ? gallery : [];
+  let score = 0;
+  for (const g of items) {
+    const imageUrl = discoverGalleryImageUrl(g);
+    if (imageUrl && !isWeakDiscoverHeroImage(imageUrl)) score += 1;
+  }
+  return score;
+}
+
+function mergeDiscoverCompanyRecord(primary, secondary) {
+  if (!secondary) return primary;
+  if (!primary) return secondary;
+  const out = { ...secondary, ...primary };
+  const primHero = primary.image || primary.coverUrl;
+  const secHero = secondary.image || secondary.coverUrl;
+  if (isWeakDiscoverHeroImage(primHero) && !isWeakDiscoverHeroImage(secHero)) {
+    out.image = secondary.image || secHero;
+    if (isWeakDiscoverHeroImage(primary.coverUrl) && secondary.coverUrl) out.coverUrl = secondary.coverUrl;
+  }
+  if (discoverGalleryRichness(secondary.gallery) > discoverGalleryRichness(primary.gallery)) {
+    out.gallery = secondary.gallery;
+  }
+  const primLogo = primary.avatar || primary.logoUrl || primary.imageFallback;
+  const secLogo = secondary.avatar || secondary.logoUrl || secondary.imageFallback;
+  if (isWeakDiscoverHeroImage(primLogo) && !isWeakDiscoverHeroImage(secLogo)) {
+    out.avatar = secondary.avatar || secLogo;
+    out.imageFallback = secondary.imageFallback || secLogo;
+  }
+  return out;
+}
+
+function pickDiscoverHeroImage(mapped) {
+  let hero = mapped.image;
+  if (!isWeakDiscoverHeroImage(hero)) return hero;
+  for (const g of mapped.gallery || []) {
+    const imageUrl = typeof g === 'string' ? discoverGalleryImageUrl(g) : g?.imageUrl;
+    if (imageUrl && !isWeakDiscoverHeroImage(imageUrl)) return imageUrl;
+  }
+  return hero;
+}
+
 /** Map a /api/discover/companies card into the shape the Discover/detail renderers expect. */
 function mapLiveDiscoverCard(card) {
   const listingFallback = businessListingAvatarFallback();
-  const cover = resolveListingMediaUrl(card.coverUrl || card.logoUrl) || listingFallback;
-  const logo = resolveListingMediaUrl(card.logoUrl) || listingFallback;
-  return {
+  const cover =
+    resolveListingMediaUrl(card.coverUrl || card.image || card.logoUrl) || listingFallback;
+  const logo = resolveListingMediaUrl(card.logoUrl || card.imageFallback) || listingFallback;
+  const mapped = {
     id: card.companyId,
     companyId: card.companyId,
     snId: card.snId || null,
@@ -20004,6 +20064,8 @@ function mapLiveDiscoverCard(card) {
     distanceKm: card.distanceKm ?? null,
     featured: false,
   };
+  mapped.image = pickDiscoverHeroImage(mapped);
+  return mapped;
 }
 
 const DISCOVER_SHUFFLE_MS = 30 * 60 * 1000;
@@ -20069,7 +20131,11 @@ function mergeDiscoverCompanyLists(primary, extras) {
     if (c?.id) byId.set(c.id, c);
   });
   (primary || []).forEach((c) => {
-    if (c?.id) byId.set(c.id, c);
+    if (!c?.id) return;
+    const prev = byId.get(c.id);
+    const merged = prev ? mergeDiscoverCompanyRecord(c, prev) : c;
+    merged.image = pickDiscoverHeroImage(merged);
+    byId.set(c.id, merged);
   });
   return [...byId.values()];
 }
@@ -20105,7 +20171,14 @@ function discoverFind(id) {
 
 function mergeLiveDiscoverCompany(card) {
   if (!card?.companyId) return null;
-  const mapped = mapLiveDiscoverCard(card);
+  const fixture = discoverMarketNationalBrandFixtures().find(
+    (c) => c.id === card.companyId || c.companyId === card.companyId
+  );
+  const existing = liveDiscover.byId.get(String(card.companyId));
+  let mapped = mapLiveDiscoverCard(card);
+  if (fixture) mapped = mergeDiscoverCompanyRecord(mapped, fixture);
+  if (existing) mapped = mergeDiscoverCompanyRecord(mapped, existing);
+  mapped.image = pickDiscoverHeroImage(mapped);
   liveDiscover.byId.set(mapped.id, mapped);
   const idx = liveDiscover.companies.findIndex((c) => c.id === mapped.id);
   if (idx >= 0) liveDiscover.companies[idx] = mapped;
