@@ -66,6 +66,9 @@ const CURRICULUM_SEED_FILES = [
     "data/education/waec-ng-jss3-science-v0.json",
     "data/education/gcse-uk-g10-combined-v0.json",
     "data/education/cbc-ke-g8-science-v0.json",
+    "data/education/common-core-us-g9-algebra-v0.json",
+    "data/education/moe-ae-g9-science-v0.json",
+    "data/education/moe-cn-g9-maths-v0.json",
 ];
 
 export function bootstrapAllCurriculumSeeds() {

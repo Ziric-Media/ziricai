@@ -1,4 +1,4 @@
-/** Auto-generated — run: node scripts/build-discover-sa-brands-browser.mjs */
+/** Auto-generated — run: node scripts/build-discover-market-brands-browser.mjs */
 window.DISCOVER_SA_NATIONAL_BRANDS = [
   {
     "id": "kfc-za",

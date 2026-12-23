@@ -6,7 +6,7 @@
  * before listing so entries survive restarts / multiple replicas.
  */
 import { buildPilotSeedEntries } from "../network/pilotListings.js";
-import { buildSaNationalBrandDirectoryEntries } from "../discover/saNationalBrandCatalog.js";
+import { buildAllMarketNationalBrandDirectoryEntries } from "../discover/marketNationalBrandCatalog.js";
 import { isHardBlockedFromPublicDirectory } from "../network/networkEligibility.js";
 import { deriveCategories, getCategories } from "../network/networkTaxonomy.js";
 import { hydrateSearchConfig } from "../network/searchConfigService.js";
@@ -55,7 +55,7 @@ function seedPilotCompanies() {
             directory.set(entry.companyId, entry);
         }
     }
-    for (const entry of buildSaNationalBrandDirectoryEntries()) {
+    for (const entry of buildAllMarketNationalBrandDirectoryEntries()) {
         if (!directory.has(entry.companyId)) {
             seeded.add(entry.companyId);
             directory.set(entry.companyId, entry);

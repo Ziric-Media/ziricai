@@ -8346,6 +8346,8 @@ function sarahLearningHubOptions() {
     fetchLesson: (id) => window.SarahLive?.fetchLearningSession?.(id),
     fetchChatSession: (id) => window.SarahLive?.fetchPersonalSession?.(id),
     searchEducationNodes: (q) => window.SarahLive?.searchEducationNodes?.(q),
+    fetchLearnerProfile: () => window.SarahLive?.fetchLearnerProfile?.(),
+    fetchEducationMarketOptions: (cc) => window.SarahLive?.fetchEducationMarketOptions?.(cc),
     saveProfile: (body) => window.SarahLive?.saveLearnerProfile?.(body),
     createLearningSession: (body) => window.SarahLive?.createLearningSession?.(body),
     sendLearningMessage: (id, msg, opts) => window.SarahLive?.sendLearningSessionMessage?.(id, msg, opts),
@@ -20051,9 +20053,14 @@ function consumerMarketCountryCode() {
   return 'ZA';
 }
 
-function discoverSaNationalBrandFixtures() {
-  if (consumerMarketCountryCode() !== 'ZA') return [];
-  return window.DISCOVER_SA_NATIONAL_BRANDS || [];
+function discoverMarketNationalBrandFixtures() {
+  const market = consumerMarketCountryCode();
+  const byMarket = window.DISCOVER_MARKET_NATIONAL_BRANDS;
+  if (byMarket && Array.isArray(byMarket[market]) && byMarket[market].length) {
+    return byMarket[market];
+  }
+  if (market === 'ZA') return window.DISCOVER_SA_NATIONAL_BRANDS || [];
+  return [];
 }
 
 function mergeDiscoverCompanyLists(primary, extras) {
@@ -20075,12 +20082,12 @@ function discoverLiveGridPending() {
 
 /** Companies rendered in the Discover grid. */
 function discoverCompaniesSource() {
-  const sa = discoverSaNationalBrandFixtures();
+  const sa = discoverMarketNationalBrandFixtures();
   if (discoverLiveActive()) {
     if (discoverLiveGridPending()) return [];
     return mergeDiscoverCompanyLists(liveDiscover.companies, sa);
   }
-  return MOCK_DISCOVER_COMPANIES || [];
+  return mergeDiscoverCompanyLists(MOCK_DISCOVER_COMPANIES || [], discoverMarketNationalBrandFixtures());
 }
 
 /** Lookup by id (companyId in live mode). Live mode merges API + SA demo fixtures. */
@@ -20090,7 +20097,7 @@ function discoverFind(id) {
   if (discoverLiveActive()) {
     return (
       liveDiscover.byId.get(key) ||
-      discoverSaNationalBrandFixtures().find((c) => c.id === key || c.companyId === key)
+      discoverMarketNationalBrandFixtures().find((c) => c.id === key || c.companyId === key)
     );
   }
   return (MOCK_DISCOVER_COMPANIES || []).find((c) => c.id === key);
@@ -20167,7 +20174,7 @@ async function refreshLiveDiscover() {
     liveDiscover.companies = [];
   } else {
     const cards = (res.data?.companies || []).map(mapLiveDiscoverCard);
-    const merged = mergeDiscoverCompanyLists(cards, discoverSaNationalBrandFixtures());
+    const merged = mergeDiscoverCompanyLists(cards, discoverMarketNationalBrandFixtures());
     liveDiscover.companies = merged;
     liveDiscover.facets = res.data?.facets || [];
     merged.forEach((c) => liveDiscover.byId.set(c.id, c));

@@ -18,7 +18,7 @@ Source of truth: `services/discover/saNationalBrandCatalog.js`
 
 ## Sarah App (mock / offline)
 
-1. `node scripts/build-discover-sa-brands-browser.mjs` → `users/js/discover-sa-national-brands.js`
+1. `node scripts/build-discover-market-brands-browser.mjs` → `users/js/discover-market-national-brands.js` (ZA, US, AE, CN) and refreshes `discover-sa-national-brands.js` (ZA only)
 2. `node scripts/fetch-sa-brand-discover-images.mjs` → `users/assets/discover/sa-brands/*`
 3. `index.html` loads `discover-sa-national-brands.js` before `mock-data.js`
 
@@ -50,9 +50,17 @@ All **20** tenants provisioned via `railway run node scripts/provision-sa-discov
 
 | Item | Value |
 |------|--------|
-| Shared portal owner | `discover+brands@ziricai.com` (display name: Discover Demo Owner) |
+| Portal login (per tenant) | Email `discover+{slug}@ziricai.com`, password `{slug}@2026` — `{slug}` = company id without `-za` (e.g. `fnb-za` → `discover+fnb@ziricai.com` / `fnb@2026`) |
+| Apply / refresh logins | `railway run node scripts/set-sa-discover-brand-owner-credentials.mjs` |
 | Tenant class | `DISCOVER DEMO` |
 | Per tenant | Company Sarah (`client_support`), 3 KB docs (`about`, `offerings`, `sarah`), directory + SN-ID entity |
 | Portal pattern | `https://app.ziricai.com/?company={companyId}` |
 
 Re-run safely: `SA_BRANDS_SKIP_EXISTING=1 railway run node scripts/provision-sa-discover-brands.mjs` (refreshes directory + KB only when company docs exist).
+
+### Publish blocked (“not eligible to be listed on Sarah Network”)
+
+Provisioned brands use `DISCOVER DEMO` + `@ziricai.com` owners; **legacy API** classifies them as **TEST** unless allow-listed.
+
+- **Fast (no deploy):** On the **API** Railway service, set `SARAH_NETWORK_PILOT_COMPANY_IDS` to include every brand id you publish (comma-separated, keep `smilemore-demo` if needed). All 20 ids end with `-za` (see table above).
+- **Proper:** Deploy API with `networkEligibility.js` / `tenantClassification.js` fixes so SA catalogue + `DISCOVER DEMO` → eligible automatically.
