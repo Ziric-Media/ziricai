@@ -5190,6 +5190,1532 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       "country": "GB",
       "marketCountry": "GB"
     }
+  ],
+  "SG": [
+    {
+      "id": "dbs-sg",
+      "companyId": "dbs-sg",
+      "name": "DBS Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "digibank",
+        "cards",
+        "singapore",
+        "dbs bank"
+      ],
+      "categoryLabel": "Bank · digibank",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "db-multi",
+          "name": "Multi-currency accounts",
+          "price": "see dbs.com.sg",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "SGD and foreign currency options."
+        },
+        {
+          "id": "db-cards",
+          "name": "Credit cards",
+          "price": "see dbs.com.sg",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Rewards and cashback cards."
+        },
+        {
+          "id": "db-loan",
+          "name": "Home loans",
+          "price": "see dbs.com.sg",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Property financing information."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Singapore",
+      "contact": {
+        "website": "https://www.dbs.com.sg"
+      },
+      "description": "DBS serves retail and SME customers in Singapore with digibank digital services. Sarah shares public product info — not financial advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "SG",
+      "marketCountry": "SG"
+    },
+    {
+      "id": "singtel-sg",
+      "companyId": "singtel-sg",
+      "name": "Singtel",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "fibre",
+        "5g",
+        "singapore",
+        "singtel"
+      ],
+      "categoryLabel": "Mobile · Fibre",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "st-sim",
+          "name": "SIM-only plans",
+          "price": "from singtel.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Data and talk bundles."
+        },
+        {
+          "id": "st-fibre",
+          "name": "Singtel Fibre",
+          "price": "from singtel.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home broadband speeds."
+        },
+        {
+          "id": "st-roaming",
+          "name": "Roam packages",
+          "price": "from singtel.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Travel data add-ons."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Singapore",
+      "contact": {
+        "website": "https://www.singtel.com"
+      },
+      "description": "Singtel provides postpaid, prepaid, and home fibre in Singapore. Plan details on singtel.com and the My Singtel app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "SG",
+      "marketCountry": "SG"
+    },
+    {
+      "id": "fairprice-sg",
+      "companyId": "fairprice-sg",
+      "name": "FairPrice",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "supermarket",
+        "delivery",
+        "linkpoints",
+        "fairprice"
+      ],
+      "categoryLabel": "Grocery · NTUC FairPrice",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "fp-grocery",
+          "name": "Groceries",
+          "price": "basket pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fresh and pantry online or in-store."
+        },
+        {
+          "id": "fp-link",
+          "name": "Link rewards",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Points on qualifying spends."
+        },
+        {
+          "id": "fp-same",
+          "name": "Same-day delivery",
+          "price": "fees + basket",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Slots where service available."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Singapore",
+      "contact": {
+        "website": "https://www.fairprice.com.sg"
+      },
+      "description": "NTUC FairPrice operates supermarkets and fairprice.com.sg delivery. Sarah helps with departments and Link rewards from public info.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "SG",
+      "marketCountry": "SG"
+    },
+    {
+      "id": "grab-sg",
+      "companyId": "grab-sg",
+      "name": "Grab Singapore",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "grab",
+        "food delivery",
+        "rides",
+        "grabpay",
+        "grab singapore"
+      ],
+      "categoryLabel": "Rides · Food · Pay",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "gr-ride",
+          "name": "Grab rides",
+          "price": "fare in app",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Cars and other ride options."
+        },
+        {
+          "id": "gr-food",
+          "name": "GrabFood",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Restaurant delivery."
+        },
+        {
+          "id": "gr-pay",
+          "name": "GrabPay",
+          "price": "fee schedule",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Wallet and PayLater where offered."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Singapore",
+      "contact": {
+        "website": "https://www.grab.com/sg"
+      },
+      "description": "Grab's Singapore app covers transport, food delivery, and payments. Orders and support stay in-app.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "SG",
+      "marketCountry": "SG"
+    },
+    {
+      "id": "changi-sg",
+      "companyId": "changi-sg",
+      "name": "Changi Airport Group",
+      "categories": [
+        "hotels"
+      ],
+      "tags": [
+        "airport",
+        "travel",
+        "jewel",
+        "duty free",
+        "changi airport group"
+      ],
+      "categoryLabel": "Changi · Travel retail",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ca-jewel",
+          "name": "Jewel Changi",
+          "price": "attraction fees vary",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Attractions, dining, and shopping."
+        },
+        {
+          "id": "ca-shop",
+          "name": "Shopping",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Terminal retail directory."
+        },
+        {
+          "id": "ca-lounge",
+          "name": "Lounge access",
+          "price": "from changiairport.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Paid and membership lounges."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Singapore",
+      "contact": {
+        "website": "https://www.changiairport.com"
+      },
+      "description": "Changi Airport Group operates Singapore Changi with retail, dining, and Jewel experiences. Sarah helps travellers with public guides — not immigration advice.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "SG",
+      "marketCountry": "SG"
+    },
+    {
+      "id": "kfc-sg",
+      "companyId": "kfc-sg",
+      "name": "KFC Singapore",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "chicken",
+        "fast food",
+        "delivery",
+        "kfc singapore"
+      ],
+      "categoryLabel": "Chicken · Fast food",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "kf-bucket",
+          "name": "Chicken buckets",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Sharing meals."
+        },
+        {
+          "id": "kf-zinger",
+          "name": "Zinger",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Spicy chicken burgers."
+        },
+        {
+          "id": "kf-sides",
+          "name": "Sides",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Whips, fries, and coleslaw."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Singapore",
+      "contact": {
+        "website": "https://www.kfc.com.sg"
+      },
+      "description": "KFC Singapore menus and promotions on kfc.com.sg. Sarah helps with meal choices — confirm prices locally.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "SG",
+      "marketCountry": "SG"
+    }
+  ],
+  "MY": [
+    {
+      "id": "maybank-my",
+      "companyId": "maybank-my",
+      "name": "Maybank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "mae",
+        "cards",
+        "malaysia",
+        "maybank"
+      ],
+      "categoryLabel": "Bank · MAE app",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "mb-account",
+          "name": "Savings accounts",
+          "price": "see maybank2u.com.my",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Individual and joint accounts."
+        },
+        {
+          "id": "mb-cards",
+          "name": "Credit cards",
+          "price": "see maybank2u.com.my",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Rewards and Islamic card options."
+        },
+        {
+          "id": "mb-loan",
+          "name": "Home financing",
+          "price": "see maybank2u.com.my",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Property loan information."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Malaysia",
+      "contact": {
+        "website": "https://www.maybank2u.com.my"
+      },
+      "description": "Malayan Banking Berhad (Maybank) is a major retail bank in Malaysia. Sarah outlines products from maybank2u.com.my — refer to bankers for advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "MY",
+      "marketCountry": "MY"
+    },
+    {
+      "id": "maxis-my",
+      "companyId": "maxis-my",
+      "name": "Maxis",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "fibre",
+        "5g",
+        "malaysia",
+        "maxis"
+      ],
+      "categoryLabel": "Mobile · Home Fibre",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "mx-post",
+          "name": "Postpaid",
+          "price": "from maxis.com.my",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Phone and SIM plans."
+        },
+        {
+          "id": "mx-fibre",
+          "name": "Home Fibre",
+          "price": "from maxis.com.my",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Broadband packages."
+        },
+        {
+          "id": "mx-prepaid",
+          "name": "Hotlink prepaid",
+          "price": "from maxis.com.my",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Reload and internet passes."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Malaysia",
+      "contact": {
+        "website": "https://www.maxis.com.my"
+      },
+      "description": "Maxis provides wireless and home internet across Malaysia. Plans on maxis.com.my and the Maxis app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "MY",
+      "marketCountry": "MY"
+    },
+    {
+      "id": "grab-my",
+      "companyId": "grab-my",
+      "name": "Grab Malaysia",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "grab",
+        "food",
+        "rides",
+        "malaysia",
+        "grab malaysia"
+      ],
+      "categoryLabel": "Rides · Food",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "gm-ride",
+          "name": "Grab rides",
+          "price": "fare in app",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "City mobility options."
+        },
+        {
+          "id": "gm-food",
+          "name": "GrabFood",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Restaurant delivery."
+        },
+        {
+          "id": "gm-mart",
+          "name": "GrabMart",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Quick commerce groceries."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Malaysia",
+      "contact": {
+        "website": "https://www.grab.com/my"
+      },
+      "description": "Grab Malaysia connects riders, food delivery, and payments. Trip and order support via the Grab app.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "MY",
+      "marketCountry": "MY"
+    },
+    {
+      "id": "aeon-my",
+      "companyId": "aeon-my",
+      "name": "AEON Malaysia",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "retail",
+        "grocery",
+        "department store",
+        "malaysia",
+        "aeon malaysia"
+      ],
+      "categoryLabel": "Retail · AEON stores",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ae-shop",
+          "name": "In-store shopping",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fashion, home, and grocery under one roof."
+        },
+        {
+          "id": "ae-member",
+          "name": "AEON Member",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Member pricing and points."
+        },
+        {
+          "id": "ae-promo",
+          "name": "Weekly deals",
+          "price": "promotional",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Featured discounts in flyers."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Malaysia",
+      "contact": {
+        "website": "https://www.aeonretail.com.my"
+      },
+      "description": "AEON operates malls and supermarkets in Malaysia. Promotions on aeonretail.com.my — Sarah helps with store services.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "MY",
+      "marketCountry": "MY"
+    },
+    {
+      "id": "mr-diy-my",
+      "companyId": "mr-diy-my",
+      "name": "MR D.I.Y.",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "hardware",
+        "home",
+        "value",
+        "malaysia",
+        "mr d.i.y."
+      ],
+      "categoryLabel": "Hardware · Value retail",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "md-tools",
+          "name": "Tools & hardware",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "DIY tools and fasteners."
+        },
+        {
+          "id": "md-home",
+          "name": "Household",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Cleaning and organisation."
+        },
+        {
+          "id": "md-gifts",
+          "name": "Seasonal & gifts",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Rotating seasonal aisles."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Malaysia",
+      "contact": {
+        "website": "https://www.mrdiy.com"
+      },
+      "description": "MR D.I.Y. is a value retailer for tools, home, and lifestyle goods across Malaysia. Sarah helps shoppers navigate categories from public store info.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "MY",
+      "marketCountry": "MY"
+    },
+    {
+      "id": "tealive-my",
+      "companyId": "tealive-my",
+      "name": "Tealive",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "bubble tea",
+        "beverages",
+        "malaysia",
+        "tealive"
+      ],
+      "categoryLabel": "Bubble tea · Malaysia",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "tl-milk",
+          "name": "Milk tea",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Signature milk teas and toppings."
+        },
+        {
+          "id": "tl-fruit",
+          "name": "Fruit tea",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fruity and refreshing options."
+        },
+        {
+          "id": "tl-special",
+          "name": "Seasonal specials",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Limited-time flavours."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Malaysia",
+      "contact": {
+        "website": "https://www.tealive.com.my"
+      },
+      "description": "Tealive is a Malaysia-born bubble tea brand with many outlets. Menus on tealive.com.my — Sarah helps with drink customisation from published options.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "MY",
+      "marketCountry": "MY"
+    }
+  ],
+  "AU": [
+    {
+      "id": "woolworths-au",
+      "companyId": "woolworths-au",
+      "name": "Woolworths",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "delivery",
+        "rewards",
+        "australia",
+        "woolworths"
+      ],
+      "categoryLabel": "Grocery · Everyday Needs",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ww-delivery",
+          "name": "Delivery & Pick up",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Scheduled grocery fulfilment."
+        },
+        {
+          "id": "ww-rewards",
+          "name": "Everyday Rewards",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Points and fuel discounts."
+        },
+        {
+          "id": "ww-macro",
+          "name": "Own brands",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Woolworths and Macro ranges."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Australia",
+      "contact": {
+        "website": "https://www.woolworths.com.au"
+      },
+      "description": "Woolworths is a major Australian supermarket with in-store and online shopping. Sarah helps with Rewards and delivery on woolworths.com.au.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "AU",
+      "marketCountry": "AU"
+    },
+    {
+      "id": "coles-au",
+      "companyId": "coles-au",
+      "name": "Coles",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "flybuys",
+        "delivery",
+        "australia",
+        "coles"
+      ],
+      "categoryLabel": "Grocery · flybuys",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "co-online",
+          "name": "Coles Online",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Delivery and Click&Collect."
+        },
+        {
+          "id": "co-flybuys",
+          "name": "flybuys",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Loyalty programme."
+        },
+        {
+          "id": "co-specials",
+          "name": "Weekly specials",
+          "price": "promotional",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Catalogue promotions."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Australia",
+      "contact": {
+        "website": "https://www.coles.com.au"
+      },
+      "description": "Coles operates supermarkets across Australia with Coles Online delivery. Sarah explains flybuys and services from coles.com.au.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "AU",
+      "marketCountry": "AU"
+    },
+    {
+      "id": "telstra-au",
+      "companyId": "telstra-au",
+      "name": "Telstra",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "nbn",
+        "broadband",
+        "australia",
+        "telstra"
+      ],
+      "categoryLabel": "Mobile · NBN",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "te-plan",
+          "name": "Mobile plans",
+          "price": "from telstra.com.au",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Prepaid and postpaid."
+        },
+        {
+          "id": "te-nbn",
+          "name": "NBN plans",
+          "price": "from telstra.com.au",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home internet speeds."
+        },
+        {
+          "id": "te-ent",
+          "name": "Entertainment add-ons",
+          "price": "from telstra.com.au",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Streaming bundles where offered."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Australia",
+      "contact": {
+        "website": "https://www.telstra.com.au"
+      },
+      "description": "Telstra provides mobile and National Broadband Network services in Australia. Plans on telstra.com.au and the My Telstra app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "AU",
+      "marketCountry": "AU"
+    },
+    {
+      "id": "commbank-au",
+      "companyId": "commbank-au",
+      "name": "CommBank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "commbank app",
+        "home loan",
+        "australia",
+        "commbank"
+      ],
+      "categoryLabel": "Bank · CommBank app",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "cb-account",
+          "name": "Bank accounts",
+          "price": "see commbank.com.au",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Transaction and savings accounts."
+        },
+        {
+          "id": "cb-home",
+          "name": "Home loans",
+          "price": "see commbank.com.au",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Mortgage products and calculators."
+        },
+        {
+          "id": "cb-card",
+          "name": "Credit cards",
+          "price": "see commbank.com.au",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Rewards and low-rate cards."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Australia",
+      "contact": {
+        "website": "https://www.commbank.com.au"
+      },
+      "description": "Commonwealth Bank of Australia offers retail banking and digital services. Sarah shares public summaries — not personal financial advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "AU",
+      "marketCountry": "AU"
+    },
+    {
+      "id": "qantas-au",
+      "companyId": "qantas-au",
+      "name": "Qantas",
+      "categories": [
+        "hotels"
+      ],
+      "tags": [
+        "airline",
+        "frequent flyer",
+        "travel",
+        "australia",
+        "qantas"
+      ],
+      "categoryLabel": "Airline · Frequent Flyer",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "qf-economy",
+          "name": "Economy",
+          "price": "from qantas.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Domestic and international economy."
+        },
+        {
+          "id": "qf-points",
+          "name": "Frequent Flyer",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Points earn and redemption."
+        },
+        {
+          "id": "qf-business",
+          "name": "Business",
+          "price": "from qantas.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Business cabin on supported routes."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Australia",
+      "contact": {
+        "website": "https://www.qantas.com"
+      },
+      "description": "Qantas operates Australia's flag carrier network with Frequent Flyer loyalty. Bookings and status on qantas.com.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "AU",
+      "marketCountry": "AU"
+    },
+    {
+      "id": "bunnings-au",
+      "companyId": "bunnings-au",
+      "name": "Bunnings Warehouse",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "hardware",
+        "diy",
+        "garden",
+        "australia",
+        "bunnings warehouse"
+      ],
+      "categoryLabel": "Hardware · DIY",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "bu-timber",
+          "name": "Timber & building",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Materials for renovations."
+        },
+        {
+          "id": "bu-garden",
+          "name": "Garden",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Plants, soil, and outdoor."
+        },
+        {
+          "id": "bu-hire",
+          "name": "Tool hire",
+          "price": "hire rates",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Equipment hire at select stores."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Australia",
+      "contact": {
+        "website": "https://www.bunnings.com.au"
+      },
+      "description": "Bunnings Warehouse supplies home improvement and garden products across Australia. Sarah helps with service types — trade pricing to eligible accounts.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "AU",
+      "marketCountry": "AU"
+    }
   ]
 };
 window.DISCOVER_SA_NATIONAL_BRANDS = window.DISCOVER_MARKET_NATIONAL_BRANDS.ZA || [];
