@@ -462,8 +462,17 @@ export function getConsumerMarketCountryCode() {
   if (/nigeria/.test(country)) return 'NG';
   if (/pakistan/.test(country)) return 'PK';
   if (/bangladesh/.test(country)) return 'BD';
-  if (/united states|usa/.test(country)) return 'US';
-  if (/united kingdom|britain/.test(country)) return 'GB';
+  if (/united states|usa|u\.s\./.test(country)) return 'US';
+  if (/united kingdom|britain|england/.test(country)) return 'GB';
+  if (/united arab emirates|uae|emirates/.test(country)) return 'AE';
+  if (/kenya/.test(country)) return 'KE';
+  if (/singapore/.test(country)) return 'SG';
+  if (/malaysia/.test(country)) return 'MY';
+  if (/australia/.test(country)) return 'AU';
+  if (/canada/.test(country)) return 'CA';
+  if (/saudi/.test(country)) return 'SA';
+  if (/philippines/.test(country)) return 'PH';
+  if (/indonesia/.test(country)) return 'ID';
   return '';
 }
 

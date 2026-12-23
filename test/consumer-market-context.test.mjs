@@ -15,6 +15,23 @@ test("China news regions", () => {
     assert.deepEqual(sarahNewsRegionsForCountryCode("CN"), ["cn", "world"]);
 });
 
+test("Nigeria news regions", () => {
+    assert.deepEqual(sarahNewsRegionsForCountryCode("NG"), ["ng", "africa", "world"]);
+});
+
+test("UAE news regions", () => {
+    assert.deepEqual(sarahNewsRegionsForCountryCode("AE"), ["ae", "world"]);
+});
+
+test("Singapore news regions", () => {
+    assert.deepEqual(sarahNewsRegionsForCountryCode("SG"), ["sg", "sea", "world"]);
+});
+
+test("UK and US news regions", () => {
+    assert.deepEqual(sarahNewsRegionsForCountryCode("GB"), ["gb", "world"]);
+    assert.deepEqual(sarahNewsRegionsForCountryCode("US"), ["us", "world"]);
+});
+
 test("discover listing market inference", () => {
     assert.equal(inferDiscoverListingMarketCountry({ location: "Mumbai, India" }), "IN");
     assert.equal(inferDiscoverListingMarketCountry({ companyId: "demo-za" }), "ZA");

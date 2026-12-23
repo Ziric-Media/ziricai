@@ -75,6 +75,74 @@ export const REGION_FEED_LISTS = Object.freeze({
         { url: "https://feeds.bbci.co.uk/news/world/rss.xml", publisher: "BBC News" },
         { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera" },
     ],
+    ng: [
+        { url: "https://www.premiumtimesng.com/feed", publisher: "Premium Times", nativeRegion: "ng" },
+        { url: "https://www.vanguardngr.com/feed/", publisher: "Vanguard Nigeria", nativeRegion: "ng" },
+        { url: "https://feeds.bbci.co.uk/news/world/africa/rss.xml", publisher: "BBC News" },
+        { url: "http://rss.cnn.com/rss/edition_africa.rss", publisher: "CNN" },
+        { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera" },
+    ],
+    ke: [
+        { url: "https://www.standardmedia.co.ke/rss/headlines.php", publisher: "The Standard", nativeRegion: "ke" },
+        { url: "https://feeds.bbci.co.uk/news/world/africa/rss.xml", publisher: "BBC News" },
+        { url: "https://africanews.com/feed/", publisher: "Africanews" },
+        { url: "http://rss.cnn.com/rss/edition_africa.rss", publisher: "CNN" },
+    ],
+    gb: [
+        { url: "https://feeds.bbci.co.uk/news/rss.xml", publisher: "BBC News", nativeRegion: "gb" },
+        { url: "https://www.theguardian.com/uk/rss", publisher: "The Guardian", nativeRegion: "gb" },
+        { url: "https://feeds.skynews.com/feeds/rss/uk.xml", publisher: "Sky News", nativeRegion: "gb" },
+        { url: "https://feeds.bbci.co.uk/news/world/rss.xml", publisher: "BBC News" },
+    ],
+    us: [
+        { url: "http://rss.cnn.com/rss/cnn_topstories.rss", publisher: "CNN", nativeRegion: "us" },
+        { url: "http://rss.cnn.com/rss/cnn_us.rss", publisher: "CNN", nativeRegion: "us" },
+        { url: "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", publisher: "BBC News" },
+        { url: "https://www.theguardian.com/us-news/rss", publisher: "The Guardian" },
+        { url: "https://feeds.skynews.com/feeds/rss/world.xml", publisher: "Sky News" },
+    ],
+    ca: [
+        { url: "https://www.cbc.ca/cmlink/rss-topstories", publisher: "CBC News", nativeRegion: "ca" },
+        { url: "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", publisher: "BBC News" },
+        { url: "https://www.theguardian.com/world/rss", publisher: "The Guardian" },
+    ],
+    ae: [
+        { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera", nativeRegion: "ae" },
+        { url: "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", publisher: "BBC News" },
+        { url: "https://www.theguardian.com/world/middleeast/rss", publisher: "The Guardian" },
+        { url: "https://rss.dw.com/xml/rss_en_all", publisher: "DW News" },
+    ],
+    sg: [
+        { url: "https://feeds.bbci.co.uk/news/world/asia/rss.xml", publisher: "BBC News" },
+        { url: "https://www.scmp.com/rss/2/feed", publisher: "South China Morning Post" },
+        { url: "https://www.theguardian.com/world/rss", publisher: "The Guardian" },
+    ],
+    my: [
+        { url: "https://feeds.bbci.co.uk/news/world/asia/rss.xml", publisher: "BBC News" },
+        { url: "https://www.theguardian.com/world/rss", publisher: "The Guardian" },
+        { url: "https://www.aljazeera.com/xml/rss/all.xml", publisher: "Al Jazeera" },
+    ],
+    sea: [
+        { url: "https://feeds.bbci.co.uk/news/world/asia/rss.xml", publisher: "BBC News" },
+        { url: "https://www.scmp.com/rss/2/feed", publisher: "South China Morning Post" },
+        { url: "https://www.theguardian.com/world/rss", publisher: "The Guardian" },
+    ],
+    au: [
+        { url: "https://www.abc.net.au/news/feed/51120/rss.xml", publisher: "ABC News", nativeRegion: "au" },
+        { url: "https://feeds.bbci.co.uk/news/world/asia/rss.xml", publisher: "BBC News" },
+        { url: "https://www.theguardian.com/australia-news/rss", publisher: "The Guardian", nativeRegion: "au" },
+    ],
+    eu: [
+        { url: "https://feeds.bbci.co.uk/news/world/europe/rss.xml", publisher: "BBC News" },
+        { url: "https://www.france24.com/en/rss", publisher: "France 24" },
+        { url: "https://rss.dw.com/xml/rss_en_all", publisher: "DW News" },
+        { url: "https://www.theguardian.com/world/rss", publisher: "The Guardian" },
+    ],
+    eastasia: [
+        { url: "https://feeds.bbci.co.uk/news/world/asia/rss.xml", publisher: "BBC News" },
+        { url: "https://www.scmp.com/rss/2/feed", publisher: "South China Morning Post" },
+        { url: "https://www.theguardian.com/world/rss", publisher: "The Guardian" },
+    ],
 });
 
 /** Shared tech / international desks */
@@ -172,6 +240,18 @@ export const REGION_FEEDS = Object.freeze({
     world: REGION_FEED_LISTS.world[0],
     in: REGION_FEED_LISTS.in[0],
     cn: REGION_FEED_LISTS.cn[0],
+    ng: REGION_FEED_LISTS.ng[0],
+    ke: REGION_FEED_LISTS.ke[0],
+    gb: REGION_FEED_LISTS.gb[0],
+    us: REGION_FEED_LISTS.us[0],
+    ca: REGION_FEED_LISTS.ca[0],
+    ae: REGION_FEED_LISTS.ae[0],
+    sg: REGION_FEED_LISTS.sg[0],
+    my: REGION_FEED_LISTS.my[0],
+    sea: REGION_FEED_LISTS.sea[0],
+    au: REGION_FEED_LISTS.au[0],
+    eu: REGION_FEED_LISTS.eu[0],
+    eastasia: REGION_FEED_LISTS.eastasia[0],
 });
 
 export const INTEREST_FEEDS = Object.freeze({
@@ -200,6 +280,36 @@ export const INDIA_KEYWORDS =
 
 export const CHINA_KEYWORDS =
     /\bchina|beijing|shanghai|shenzhen|guangzhou|xi jinping|ccp\b|chinese\b|hong kong\b/i;
+
+export const NIGERIA_KEYWORDS =
+    /\bnigeria|lagos|abuja|tinubu|naira|boko haram|afrobeats|super eagles\b/i;
+
+export const KENYA_KEYWORDS = /\bkenya|nairobi|mombasa|kenyan|william ruto|raila\b/i;
+
+export const UK_KEYWORDS =
+    /\bunited kingdom|britain|british|london|manchester|scotland|wales|westminster|downing street\b/i;
+
+export const US_KEYWORDS =
+    /\bunited states|american|washington dc|white house|congress|california|texas|florida|new york city\b/i;
+
+export const UAE_KEYWORDS =
+    /\buae|dubai|abu dhabi|emirates|saudi arabia|riyadh|gcc\b|middle east\b/i;
+
+export const SINGAPORE_KEYWORDS = /\bsingapore|singaporean\b/i;
+
+export const MALAYSIA_KEYWORDS = /\bmalaysia|malaysian|kuala lumpur|penang|sabah|sarawak\b/i;
+
+export const AUSTRALIA_KEYWORDS = /\baustralia|australian|sydney|melbourne|canberra|queensland\b/i;
+
+export const CANADA_KEYWORDS = /\bcanada|canadian|toronto|vancouver|montreal|ottawa\b/i;
+
+export const EUROPE_KEYWORDS =
+    /\beuropean union|brussels|france|germany|italy|spain|paris|berlin|madrid\b/i;
+
+export const SEA_KEYWORDS =
+    /\bphilippines|manila|indonesia|jakarta|thailand|bangkok|vietnam|hanoi|ho chi minh\b/i;
+
+export const EAST_ASIA_KEYWORDS = /\bjapan|tokyo|south korea|seoul|korean\b/i;
 
 export const MINING_KEYWORDS =
     /\bmining|minerals|gold|platinum|lithium|coal|resources|anglo|sibanye\b/i;

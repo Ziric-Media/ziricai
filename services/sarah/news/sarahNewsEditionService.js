@@ -9,6 +9,18 @@ import {
     SOUTH_AFRICA_KEYWORDS,
     INDIA_KEYWORDS,
     CHINA_KEYWORDS,
+    NIGERIA_KEYWORDS,
+    KENYA_KEYWORDS,
+    UK_KEYWORDS,
+    US_KEYWORDS,
+    UAE_KEYWORDS,
+    SINGAPORE_KEYWORDS,
+    MALAYSIA_KEYWORDS,
+    AUSTRALIA_KEYWORDS,
+    CANADA_KEYWORDS,
+    EUROPE_KEYWORDS,
+    SEA_KEYWORDS,
+    EAST_ASIA_KEYWORDS,
     MINING_KEYWORDS,
     SARAH_NEWS_PUBLISHER_ALLOWLIST,
 } from "./sarahNewsSources.js";
@@ -66,6 +78,18 @@ function matchesRegionFilter(region, item, feedMeta) {
     if (region === "za") return SOUTH_AFRICA_KEYWORDS.test(hay);
     if (region === "in") return INDIA_KEYWORDS.test(hay);
     if (region === "cn") return CHINA_KEYWORDS.test(hay);
+    if (region === "ng") return NIGERIA_KEYWORDS.test(hay);
+    if (region === "ke") return KENYA_KEYWORDS.test(hay);
+    if (region === "gb") return UK_KEYWORDS.test(hay);
+    if (region === "us") return US_KEYWORDS.test(hay);
+    if (region === "ca") return CANADA_KEYWORDS.test(hay);
+    if (region === "ae") return UAE_KEYWORDS.test(hay);
+    if (region === "sg") return SINGAPORE_KEYWORDS.test(hay);
+    if (region === "my") return MALAYSIA_KEYWORDS.test(hay);
+    if (region === "au") return AUSTRALIA_KEYWORDS.test(hay);
+    if (region === "eu") return EUROPE_KEYWORDS.test(hay);
+    if (region === "sea") return SEA_KEYWORDS.test(hay);
+    if (region === "eastasia") return EAST_ASIA_KEYWORDS.test(hay);
     if (region === "africa") return true;
     if (region === "world") return true;
     return true;
