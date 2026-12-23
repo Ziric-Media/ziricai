@@ -10,6 +10,7 @@ import {
     toMockDiscoverCard as saToMockDiscoverCard,
 } from "./saNationalBrandCatalog.js";
 import { toDiscoverDirectoryEntry, toMockDiscoverCard } from "./discoverBrandCatalogUtils.js";
+import { discoverBrandAssetsReady, discoverBrandLogoReady } from "./discoverBrandAssetPaths.js";
 
 const stdHoursRetail = [
     { day: "Monday", time: "9:00 AM – 9:00 PM" },
@@ -1527,13 +1528,16 @@ export function mockDiscoverCardsForMarket(countryCode) {
     if (code === "ZA") return listSaNationalBrands().map(saToMockDiscoverCard);
     const pack = MARKET_PACKS[code];
     if (!pack) return [];
-    return pack.brands.map((b) =>
-        toMockDiscoverCard(b, {
+    return pack.brands.map((b) => {
+        const usePlaceholderAssets = !discoverBrandAssetsReady(b.companyId, pack.assetSubdir);
+        const usePlaceholderLogo = usePlaceholderAssets || !discoverBrandLogoReady(b.companyId, pack.assetSubdir);
+        return toMockDiscoverCard(b, {
             countryCode: code,
             assetSubdir: pack.assetSubdir,
-            usePlaceholderAssets: true,
-        })
-    );
+            usePlaceholderAssets,
+            usePlaceholderLogo,
+        });
+    });
 }
 
 /** @returns {object[]} */
@@ -1542,11 +1546,12 @@ export function buildIntlMarketBrandDirectoryEntries() {
     for (const code of SUPPORTED_MARKET_CODES) {
         const pack = MARKET_PACKS[code];
         for (const brand of pack.brands) {
+            const usePlaceholderAssets = !discoverBrandAssetsReady(brand.companyId, pack.assetSubdir);
             out.push(
                 toDiscoverDirectoryEntry(brand, {
                     countryCode: code,
                     assetSubdir: pack.assetSubdir,
-                    usePlaceholderAssets: true,
+                    usePlaceholderAssets,
                 })
             );
         }
@@ -1566,6 +1571,12 @@ export function listAllMarketNationalBrandCompanyIds() {
         for (const b of MARKET_PACKS[code].brands) ids.push(b.companyId);
     }
     return ids;
+}
+
+/** @param {string|null|undefined} countryCode */
+export function marketPackForCountry(countryCode) {
+    const code = normalizeCountryCode(countryCode);
+    return code && MARKET_PACKS[code] ? { countryCode: code, ...MARKET_PACKS[code] } : null;
 }
 
 export { SUPPORTED_MARKET_CODES as INTL_DISCOVER_MARKET_CODES };

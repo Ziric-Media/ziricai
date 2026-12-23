@@ -1579,32 +1579,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "starbucks"
       ],
       "categoryLabel": "Coffee · Café",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/us-brands/starbucks-us-cover.jpg",
+      "imageFallback": "assets/discover/us-brands/starbucks-us-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/us-brands/starbucks-us-cover.jpg",
+        "assets/discover/us-brands/starbucks-us-logo.png"
       ],
       "products": [
         {
           "id": "sb-latte",
           "name": "Caffè Latte",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/starbucks-us-product-1.jpg",
           "description": "Espresso with steamed milk — sizes vary."
         },
         {
           "id": "sb-frapp",
           "name": "Frappuccino",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/starbucks-us-product-2.jpg",
           "description": "Blended ice beverages."
         },
         {
           "id": "sb-refresh",
           "name": "Refreshers",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/starbucks-us-product-3.jpg",
           "description": "Fruit-forward iced drinks."
         }
       ],
@@ -1670,32 +1670,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "mcdonald's usa"
       ],
       "categoryLabel": "Burgers · Fast food",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/us-brands/mcdonalds-us-cover.jpg",
+      "imageFallback": "assets/discover/us-brands/mcdonalds-us-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/us-brands/mcdonalds-us-cover.jpg",
+        "assets/discover/us-brands/mcdonalds-us-logo.png"
       ],
       "products": [
         {
           "id": "mc-bigmac",
           "name": "Big Mac",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/mcdonalds-us-product-1.jpg",
           "description": "Signature burger meal options."
         },
         {
           "id": "mc-nuggets",
           "name": "Chicken McNuggets",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/mcdonalds-us-product-2.jpg",
           "description": "Shareable nugget meals."
         },
         {
           "id": "mc-mcflurry",
           "name": "McFlurry",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/mcdonalds-us-product-3.jpg",
           "description": "Frozen desserts — flavours vary."
         }
       ],
@@ -1761,32 +1761,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "walmart"
       ],
       "categoryLabel": "Retail · Everyday shopping",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/us-brands/walmart-us-cover.jpg",
+      "imageFallback": "assets/discover/us-brands/walmart-us-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/us-brands/walmart-us-cover.jpg",
+        "assets/discover/us-brands/walmart-us-logo.png"
       ],
       "products": [
         {
           "id": "wm-grocery",
           "name": "Grocery pickup",
           "price": "basket pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/walmart-us-product-1.jpg",
           "description": "Online grocery order for pickup."
         },
         {
           "id": "wm-home",
           "name": "Home essentials",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/walmart-us-product-2.jpg",
           "description": "Cleaning, kitchen, and seasonal items."
         },
         {
           "id": "wm-tech",
           "name": "Electronics",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/walmart-us-product-3.jpg",
           "description": "TVs, phones, and accessories — stock varies."
         }
       ],
@@ -1852,32 +1852,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "target"
       ],
       "categoryLabel": "Retail · Style & home",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/us-brands/target-us-cover.jpg",
+      "imageFallback": "assets/discover/us-brands/target-us-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/us-brands/target-us-cover.jpg",
+        "assets/discover/us-brands/target-us-logo.png"
       ],
       "products": [
         {
           "id": "tg-driveup",
           "name": "Drive Up",
           "price": "service",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/target-us-product-1.jpg",
           "description": "Curbside pickup from the Target app."
         },
         {
           "id": "tg-style",
           "name": "Apparel collections",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/target-us-product-2.jpg",
           "description": "Good & Gather, Cat & Jack, and more."
         },
         {
           "id": "tg-home",
           "name": "Home",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/target-us-product-3.jpg",
           "description": "Furniture and décor — online inventory varies."
         }
       ],
@@ -1943,32 +1943,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "chase"
       ],
       "categoryLabel": "Bank · Cards & checking",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/us-brands/chase-us-cover.jpg",
+      "imageFallback": "assets/discover/us-brands/chase-us-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/us-brands/chase-us-cover.jpg",
+        "assets/discover/us-brands/chase-us-logo.png"
       ],
       "products": [
         {
           "id": "ch-checking",
           "name": "Total Checking",
           "price": "see chase.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/chase-us-product-1.jpg",
           "description": "Everyday checking — fees and perks on site."
         },
         {
           "id": "ch-sapphire",
           "name": "Sapphire cards",
           "price": "see chase.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/chase-us-product-2.jpg",
           "description": "Travel and rewards card lineup."
         },
         {
           "id": "ch-home",
           "name": "Home lending",
           "price": "see chase.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/chase-us-product-3.jpg",
           "description": "Mortgage information and pre-approval paths."
         }
       ],
@@ -2034,32 +2034,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "verizon"
       ],
       "categoryLabel": "Mobile · 5G",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/us-brands/verizon-us-cover.jpg",
+      "imageFallback": "assets/discover/us-brands/verizon-us-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/us-brands/verizon-us-cover.jpg",
+        "assets/discover/us-brands/verizon-us-logo.png"
       ],
       "products": [
         {
           "id": "vz-5g",
           "name": "5G plans",
           "price": "from verizon.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/verizon-us-product-1.jpg",
           "description": "Unlimited and metered wireless options."
         },
         {
           "id": "vz-fios",
           "name": "Fios Internet",
           "price": "from verizon.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/verizon-us-product-2.jpg",
           "description": "Fiber home internet where available."
         },
         {
           "id": "vz-devices",
           "name": "Devices",
           "price": "from verizon.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/us-brands/verizon-us-product-3.jpg",
           "description": "Phones and tablets on installment."
         }
       ],
@@ -2127,32 +2127,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "emirates"
       ],
       "categoryLabel": "Airline · Global routes",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ae-brands/emirates-ae-cover.jpg",
+      "imageFallback": "assets/discover/ae-brands/emirates-ae-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ae-brands/emirates-ae-cover.jpg",
+        "assets/discover/ae-brands/emirates-ae-logo.png"
       ],
       "products": [
         {
           "id": "ek-economy",
           "name": "Economy Class",
           "price": "from emirates.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/emirates-ae-product-1.jpg",
           "description": "Core long-haul cabins — aircraft dependent."
         },
         {
           "id": "ek-business",
           "name": "Business Class",
           "price": "from emirates.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/emirates-ae-product-2.jpg",
           "description": "Lie-flat seats on many routes."
         },
         {
           "id": "ek-skywards",
           "name": "Skywards",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/emirates-ae-product-3.jpg",
           "description": "Miles earning and redemption programme."
         }
       ],
@@ -2189,32 +2189,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "e& (etisalat and)"
       ],
       "categoryLabel": "Mobile · Fibre",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ae-brands/etisalat-ae-cover.jpg",
+      "imageFallback": "assets/discover/ae-brands/etisalat-ae-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ae-brands/etisalat-ae-cover.jpg",
+        "assets/discover/ae-brands/etisalat-ae-logo.png"
       ],
       "products": [
         {
           "id": "ee-mobile",
           "name": "Postpaid mobile",
           "price": "from etisalat.ae",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/etisalat-ae-product-1.jpg",
           "description": "Data and voice bundles."
         },
         {
           "id": "ee-fibre",
           "name": "eLife fibre",
           "price": "from etisalat.ae",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/etisalat-ae-product-2.jpg",
           "description": "Home internet and TV packages."
         },
         {
           "id": "ee-prepaid",
           "name": "Prepaid",
           "price": "from etisalat.ae",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/etisalat-ae-product-3.jpg",
           "description": "Visitor and prepaid recharge options."
         }
       ],
@@ -2280,32 +2280,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "adnoc distribution"
       ],
       "categoryLabel": "Fuel · Oasis cafés",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ae-brands/adnoc-ae-cover.jpg",
+      "imageFallback": "assets/discover/ae-brands/adnoc-ae-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ae-brands/adnoc-ae-cover.jpg",
+        "assets/discover/ae-brands/adnoc-ae-logo.png"
       ],
       "products": [
         {
           "id": "ad-fuel",
           "name": "Fuel grades",
           "price": "pump price",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/adnoc-ae-product-1.jpg",
           "description": "Special and other grades — pump pricing."
         },
         {
           "id": "ad-oasis",
           "name": "Oasis café",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/adnoc-ae-product-2.jpg",
           "description": "Coffee and snacks at select stations."
         },
         {
           "id": "ad-carwash",
           "name": "Car wash",
           "price": "station board",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/adnoc-ae-product-3.jpg",
           "description": "Automated wash packages."
         }
       ],
@@ -2371,32 +2371,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "carrefour uae"
       ],
       "categoryLabel": "Grocery · Hypermarket",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ae-brands/carrefour-ae-cover.jpg",
+      "imageFallback": "assets/discover/ae-brands/carrefour-ae-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ae-brands/carrefour-ae-cover.jpg",
+        "assets/discover/ae-brands/carrefour-ae-logo.png"
       ],
       "products": [
         {
           "id": "cf-grocery",
           "name": "Grocery delivery",
           "price": "basket pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/carrefour-ae-product-1.jpg",
           "description": "Scheduled slots via app or web."
         },
         {
           "id": "cf-electronics",
           "name": "Electronics",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/carrefour-ae-product-2.jpg",
           "description": "TVs, appliances, and gadgets."
         },
         {
           "id": "cf-home",
           "name": "Home & living",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/carrefour-ae-product-3.jpg",
           "description": "Furniture and kitchen — stock varies."
         }
       ],
@@ -2462,32 +2462,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "careem"
       ],
       "categoryLabel": "Rides · Food delivery",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ae-brands/careem-ae-cover.jpg",
+      "imageFallback": "assets/discover/ae-brands/careem-ae-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ae-brands/careem-ae-cover.jpg",
+        "assets/discover/ae-brands/careem-ae-logo.png"
       ],
       "products": [
         {
           "id": "cr-ride",
           "name": "Ride-hailing",
           "price": "fare estimate in app",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/careem-ae-product-1.jpg",
           "description": "City rides and scheduled trips."
         },
         {
           "id": "cr-food",
           "name": "Food delivery",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/careem-ae-product-2.jpg",
           "description": "Restaurant delivery via Careem Food."
         },
         {
           "id": "cr-quik",
           "name": "Quik grocery",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/careem-ae-product-3.jpg",
           "description": "Quick grocery delivery."
         }
       ],
@@ -2524,10 +2524,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "emaar malls"
       ],
       "categoryLabel": "Malls · Dubai destinations",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/ae-brands/emaar-malls-ae-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/ae-brands/emaar-malls-ae-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -2535,21 +2535,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "em-dubaimall",
           "name": "The Dubai Mall",
           "price": "visitor guide",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/emaar-malls-ae-product-1.jpg",
           "description": "Retail, dining, and attractions hub."
         },
         {
           "id": "em-moe",
           "name": "Mall of the Emirates",
           "price": "visitor guide",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/emaar-malls-ae-product-2.jpg",
           "description": "Shopping and Ski Dubai access."
         },
         {
           "id": "em-dine",
           "name": "Dining directory",
           "price": "from menus",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ae-brands/emaar-malls-ae-product-3.jpg",
           "description": "Restaurant listings per mall."
         }
       ],
@@ -2617,32 +2617,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "meituan"
       ],
       "categoryLabel": "外卖 · 本地生活",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/cn-brands/meituan-cn-cover.jpg",
+      "imageFallback": "assets/discover/cn-brands/meituan-cn-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/cn-brands/meituan-cn-cover.jpg",
+        "assets/discover/cn-brands/meituan-cn-logo.png"
       ],
       "products": [
         {
           "id": "mt-waimai",
           "name": "Food delivery",
           "price": "order total in app",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/meituan-cn-product-1.jpg",
           "description": "Restaurant delivery in supported cities."
         },
         {
           "id": "mt-deal",
           "name": "Group deals",
           "price": "deal price",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/meituan-cn-product-2.jpg",
           "description": "In-store vouchers and bundles."
         },
         {
           "id": "mt-travel",
           "name": "Travel & tickets",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/meituan-cn-product-3.jpg",
           "description": "Hotels and tickets where listed."
         }
       ],
@@ -2679,10 +2679,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "kfc china"
       ],
       "categoryLabel": "炸鸡 · 快餐",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/cn-brands/kfc-cn-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/cn-brands/kfc-cn-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -2690,21 +2690,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "kfc-cn-bucket",
           "name": "Family bucket",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/kfc-cn-product-1.jpg",
           "description": "Sharing chicken meals."
         },
         {
           "id": "kfc-cn-burger",
           "name": "Chicken burgers",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/kfc-cn-product-2.jpg",
           "description": "Local burger and wrap lineup."
         },
         {
           "id": "kfc-cn-breakfast",
           "name": "Breakfast",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/kfc-cn-product-3.jpg",
           "description": "Morning menu where served."
         }
       ],
@@ -2770,32 +2770,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "icbc"
       ],
       "categoryLabel": "银行 · 零售金融",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/cn-brands/icbc-cn-cover.jpg",
+      "imageFallback": "assets/discover/cn-brands/icbc-cn-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/cn-brands/icbc-cn-cover.jpg",
+        "assets/discover/cn-brands/icbc-cn-logo.png"
       ],
       "products": [
         {
           "id": "icbc-account",
           "name": "Personal accounts",
           "price": "see icbc.com.cn",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/icbc-cn-product-1.jpg",
           "description": "Savings and current accounts."
         },
         {
           "id": "icbc-card",
           "name": "Debit & credit cards",
           "price": "see icbc.com.cn",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/icbc-cn-product-2.jpg",
           "description": "Card products and benefits."
         },
         {
           "id": "icbc-mobile",
           "name": "Mobile banking",
           "price": "service",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/icbc-cn-product-3.jpg",
           "description": "Transfers and bill pay in app."
         }
       ],
@@ -2861,32 +2861,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "china mobile"
       ],
       "categoryLabel": "移动 · 5G",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/cn-brands/china-mobile-cn-cover.jpg",
+      "imageFallback": "assets/discover/cn-brands/china-mobile-cn-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/cn-brands/china-mobile-cn-cover.jpg",
+        "assets/discover/cn-brands/china-mobile-cn-logo.png"
       ],
       "products": [
         {
           "id": "cm-5g",
           "name": "5G packages",
           "price": "from 10086.cn",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/china-mobile-cn-product-1.jpg",
           "description": "Data-centric mobile bundles."
         },
         {
           "id": "cm-broadband",
           "name": "Home broadband",
           "price": "from 10086.cn",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/china-mobile-cn-product-2.jpg",
           "description": "FTTH where available."
         },
         {
           "id": "cm-roaming",
           "name": "Roaming add-ons",
           "price": "from 10086.cn",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/china-mobile-cn-product-3.jpg",
           "description": "Travel data packs."
         }
       ],
@@ -2952,32 +2952,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "tmall"
       ],
       "categoryLabel": "电商 · 品牌旗舰店",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/cn-brands/tmall-cn-cover.jpg",
+      "imageFallback": "assets/discover/cn-brands/tmall-cn-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/cn-brands/tmall-cn-cover.jpg",
+        "assets/discover/cn-brands/tmall-cn-logo.png"
       ],
       "products": [
         {
           "id": "tm-flagship",
           "name": "Flagship stores",
           "price": "listing price",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/tmall-cn-product-1.jpg",
           "description": "Authorised brand shops."
         },
         {
           "id": "tm-super",
           "name": "Tmall Supermarket",
           "price": "basket pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/tmall-cn-product-2.jpg",
           "description": "Grocery vertical where available."
         },
         {
           "id": "tm-campaign",
           "name": "Campaign events",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/tmall-cn-product-3.jpg",
           "description": "Seasonal sales — dates on site."
         }
       ],
@@ -3014,32 +3014,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "luckin coffee"
       ],
       "categoryLabel": "咖啡 · 新零售",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/cn-brands/luckin-cn-cover.jpg",
+      "imageFallback": "assets/discover/cn-brands/luckin-cn-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/cn-brands/luckin-cn-cover.jpg",
+        "assets/discover/cn-brands/luckin-cn-logo.png"
       ],
       "products": [
         {
           "id": "lk-latte",
           "name": "Latte series",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/luckin-cn-product-1.jpg",
           "description": "Milk coffee drinks — customisation in app."
         },
         {
           "id": "lk-americano",
           "name": "Americano",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/luckin-cn-product-2.jpg",
           "description": "Black coffee options."
         },
         {
           "id": "lk-snack",
           "name": "Light food",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/cn-brands/luckin-cn-product-3.jpg",
           "description": "Pastries and snacks — store dependent."
         }
       ],
@@ -3107,32 +3107,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "jio"
       ],
       "categoryLabel": "Mobile · Fibre",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/in-brands/jio-in-cover.jpg",
+      "imageFallback": "assets/discover/in-brands/jio-in-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/in-brands/jio-in-cover.jpg",
+        "assets/discover/in-brands/jio-in-logo.png"
       ],
       "products": [
         {
           "id": "ji-prepaid",
           "name": "Prepaid plans",
           "price": "from jio.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/jio-in-product-1.jpg",
           "description": "Data and voice recharges."
         },
         {
           "id": "ji-fiber",
           "name": "JioFiber",
           "price": "from jio.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/jio-in-product-2.jpg",
           "description": "Home broadband where available."
         },
         {
           "id": "ji-postpaid",
           "name": "Postpaid",
           "price": "from jio.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/jio-in-product-3.jpg",
           "description": "Family and individual postpaid."
         }
       ],
@@ -3198,32 +3198,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "hdfc bank"
       ],
       "categoryLabel": "Bank · Cards & loans",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/in-brands/hdfc-in-cover.jpg",
+      "imageFallback": "assets/discover/in-brands/hdfc-in-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/in-brands/hdfc-in-cover.jpg",
+        "assets/discover/in-brands/hdfc-in-logo.png"
       ],
       "products": [
         {
           "id": "hd-savings",
           "name": "Savings accounts",
           "price": "see hdfcbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/hdfc-in-product-1.jpg",
           "description": "Everyday banking accounts."
         },
         {
           "id": "hd-cards",
           "name": "Credit cards",
           "price": "see hdfcbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/hdfc-in-product-2.jpg",
           "description": "Rewards and travel cards."
         },
         {
           "id": "hd-loan",
           "name": "Home loans",
           "price": "see hdfcbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/hdfc-in-product-3.jpg",
           "description": "Mortgage information and EMI tools."
         }
       ],
@@ -3288,32 +3288,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "swiggy"
       ],
       "categoryLabel": "Food delivery · Instamart",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/in-brands/swiggy-in-cover.jpg",
+      "imageFallback": "assets/discover/in-brands/swiggy-in-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/in-brands/swiggy-in-cover.jpg",
+        "assets/discover/in-brands/swiggy-in-logo.png"
       ],
       "products": [
         {
           "id": "sw-food",
           "name": "Food delivery",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/swiggy-in-product-1.jpg",
           "description": "Restaurant orders to doorstep."
         },
         {
           "id": "sw-instamart",
           "name": "Instamart",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/swiggy-in-product-2.jpg",
           "description": "Quick grocery delivery."
         },
         {
           "id": "sw-dineout",
           "name": "Dineout",
           "price": "offer dependent",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/swiggy-in-product-3.jpg",
           "description": "Table bookings and offers."
         }
       ],
@@ -3350,32 +3350,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "dmart"
       ],
       "categoryLabel": "Hypermarket · Essentials",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/in-brands/dmart-in-cover.jpg",
+      "imageFallback": "assets/discover/in-brands/dmart-in-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/in-brands/dmart-in-cover.jpg",
+        "assets/discover/in-brands/dmart-in-logo.png"
       ],
       "products": [
         {
           "id": "dm-grocery",
           "name": "Groceries",
           "price": "store pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/dmart-in-product-1.jpg",
           "description": "Staples and fresh categories in-store."
         },
         {
           "id": "dm-home",
           "name": "Home & kitchen",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/dmart-in-product-2.jpg",
           "description": "Cookware and cleaning."
         },
         {
           "id": "dm-apparel",
           "name": "Apparel",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/dmart-in-product-3.jpg",
           "description": "Basic clothing lines where stocked."
         }
       ],
@@ -3441,32 +3441,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "airtel"
       ],
       "categoryLabel": "Mobile · Xstream",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/in-brands/airtel-in-cover.jpg",
+      "imageFallback": "assets/discover/in-brands/airtel-in-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/in-brands/airtel-in-cover.jpg",
+        "assets/discover/in-brands/airtel-in-logo.png"
       ],
       "products": [
         {
           "id": "at-prepaid",
           "name": "Prepaid recharge",
           "price": "from airtel.in",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/airtel-in-product-1.jpg",
           "description": "Data and validity packs."
         },
         {
           "id": "at-fiber",
           "name": "Airtel Fiber",
           "price": "from airtel.in",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/airtel-in-product-2.jpg",
           "description": "Home broadband plans."
         },
         {
           "id": "at-postpaid",
           "name": "Postpaid family",
           "price": "from airtel.in",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/airtel-in-product-3.jpg",
           "description": "Shared data postpaid options."
         }
       ],
@@ -3531,32 +3531,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "domino's india"
       ],
       "categoryLabel": "Pizza · Delivery",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/in-brands/dominos-in-cover.jpg",
+      "imageFallback": "assets/discover/in-brands/dominos-in-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/in-brands/dominos-in-cover.jpg",
+        "assets/discover/in-brands/dominos-in-logo.png"
       ],
       "products": [
         {
           "id": "do-farmhouse",
           "name": "Farmhouse pizza",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/dominos-in-product-1.jpg",
           "description": "Vegetable loaded pizzas."
         },
         {
           "id": "do-combo",
           "name": "Meal combos",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/dominos-in-product-2.jpg",
           "description": "Pizza, sides, and beverage combos."
         },
         {
           "id": "do-side",
           "name": "Sides",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/in-brands/dominos-in-product-3.jpg",
           "description": "Garlic bread, pasta, and dips."
         }
       ],
@@ -3624,32 +3624,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "gtbank"
       ],
       "categoryLabel": "Bank · Digital",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ng-brands/gtbank-ng-cover.jpg",
+      "imageFallback": "assets/discover/ng-brands/gtbank-ng-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ng-brands/gtbank-ng-cover.jpg",
+        "assets/discover/ng-brands/gtbank-ng-logo.png"
       ],
       "products": [
         {
           "id": "gt-savings",
           "name": "Savings accounts",
           "price": "see gtbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/gtbank-ng-product-1.jpg",
           "description": "Individual and domiciliary options."
         },
         {
           "id": "gt-cards",
           "name": "Debit & credit cards",
           "price": "see gtbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/gtbank-ng-product-2.jpg",
           "description": "Naira and forex cards where offered."
         },
         {
           "id": "gt-loans",
           "name": "QuickCredit",
           "price": "see gtbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/gtbank-ng-product-3.jpg",
           "description": "Salary advance style products — terms on site."
         }
       ],
@@ -3715,32 +3715,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "mtn nigeria"
       ],
       "categoryLabel": "Mobile · MoMo",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ng-brands/mtn-ng-cover.jpg",
+      "imageFallback": "assets/discover/ng-brands/mtn-ng-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ng-brands/mtn-ng-cover.jpg",
+        "assets/discover/ng-brands/mtn-ng-logo.png"
       ],
       "products": [
         {
           "id": "mn-data",
           "name": "Data bundles",
           "price": "from mtn.ng",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/mtn-ng-product-1.jpg",
           "description": "Daily, weekly, and monthly data."
         },
         {
           "id": "mn-momo",
           "name": "MoMo",
           "price": "fee schedule",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/mtn-ng-product-2.jpg",
           "description": "Transfers, bills, and agents."
         },
         {
           "id": "mn-fibre",
           "name": "Home fibre",
           "price": "from mtn.ng",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/mtn-ng-product-3.jpg",
           "description": "Broadband in select cities."
         }
       ],
@@ -3805,32 +3805,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "shoprite nigeria"
       ],
       "categoryLabel": "Supermarket · Groceries",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ng-brands/shoprite-ng-cover.jpg",
+      "imageFallback": "assets/discover/ng-brands/shoprite-ng-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ng-brands/shoprite-ng-cover.jpg",
+        "assets/discover/ng-brands/shoprite-ng-logo.png"
       ],
       "products": [
         {
           "id": "sr-grocery",
           "name": "Groceries",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/shoprite-ng-product-1.jpg",
           "description": "Fresh, frozen, and pantry."
         },
         {
           "id": "sr-promo",
           "name": "Weekly specials",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/shoprite-ng-product-2.jpg",
           "description": "Promotional flyers online."
         },
         {
           "id": "sr-household",
           "name": "Household",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/shoprite-ng-product-3.jpg",
           "description": "Cleaning and personal care."
         }
       ],
@@ -3895,32 +3895,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "jumia nigeria"
       ],
       "categoryLabel": "Online shopping",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ng-brands/jumia-ng-cover.jpg",
+      "imageFallback": "assets/discover/ng-brands/jumia-ng-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ng-brands/jumia-ng-cover.jpg",
+        "assets/discover/ng-brands/jumia-ng-logo.png"
       ],
       "products": [
         {
           "id": "ju-phones",
           "name": "Phones & tablets",
           "price": "listing price",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/jumia-ng-product-1.jpg",
           "description": "Official seller listings."
         },
         {
           "id": "ju-fashion",
           "name": "Fashion",
           "price": "listing price",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/jumia-ng-product-2.jpg",
           "description": "Apparel and footwear."
         },
         {
           "id": "ju-appliances",
           "name": "Appliances",
           "price": "listing price",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/jumia-ng-product-3.jpg",
           "description": "Home appliances — delivery zones vary."
         }
       ],
@@ -3956,10 +3956,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "chicken republic"
       ],
       "categoryLabel": "Chicken · Fast food",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/ng-brands/chicken-republic-ng-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/ng-brands/chicken-republic-ng-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -3967,21 +3967,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "cr-meal",
           "name": "Chicken & rice meals",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/chicken-republic-ng-product-1.jpg",
           "description": "Combo plates and sides."
         },
         {
           "id": "cr-burger",
           "name": "Burgers & wraps",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/chicken-republic-ng-product-2.jpg",
           "description": "Chicken sandwiches."
         },
         {
           "id": "cr-drinks",
           "name": "Drinks",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/chicken-republic-ng-product-3.jpg",
           "description": "Soft drinks and juices."
         }
       ],
@@ -4047,32 +4047,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "access bank"
       ],
       "categoryLabel": "Bank · AccessMore",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ng-brands/access-bank-ng-cover.jpg",
+      "imageFallback": "assets/discover/ng-brands/access-bank-ng-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ng-brands/access-bank-ng-cover.jpg",
+        "assets/discover/ng-brands/access-bank-ng-logo.png"
       ],
       "products": [
         {
           "id": "ac-current",
           "name": "Current accounts",
           "price": "see accessbankplc.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/access-bank-ng-product-1.jpg",
           "description": "Individual and salary accounts."
         },
         {
           "id": "ac-diamond",
           "name": "Diamond Xtreme",
           "price": "see accessbankplc.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/access-bank-ng-product-2.jpg",
           "description": "Premium banking tier info."
         },
         {
           "id": "ac-loans",
           "name": "Personal loans",
           "price": "see accessbankplc.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ng-brands/access-bank-ng-product-3.jpg",
           "description": "Eligibility on official site."
         }
       ],
@@ -4140,32 +4140,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "safaricom"
       ],
       "categoryLabel": "Mobile · M-PESA",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ke-brands/safaricom-ke-cover.jpg",
+      "imageFallback": "assets/discover/ke-brands/safaricom-ke-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ke-brands/safaricom-ke-cover.jpg",
+        "assets/discover/ke-brands/safaricom-ke-logo.png"
       ],
       "products": [
         {
           "id": "sf-mpesa",
           "name": "M-PESA",
           "price": "tariff schedule",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/safaricom-ke-product-1.jpg",
           "description": "Send money, pay bills, and lipa na M-PESA."
         },
         {
           "id": "sf-data",
           "name": "Data bundles",
           "price": "from safaricom.co.ke",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/safaricom-ke-product-2.jpg",
           "description": "Daily and monthly data plans."
         },
         {
           "id": "sf-fibre",
           "name": "Home Fibre",
           "price": "from safaricom.co.ke",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/safaricom-ke-product-3.jpg",
           "description": "FTTH where coverage allows."
         }
       ],
@@ -4231,10 +4231,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "equity bank"
       ],
       "categoryLabel": "Bank · Eazzy banking",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/ke-brands/equity-ke-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/ke-brands/equity-ke-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -4242,21 +4242,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "eq-account",
           "name": "Bank accounts",
           "price": "see equitybank.co.ke",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/equity-ke-product-1.jpg",
           "description": "Savings and current accounts."
         },
         {
           "id": "eq-eazzy",
           "name": "Eazzy app",
           "price": "service",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/equity-ke-product-2.jpg",
           "description": "Transfers and bill pay."
         },
         {
           "id": "eq-loan",
           "name": "Loans",
           "price": "see equitybank.co.ke",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/equity-ke-product-3.jpg",
           "description": "Personal and SME loan info."
         }
       ],
@@ -4322,10 +4322,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "naivas"
       ],
       "categoryLabel": "Supermarket · Groceries",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/ke-brands/naivas-ke-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/ke-brands/naivas-ke-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -4333,21 +4333,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "nv-grocery",
           "name": "Groceries",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/naivas-ke-product-1.jpg",
           "description": "Fresh produce and pantry."
         },
         {
           "id": "nv-delivery",
           "name": "Online shopping",
           "price": "basket pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/naivas-ke-product-2.jpg",
           "description": "Scheduled delivery where available."
         },
         {
           "id": "nv-promo",
           "name": "Promotions",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/naivas-ke-product-3.jpg",
           "description": "Weekly deals in flyers."
         }
       ],
@@ -4413,32 +4413,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "java house"
       ],
       "categoryLabel": "Coffee · Casual dining",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ke-brands/java-house-ke-cover.jpg",
+      "imageFallback": "assets/discover/ke-brands/java-house-ke-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ke-brands/java-house-ke-cover.jpg",
+        "assets/discover/ke-brands/java-house-ke-logo.png"
       ],
       "products": [
         {
           "id": "jh-latte",
           "name": "Coffee",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/java-house-ke-product-1.jpg",
           "description": "Espresso-based drinks."
         },
         {
           "id": "jh-breakfast",
           "name": "Breakfast",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/java-house-ke-product-2.jpg",
           "description": "Eggs, pancakes, and plates."
         },
         {
           "id": "jh-burger",
           "name": "Burgers & grills",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/java-house-ke-product-3.jpg",
           "description": "Lunch and dinner favourites."
         }
       ],
@@ -4504,32 +4504,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "kenya airways"
       ],
       "categoryLabel": "Airline · SkyTeam",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ke-brands/kenya-airways-ke-cover.jpg",
+      "imageFallback": "assets/discover/ke-brands/kenya-airways-ke-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ke-brands/kenya-airways-ke-cover.jpg",
+        "assets/discover/ke-brands/kenya-airways-ke-logo.png"
       ],
       "products": [
         {
           "id": "kq-economy",
           "name": "Economy",
           "price": "from kenya-airways.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/kenya-airways-ke-product-1.jpg",
           "description": "Standard cabin fares."
         },
         {
           "id": "kq-business",
           "name": "Business",
           "price": "from kenya-airways.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/kenya-airways-ke-product-2.jpg",
           "description": "Business class on supported routes."
         },
         {
           "id": "kq-asante",
           "name": "Asante Rewards",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/kenya-airways-ke-product-3.jpg",
           "description": "Loyalty programme."
         }
       ],
@@ -4566,32 +4566,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "kcb bank"
       ],
       "categoryLabel": "Bank · KCB mobile",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ke-brands/kcb-ke-cover.jpg",
+      "imageFallback": "assets/discover/ke-brands/kcb-ke-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ke-brands/kcb-ke-cover.jpg",
+        "assets/discover/ke-brands/kcb-ke-logo.png"
       ],
       "products": [
         {
           "id": "kc-account",
           "name": "Accounts",
           "price": "see kcbgroup.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/kcb-ke-product-1.jpg",
           "description": "Savings and current accounts."
         },
         {
           "id": "kc-mobi",
           "name": "KCB Mobi",
           "price": "service",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/kcb-ke-product-2.jpg",
           "description": "Mobile banking transactions."
         },
         {
           "id": "kc-loan",
           "name": "Loans",
           "price": "see kcbgroup.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ke-brands/kcb-ke-product-3.jpg",
           "description": "Personal and asset finance info."
         }
       ],
@@ -4659,32 +4659,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "tesco"
       ],
       "categoryLabel": "Grocery · Clubcard",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/gb-brands/tesco-gb-cover.jpg",
+      "imageFallback": "assets/discover/gb-brands/tesco-gb-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/gb-brands/tesco-gb-cover.jpg",
+        "assets/discover/gb-brands/tesco-gb-logo.png"
       ],
       "products": [
         {
           "id": "te-grocery",
           "name": "Grocery delivery",
           "price": "basket pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/tesco-gb-product-1.jpg",
           "description": "Bookable delivery slots."
         },
         {
           "id": "te-clubcard",
           "name": "Clubcard Prices",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/tesco-gb-product-2.jpg",
           "description": "Member promotional pricing."
         },
         {
           "id": "te-f-f",
           "name": "F&F clothing",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/tesco-gb-product-3.jpg",
           "description": "Apparel range in larger stores."
         }
       ],
@@ -4750,32 +4750,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "barclays"
       ],
       "categoryLabel": "Bank · Everyday banking",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/gb-brands/barclays-gb-cover.jpg",
+      "imageFallback": "assets/discover/gb-brands/barclays-gb-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/gb-brands/barclays-gb-cover.jpg",
+        "assets/discover/gb-brands/barclays-gb-logo.png"
       ],
       "products": [
         {
           "id": "ba-current",
           "name": "Bank accounts",
           "price": "see barclays.co.uk",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/barclays-gb-product-1.jpg",
           "description": "Current and savings accounts."
         },
         {
           "id": "ba-card",
           "name": "Credit cards",
           "price": "see barclays.co.uk",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/barclays-gb-product-2.jpg",
           "description": "Rewards and balance transfer cards."
         },
         {
           "id": "ba-mortgage",
           "name": "Mortgages",
           "price": "see barclays.co.uk",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/barclays-gb-product-3.jpg",
           "description": "Home purchase and remortgage info."
         }
       ],
@@ -4841,32 +4841,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "ee"
       ],
       "categoryLabel": "Mobile · 5G UK",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/gb-brands/ee-gb-cover.jpg",
+      "imageFallback": "assets/discover/gb-brands/ee-gb-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/gb-brands/ee-gb-cover.jpg",
+        "assets/discover/gb-brands/ee-gb-logo.png"
       ],
       "products": [
         {
           "id": "ee-sim",
           "name": "Pay monthly",
           "price": "from ee.co.uk",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/ee-gb-product-1.jpg",
           "description": "Phone and SIM plans."
         },
         {
           "id": "ee-bb",
           "name": "EE Broadband",
           "price": "from ee.co.uk",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/ee-gb-product-2.jpg",
           "description": "Home fibre and ADSL options."
         },
         {
           "id": "ee-payg",
           "name": "Pay as you go",
           "price": "from ee.co.uk",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/ee-gb-product-3.jpg",
           "description": "Top-ups and packs."
         }
       ],
@@ -4932,32 +4932,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "greggs"
       ],
       "categoryLabel": "Bakery · Meal deals",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/gb-brands/greggs-gb-cover.jpg",
+      "imageFallback": "assets/discover/gb-brands/greggs-gb-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/gb-brands/greggs-gb-cover.jpg",
+        "assets/discover/gb-brands/greggs-gb-logo.png"
       ],
       "products": [
         {
           "id": "gr-sausage",
           "name": "Sausage roll",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/greggs-gb-product-1.jpg",
           "description": "Signature savoury bake."
         },
         {
           "id": "gr-steak",
           "name": "Steak bake",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/greggs-gb-product-2.jpg",
           "description": "Popular filled pastry."
         },
         {
           "id": "gr-deal",
           "name": "Meal deals",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/greggs-gb-product-3.jpg",
           "description": "Drink + snack combos."
         }
       ],
@@ -5023,32 +5023,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "costa coffee"
       ],
       "categoryLabel": "Coffee · UK",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/gb-brands/costa-gb-cover.jpg",
+      "imageFallback": "assets/discover/gb-brands/costa-gb-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/gb-brands/costa-gb-cover.jpg",
+        "assets/discover/gb-brands/costa-gb-logo.png"
       ],
       "products": [
         {
           "id": "co-flat",
           "name": "Flat white",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/costa-gb-product-1.jpg",
           "description": "Espresso with microfoam."
         },
         {
           "id": "co-food",
           "name": "Food",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/costa-gb-product-2.jpg",
           "description": "Pastries and lunch options."
         },
         {
           "id": "co-club",
           "name": "Costa Club",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/costa-gb-product-3.jpg",
           "description": "Points on purchases."
         }
       ],
@@ -5114,32 +5114,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "boots"
       ],
       "categoryLabel": "Pharmacy · Beauty",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/gb-brands/boots-gb-cover.jpg",
+      "imageFallback": "assets/discover/gb-brands/boots-gb-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/gb-brands/boots-gb-cover.jpg",
+        "assets/discover/gb-brands/boots-gb-logo.png"
       ],
       "products": [
         {
           "id": "bt-pharmacy",
           "name": "Pharmacy services",
           "price": "NHS/service fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/boots-gb-product-1.jpg",
           "description": "Prescriptions and health checks where offered."
         },
         {
           "id": "bt-beauty",
           "name": "Beauty",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/boots-gb-product-2.jpg",
           "description": "Cosmetics and skincare."
         },
         {
           "id": "bt-advantage",
           "name": "Advantage Card",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/gb-brands/boots-gb-product-3.jpg",
           "description": "Member pricing and points."
         }
       ],
@@ -5207,32 +5207,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "dbs bank"
       ],
       "categoryLabel": "Bank · digibank",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/sg-brands/dbs-sg-cover.jpg",
+      "imageFallback": "assets/discover/sg-brands/dbs-sg-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/sg-brands/dbs-sg-cover.jpg",
+        "assets/discover/sg-brands/dbs-sg-logo.png"
       ],
       "products": [
         {
           "id": "db-multi",
           "name": "Multi-currency accounts",
           "price": "see dbs.com.sg",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/dbs-sg-product-1.jpg",
           "description": "SGD and foreign currency options."
         },
         {
           "id": "db-cards",
           "name": "Credit cards",
           "price": "see dbs.com.sg",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/dbs-sg-product-2.jpg",
           "description": "Rewards and cashback cards."
         },
         {
           "id": "db-loan",
           "name": "Home loans",
           "price": "see dbs.com.sg",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/dbs-sg-product-3.jpg",
           "description": "Property financing information."
         }
       ],
@@ -5298,32 +5298,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "singtel"
       ],
       "categoryLabel": "Mobile · Fibre",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/sg-brands/singtel-sg-cover.jpg",
+      "imageFallback": "assets/discover/sg-brands/singtel-sg-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/sg-brands/singtel-sg-cover.jpg",
+        "assets/discover/sg-brands/singtel-sg-logo.png"
       ],
       "products": [
         {
           "id": "st-sim",
           "name": "SIM-only plans",
           "price": "from singtel.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/singtel-sg-product-1.jpg",
           "description": "Data and talk bundles."
         },
         {
           "id": "st-fibre",
           "name": "Singtel Fibre",
           "price": "from singtel.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/singtel-sg-product-2.jpg",
           "description": "Home broadband speeds."
         },
         {
           "id": "st-roaming",
           "name": "Roam packages",
           "price": "from singtel.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/singtel-sg-product-3.jpg",
           "description": "Travel data add-ons."
         }
       ],
@@ -5389,32 +5389,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "fairprice"
       ],
       "categoryLabel": "Grocery · NTUC FairPrice",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/sg-brands/fairprice-sg-cover.jpg",
+      "imageFallback": "assets/discover/sg-brands/fairprice-sg-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/sg-brands/fairprice-sg-cover.jpg",
+        "assets/discover/sg-brands/fairprice-sg-logo.png"
       ],
       "products": [
         {
           "id": "fp-grocery",
           "name": "Groceries",
           "price": "basket pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/fairprice-sg-product-1.jpg",
           "description": "Fresh and pantry online or in-store."
         },
         {
           "id": "fp-link",
           "name": "Link rewards",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/fairprice-sg-product-2.jpg",
           "description": "Points on qualifying spends."
         },
         {
           "id": "fp-same",
           "name": "Same-day delivery",
           "price": "fees + basket",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/fairprice-sg-product-3.jpg",
           "description": "Slots where service available."
         }
       ],
@@ -5480,32 +5480,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "grab singapore"
       ],
       "categoryLabel": "Rides · Food · Pay",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/sg-brands/grab-sg-cover.jpg",
+      "imageFallback": "assets/discover/sg-brands/grab-sg-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/sg-brands/grab-sg-cover.jpg",
+        "assets/discover/sg-brands/grab-sg-logo.png"
       ],
       "products": [
         {
           "id": "gr-ride",
           "name": "Grab rides",
           "price": "fare in app",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/grab-sg-product-1.jpg",
           "description": "Cars and other ride options."
         },
         {
           "id": "gr-food",
           "name": "GrabFood",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/grab-sg-product-2.jpg",
           "description": "Restaurant delivery."
         },
         {
           "id": "gr-pay",
           "name": "GrabPay",
           "price": "fee schedule",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/grab-sg-product-3.jpg",
           "description": "Wallet and PayLater where offered."
         }
       ],
@@ -5542,32 +5542,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "changi airport group"
       ],
       "categoryLabel": "Changi · Travel retail",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/sg-brands/changi-sg-cover.jpg",
+      "imageFallback": "assets/discover/sg-brands/changi-sg-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/sg-brands/changi-sg-cover.jpg",
+        "assets/discover/sg-brands/changi-sg-logo.png"
       ],
       "products": [
         {
           "id": "ca-jewel",
           "name": "Jewel Changi",
           "price": "attraction fees vary",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/changi-sg-product-1.jpg",
           "description": "Attractions, dining, and shopping."
         },
         {
           "id": "ca-shop",
           "name": "Shopping",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/changi-sg-product-2.jpg",
           "description": "Terminal retail directory."
         },
         {
           "id": "ca-lounge",
           "name": "Lounge access",
           "price": "from changiairport.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/changi-sg-product-3.jpg",
           "description": "Paid and membership lounges."
         }
       ],
@@ -5603,10 +5603,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "kfc singapore"
       ],
       "categoryLabel": "Chicken · Fast food",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/sg-brands/kfc-sg-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/sg-brands/kfc-sg-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -5614,21 +5614,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "kf-bucket",
           "name": "Chicken buckets",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/kfc-sg-product-1.jpg",
           "description": "Sharing meals."
         },
         {
           "id": "kf-zinger",
           "name": "Zinger",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/kfc-sg-product-2.jpg",
           "description": "Spicy chicken burgers."
         },
         {
           "id": "kf-sides",
           "name": "Sides",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/sg-brands/kfc-sg-product-3.jpg",
           "description": "Whips, fries, and coleslaw."
         }
       ],
@@ -5696,32 +5696,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "maybank"
       ],
       "categoryLabel": "Bank · MAE app",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/my-brands/maybank-my-cover.jpg",
+      "imageFallback": "assets/discover/my-brands/maybank-my-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/my-brands/maybank-my-cover.jpg",
+        "assets/discover/my-brands/maybank-my-logo.png"
       ],
       "products": [
         {
           "id": "mb-account",
           "name": "Savings accounts",
           "price": "see maybank2u.com.my",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/maybank-my-product-1.jpg",
           "description": "Individual and joint accounts."
         },
         {
           "id": "mb-cards",
           "name": "Credit cards",
           "price": "see maybank2u.com.my",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/maybank-my-product-2.jpg",
           "description": "Rewards and Islamic card options."
         },
         {
           "id": "mb-loan",
           "name": "Home financing",
           "price": "see maybank2u.com.my",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/maybank-my-product-3.jpg",
           "description": "Property loan information."
         }
       ],
@@ -5787,32 +5787,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "maxis"
       ],
       "categoryLabel": "Mobile · Home Fibre",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/my-brands/maxis-my-cover.jpg",
+      "imageFallback": "assets/discover/my-brands/maxis-my-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/my-brands/maxis-my-cover.jpg",
+        "assets/discover/my-brands/maxis-my-logo.png"
       ],
       "products": [
         {
           "id": "mx-post",
           "name": "Postpaid",
           "price": "from maxis.com.my",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/maxis-my-product-1.jpg",
           "description": "Phone and SIM plans."
         },
         {
           "id": "mx-fibre",
           "name": "Home Fibre",
           "price": "from maxis.com.my",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/maxis-my-product-2.jpg",
           "description": "Broadband packages."
         },
         {
           "id": "mx-prepaid",
           "name": "Hotlink prepaid",
           "price": "from maxis.com.my",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/maxis-my-product-3.jpg",
           "description": "Reload and internet passes."
         }
       ],
@@ -5878,32 +5878,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "grab malaysia"
       ],
       "categoryLabel": "Rides · Food",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/my-brands/grab-my-cover.jpg",
+      "imageFallback": "assets/discover/my-brands/grab-my-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/my-brands/grab-my-cover.jpg",
+        "assets/discover/my-brands/grab-my-logo.png"
       ],
       "products": [
         {
           "id": "gm-ride",
           "name": "Grab rides",
           "price": "fare in app",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/grab-my-product-1.jpg",
           "description": "City mobility options."
         },
         {
           "id": "gm-food",
           "name": "GrabFood",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/grab-my-product-2.jpg",
           "description": "Restaurant delivery."
         },
         {
           "id": "gm-mart",
           "name": "GrabMart",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/grab-my-product-3.jpg",
           "description": "Quick commerce groceries."
         }
       ],
@@ -5940,32 +5940,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "aeon malaysia"
       ],
       "categoryLabel": "Retail · AEON stores",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/my-brands/aeon-my-cover.jpg",
+      "imageFallback": "assets/discover/my-brands/aeon-my-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/my-brands/aeon-my-cover.jpg",
+        "assets/discover/my-brands/aeon-my-logo.png"
       ],
       "products": [
         {
           "id": "ae-shop",
           "name": "In-store shopping",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/aeon-my-product-1.jpg",
           "description": "Fashion, home, and grocery under one roof."
         },
         {
           "id": "ae-member",
           "name": "AEON Member",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/aeon-my-product-2.jpg",
           "description": "Member pricing and points."
         },
         {
           "id": "ae-promo",
           "name": "Weekly deals",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/aeon-my-product-3.jpg",
           "description": "Featured discounts in flyers."
         }
       ],
@@ -6031,32 +6031,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "mr d.i.y."
       ],
       "categoryLabel": "Hardware · Value retail",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/my-brands/mr-diy-my-cover.jpg",
+      "imageFallback": "assets/discover/my-brands/mr-diy-my-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/my-brands/mr-diy-my-cover.jpg",
+        "assets/discover/my-brands/mr-diy-my-logo.png"
       ],
       "products": [
         {
           "id": "md-tools",
           "name": "Tools & hardware",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/mr-diy-my-product-1.jpg",
           "description": "DIY tools and fasteners."
         },
         {
           "id": "md-home",
           "name": "Household",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/mr-diy-my-product-2.jpg",
           "description": "Cleaning and organisation."
         },
         {
           "id": "md-gifts",
           "name": "Seasonal & gifts",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/mr-diy-my-product-3.jpg",
           "description": "Rotating seasonal aisles."
         }
       ],
@@ -6121,32 +6121,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "tealive"
       ],
       "categoryLabel": "Bubble tea · Malaysia",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/my-brands/tealive-my-cover.jpg",
+      "imageFallback": "assets/discover/my-brands/tealive-my-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/my-brands/tealive-my-cover.jpg",
+        "assets/discover/my-brands/tealive-my-logo.png"
       ],
       "products": [
         {
           "id": "tl-milk",
           "name": "Milk tea",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/tealive-my-product-1.jpg",
           "description": "Signature milk teas and toppings."
         },
         {
           "id": "tl-fruit",
           "name": "Fruit tea",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/tealive-my-product-2.jpg",
           "description": "Fruity and refreshing options."
         },
         {
           "id": "tl-special",
           "name": "Seasonal specials",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/my-brands/tealive-my-product-3.jpg",
           "description": "Limited-time flavours."
         }
       ],
@@ -6214,32 +6214,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "woolworths"
       ],
       "categoryLabel": "Grocery · Everyday Needs",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/au-brands/woolworths-au-cover.jpg",
+      "imageFallback": "assets/discover/au-brands/woolworths-au-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/au-brands/woolworths-au-cover.jpg",
+        "assets/discover/au-brands/woolworths-au-logo.png"
       ],
       "products": [
         {
           "id": "ww-delivery",
           "name": "Delivery & Pick up",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/woolworths-au-product-1.jpg",
           "description": "Scheduled grocery fulfilment."
         },
         {
           "id": "ww-rewards",
           "name": "Everyday Rewards",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/woolworths-au-product-2.jpg",
           "description": "Points and fuel discounts."
         },
         {
           "id": "ww-macro",
           "name": "Own brands",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/woolworths-au-product-3.jpg",
           "description": "Woolworths and Macro ranges."
         }
       ],
@@ -6305,32 +6305,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "coles"
       ],
       "categoryLabel": "Grocery · flybuys",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/au-brands/coles-au-cover.jpg",
+      "imageFallback": "assets/discover/au-brands/coles-au-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/au-brands/coles-au-cover.jpg",
+        "assets/discover/au-brands/coles-au-logo.png"
       ],
       "products": [
         {
           "id": "co-online",
           "name": "Coles Online",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/coles-au-product-1.jpg",
           "description": "Delivery and Click&Collect."
         },
         {
           "id": "co-flybuys",
           "name": "flybuys",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/coles-au-product-2.jpg",
           "description": "Loyalty programme."
         },
         {
           "id": "co-specials",
           "name": "Weekly specials",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/coles-au-product-3.jpg",
           "description": "Catalogue promotions."
         }
       ],
@@ -6396,32 +6396,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "telstra"
       ],
       "categoryLabel": "Mobile · NBN",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/au-brands/telstra-au-cover.jpg",
+      "imageFallback": "assets/discover/au-brands/telstra-au-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/au-brands/telstra-au-cover.jpg",
+        "assets/discover/au-brands/telstra-au-logo.png"
       ],
       "products": [
         {
           "id": "te-plan",
           "name": "Mobile plans",
           "price": "from telstra.com.au",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/telstra-au-product-1.jpg",
           "description": "Prepaid and postpaid."
         },
         {
           "id": "te-nbn",
           "name": "NBN plans",
           "price": "from telstra.com.au",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/telstra-au-product-2.jpg",
           "description": "Home internet speeds."
         },
         {
           "id": "te-ent",
           "name": "Entertainment add-ons",
           "price": "from telstra.com.au",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/telstra-au-product-3.jpg",
           "description": "Streaming bundles where offered."
         }
       ],
@@ -6487,32 +6487,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "commbank"
       ],
       "categoryLabel": "Bank · CommBank app",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/au-brands/commbank-au-cover.jpg",
+      "imageFallback": "assets/discover/au-brands/commbank-au-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/au-brands/commbank-au-cover.jpg",
+        "assets/discover/au-brands/commbank-au-logo.png"
       ],
       "products": [
         {
           "id": "cb-account",
           "name": "Bank accounts",
           "price": "see commbank.com.au",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/commbank-au-product-1.jpg",
           "description": "Transaction and savings accounts."
         },
         {
           "id": "cb-home",
           "name": "Home loans",
           "price": "see commbank.com.au",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/commbank-au-product-2.jpg",
           "description": "Mortgage products and calculators."
         },
         {
           "id": "cb-card",
           "name": "Credit cards",
           "price": "see commbank.com.au",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/commbank-au-product-3.jpg",
           "description": "Rewards and low-rate cards."
         }
       ],
@@ -6578,32 +6578,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "qantas"
       ],
       "categoryLabel": "Airline · Frequent Flyer",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/au-brands/qantas-au-cover.jpg",
+      "imageFallback": "assets/discover/au-brands/qantas-au-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/au-brands/qantas-au-cover.jpg",
+        "assets/discover/au-brands/qantas-au-logo.png"
       ],
       "products": [
         {
           "id": "qf-economy",
           "name": "Economy",
           "price": "from qantas.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/qantas-au-product-1.jpg",
           "description": "Domestic and international economy."
         },
         {
           "id": "qf-points",
           "name": "Frequent Flyer",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/qantas-au-product-2.jpg",
           "description": "Points earn and redemption."
         },
         {
           "id": "qf-business",
           "name": "Business",
           "price": "from qantas.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/qantas-au-product-3.jpg",
           "description": "Business cabin on supported routes."
         }
       ],
@@ -6640,32 +6640,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "bunnings warehouse"
       ],
       "categoryLabel": "Hardware · DIY",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/au-brands/bunnings-au-cover.jpg",
+      "imageFallback": "assets/discover/au-brands/bunnings-au-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/au-brands/bunnings-au-cover.jpg",
+        "assets/discover/au-brands/bunnings-au-logo.png"
       ],
       "products": [
         {
           "id": "bu-timber",
           "name": "Timber & building",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/bunnings-au-product-1.jpg",
           "description": "Materials for renovations."
         },
         {
           "id": "bu-garden",
           "name": "Garden",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/bunnings-au-product-2.jpg",
           "description": "Plants, soil, and outdoor."
         },
         {
           "id": "bu-hire",
           "name": "Tool hire",
           "price": "hire rates",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/au-brands/bunnings-au-product-3.jpg",
           "description": "Equipment hire at select stores."
         }
       ],
@@ -6733,32 +6733,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "tim hortons"
       ],
       "categoryLabel": "Coffee · Tims",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ca-brands/tim-hortons-ca-cover.jpg",
+      "imageFallback": "assets/discover/ca-brands/tim-hortons-ca-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ca-brands/tim-hortons-ca-cover.jpg",
+        "assets/discover/ca-brands/tim-hortons-ca-logo.png"
       ],
       "products": [
         {
           "id": "th-double",
           "name": "Double-Double",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/tim-hortons-ca-product-1.jpg",
           "description": "Popular coffee order."
         },
         {
           "id": "th-timbits",
           "name": "Timbits",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/tim-hortons-ca-product-2.jpg",
           "description": "Bite-sized donuts."
         },
         {
           "id": "th-breakfast",
           "name": "Breakfast wraps",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/tim-hortons-ca-product-3.jpg",
           "description": "Morning sandwiches and wraps."
         }
       ],
@@ -6824,32 +6824,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "rbc royal bank"
       ],
       "categoryLabel": "Bank · RBC Mobile",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ca-brands/rbc-ca-cover.jpg",
+      "imageFallback": "assets/discover/ca-brands/rbc-ca-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ca-brands/rbc-ca-cover.jpg",
+        "assets/discover/ca-brands/rbc-ca-logo.png"
       ],
       "products": [
         {
           "id": "rb-chequing",
           "name": "Chequing accounts",
           "price": "see rbcroyalbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/rbc-ca-product-1.jpg",
           "description": "Everyday banking packages."
         },
         {
           "id": "rb-mortgage",
           "name": "Mortgages",
           "price": "see rbcroyalbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/rbc-ca-product-2.jpg",
           "description": "Home financing information."
         },
         {
           "id": "rb-avion",
           "name": "Avion Rewards cards",
           "price": "see rbcroyalbank.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/rbc-ca-product-3.jpg",
           "description": "Travel rewards credit cards."
         }
       ],
@@ -6915,32 +6915,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "rogers"
       ],
       "categoryLabel": "Mobile · Ignite",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ca-brands/rogers-ca-cover.jpg",
+      "imageFallback": "assets/discover/ca-brands/rogers-ca-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ca-brands/rogers-ca-cover.jpg",
+        "assets/discover/ca-brands/rogers-ca-logo.png"
       ],
       "products": [
         {
           "id": "rg-wireless",
           "name": "Wireless plans",
           "price": "from rogers.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/rogers-ca-product-1.jpg",
           "description": "Phone and data plans."
         },
         {
           "id": "rg-ignite",
           "name": "Ignite Internet",
           "price": "from rogers.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/rogers-ca-product-2.jpg",
           "description": "Home broadband."
         },
         {
           "id": "rg-roam",
           "name": "Roaming add-ons",
           "price": "from rogers.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/rogers-ca-product-3.jpg",
           "description": "US and international travel packs."
         }
       ],
@@ -7006,32 +7006,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "loblaws"
       ],
       "categoryLabel": "Grocery · PC Express",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ca-brands/loblaws-ca-cover.jpg",
+      "imageFallback": "assets/discover/ca-brands/loblaws-ca-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ca-brands/loblaws-ca-cover.jpg",
+        "assets/discover/ca-brands/loblaws-ca-logo.png"
       ],
       "products": [
         {
           "id": "lb-pc",
           "name": "PC Optimum",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/loblaws-ca-product-1.jpg",
           "description": "Loyalty points programme."
         },
         {
           "id": "lb-express",
           "name": "PC Express",
           "price": "basket + fees",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/loblaws-ca-product-2.jpg",
           "description": "Grocery pickup and delivery."
         },
         {
           "id": "lb-private",
           "name": "PC brands",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/loblaws-ca-product-3.jpg",
           "description": "President's Choice product lines."
         }
       ],
@@ -7097,32 +7097,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "air canada"
       ],
       "categoryLabel": "Airline · Aeroplan",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ca-brands/air-canada-ca-cover.jpg",
+      "imageFallback": "assets/discover/ca-brands/air-canada-ca-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ca-brands/air-canada-ca-cover.jpg",
+        "assets/discover/ca-brands/air-canada-ca-logo.png"
       ],
       "products": [
         {
           "id": "ac-economy",
           "name": "Economy",
           "price": "from aircanada.com",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/air-canada-ca-product-1.jpg",
           "description": "Standard cabin fares."
         },
         {
           "id": "ac-aeroplan",
           "name": "Aeroplan",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/air-canada-ca-product-2.jpg",
           "description": "Points earn and redemption."
         },
         {
           "id": "ac-upgrade",
           "name": "Upgrades",
           "price": "offer dependent",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/air-canada-ca-product-3.jpg",
           "description": "Upgrade offers when available."
         }
       ],
@@ -7159,32 +7159,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "canadian tire"
       ],
       "categoryLabel": "Retail · Triangle Rewards",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/ca-brands/canadian-tire-ca-cover.jpg",
+      "imageFallback": "assets/discover/ca-brands/canadian-tire-ca-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/ca-brands/canadian-tire-ca-cover.jpg",
+        "assets/discover/ca-brands/canadian-tire-ca-logo.png"
       ],
       "products": [
         {
           "id": "ct-auto",
           "name": "Automotive",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/canadian-tire-ca-product-1.jpg",
           "description": "Tires, parts, and service booking."
         },
         {
           "id": "ct-triangle",
           "name": "Triangle Rewards",
           "price": "programme",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/canadian-tire-ca-product-2.jpg",
           "description": "Loyalty at Canadian Tire group stores."
         },
         {
           "id": "ct-sport",
           "name": "SportChek",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/ca-brands/canadian-tire-ca-product-3.jpg",
           "description": "Sporting goods via group banners."
         }
       ],
@@ -7252,10 +7252,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "econet wireless"
       ],
       "categoryLabel": "Mobile · EcoCash",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/zw-brands/econet-zw-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/zw-brands/econet-zw-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -7263,21 +7263,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "ec-data",
           "name": "Data bundles",
           "price": "from econet.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/econet-zw-product-1.jpg",
           "description": "Daily and monthly data."
         },
         {
           "id": "ec-ecocash",
           "name": "EcoCash",
           "price": "tariff schedule",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/econet-zw-product-2.jpg",
           "description": "Send money and pay bills."
         },
         {
           "id": "ec-roam",
           "name": "Roaming",
           "price": "from econet.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/econet-zw-product-3.jpg",
           "description": "Travel bundles where offered."
         }
       ],
@@ -7343,32 +7343,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "cbz bank"
       ],
       "categoryLabel": "Bank · Digital",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/zw-brands/cbz-zw-cover.jpg",
+      "imageFallback": "assets/discover/zw-brands/cbz-zw-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/zw-brands/cbz-zw-cover.jpg",
+        "assets/discover/zw-brands/cbz-zw-logo.png"
       ],
       "products": [
         {
           "id": "cb-account",
           "name": "Bank accounts",
           "price": "see cbzbank.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/cbz-zw-product-1.jpg",
           "description": "Individual and business accounts."
         },
         {
           "id": "cb-loans",
           "name": "Loans",
           "price": "see cbzbank.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/cbz-zw-product-2.jpg",
           "description": "Personal and SME loan info."
         },
         {
           "id": "cb-digital",
           "name": "Digital banking",
           "price": "service",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/cbz-zw-product-3.jpg",
           "description": "Online and mobile transfers."
         }
       ],
@@ -7433,10 +7433,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "pick n pay zimbabwe"
       ],
       "categoryLabel": "Supermarket · Groceries",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/zw-brands/picknpay-zw-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/zw-brands/picknpay-zw-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -7444,21 +7444,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "pn-grocery",
           "name": "Groceries",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/picknpay-zw-product-1.jpg",
           "description": "Fresh and packaged foods."
         },
         {
           "id": "pn-household",
           "name": "Household",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/picknpay-zw-product-2.jpg",
           "description": "Cleaning and personal care."
         },
         {
           "id": "pn-promo",
           "name": "Promotions",
           "price": "promotional",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/picknpay-zw-product-3.jpg",
           "description": "Weekly special offers."
         }
       ],
@@ -7523,10 +7523,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "chicken inn zimbabwe"
       ],
       "categoryLabel": "Chicken · Fast food",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/zw-brands/chicken-inn-zw-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/zw-brands/chicken-inn-zw-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -7534,21 +7534,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "ci-meal",
           "name": "Chicken meals",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/chicken-inn-zw-product-1.jpg",
           "description": "Combo plates and sides."
         },
         {
           "id": "ci-burger",
           "name": "Burgers",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/chicken-inn-zw-product-2.jpg",
           "description": "Chicken burgers and wraps."
         },
         {
           "id": "ci-chips",
           "name": "Chips & sides",
           "price": "from menu",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/chicken-inn-zw-product-3.jpg",
           "description": "Sides and beverages."
         }
       ],
@@ -7614,32 +7614,32 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "telone"
       ],
       "categoryLabel": "Broadband · Fibre",
-      "image": "assets/discover/market-placeholder-cover.svg",
-      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "image": "assets/discover/zw-brands/telone-zw-cover.jpg",
+      "imageFallback": "assets/discover/zw-brands/telone-zw-logo.png",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
-        "assets/discover/market-placeholder-logo.svg"
+        "assets/discover/zw-brands/telone-zw-cover.jpg",
+        "assets/discover/zw-brands/telone-zw-logo.png"
       ],
       "products": [
         {
           "id": "to-fibre",
           "name": "Fibre packages",
           "price": "from telone.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/telone-zw-product-1.jpg",
           "description": "Home fibre speeds."
         },
         {
           "id": "to-adsl",
           "name": "ADSL",
           "price": "from telone.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/telone-zw-product-2.jpg",
           "description": "Copper broadband where available."
         },
         {
           "id": "to-voice",
           "name": "Voice",
           "price": "from telone.co.zw",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/telone-zw-product-3.jpg",
           "description": "Fixed-line voice services."
         }
       ],
@@ -7704,10 +7704,10 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
         "ok zimbabwe"
       ],
       "categoryLabel": "Retail · OK stores",
-      "image": "assets/discover/market-placeholder-cover.svg",
+      "image": "assets/discover/zw-brands/ok-zw-cover.jpg",
       "imageFallback": "assets/discover/market-placeholder-logo.svg",
       "gallery": [
-        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/zw-brands/ok-zw-cover.jpg",
         "assets/discover/market-placeholder-logo.svg"
       ],
       "products": [
@@ -7715,21 +7715,21 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
           "id": "ok-grocery",
           "name": "Groceries",
           "price": "shelf pricing",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/ok-zw-product-1.jpg",
           "description": "Staples and household."
         },
         {
           "id": "ok-general",
           "name": "General merchandise",
           "price": "varies",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/ok-zw-product-2.jpg",
           "description": "Home and seasonal goods."
         },
         {
           "id": "ok-bakery",
           "name": "Bakery",
           "price": "from menu board",
-          "image": "assets/discover/market-placeholder-cover.svg",
+          "image": "assets/discover/zw-brands/ok-zw-product-3.jpg",
           "description": "In-store bakery where offered."
         }
       ],

@@ -91,9 +91,9 @@ function syncVerifiedBadge() {
   console.log('sync assets/verified-business-badge.jpg');
 }
 
-function syncSaBrandAssets() {
-  const fromDir = path.join(USERS, 'assets', 'discover', 'sa-brands');
-  const toDir = path.join(PROTOTYPE, 'assets', 'discover', 'sa-brands');
+function syncDiscoverBrandAssets(subdir) {
+  const fromDir = path.join(USERS, 'assets', 'discover', subdir);
+  const toDir = path.join(PROTOTYPE, 'assets', 'discover', subdir);
   if (!fs.existsSync(fromDir)) return;
   fs.mkdirSync(toDir, { recursive: true });
   for (const name of fs.readdirSync(fromDir)) {
@@ -101,7 +101,16 @@ function syncSaBrandAssets() {
     const dest = path.join(toDir, name);
     if (fs.statSync(src).isFile()) fs.copyFileSync(src, dest);
   }
-  console.log('sync assets/discover/sa-brands/');
+  console.log(`sync assets/discover/${subdir}/`);
+}
+
+function syncAllDiscoverBrandAssets() {
+  const discoverRoot = path.join(USERS, 'assets', 'discover');
+  if (!fs.existsSync(discoverRoot)) return;
+  for (const name of fs.readdirSync(discoverRoot)) {
+    const full = path.join(discoverRoot, name);
+    if (fs.statSync(full).isDirectory() && name.endsWith('-brands')) syncDiscoverBrandAssets(name);
+  }
 }
 
 if (!fs.existsSync(PROTOTYPE)) {
@@ -113,5 +122,5 @@ for (const rel of COPY_PATHS) copyIfExists(rel);
 syncIndex();
 syncAvatarSvg();
 syncVerifiedBadge();
-syncSaBrandAssets();
+syncAllDiscoverBrandAssets();
 console.log('Sarah UX source synced from users/ → prototype/sarah-app-ux/');

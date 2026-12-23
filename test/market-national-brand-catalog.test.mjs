@@ -12,7 +12,7 @@ assert.equal(listIntlMarketNationalBrands("ZA").length, 0);
 
 const usCards = mockDiscoverCardsForMarket("US");
 assert.equal(usCards[0].marketCountry, "US");
-assert.match(usCards[0].image, /market-placeholder/);
+assert.ok(usCards[0].image.includes("assets/discover/"));
 
 const dir = buildIntlMarketBrandDirectoryEntries();
 assert.equal(dir.length, 72);

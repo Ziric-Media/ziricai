@@ -71,8 +71,10 @@ export function toDiscoverDirectoryEntry(brand, opts) {
  * @param {{ countryCode: string, assetSubdir: string, usePlaceholderAssets?: boolean }} opts
  */
 export function toMockDiscoverCard(brand, opts) {
-    const { countryCode, assetSubdir, usePlaceholderAssets = false } = opts;
-    const logo = usePlaceholderAssets ? PLACEHOLDER_LOGO : brandAssetPath(brand.companyId, "logo.png", assetSubdir);
+    const { countryCode, assetSubdir, usePlaceholderAssets = false, usePlaceholderLogo = false } = opts;
+    const logo = usePlaceholderAssets || usePlaceholderLogo
+        ? PLACEHOLDER_LOGO
+        : brandAssetPath(brand.companyId, "logo.png", assetSubdir);
     const cover = usePlaceholderAssets ? PLACEHOLDER_COVER : brandAssetPath(brand.companyId, "cover.jpg", assetSubdir);
     return {
         id: brand.companyId,
@@ -84,15 +86,16 @@ export function toMockDiscoverCard(brand, opts) {
         image: cover,
         imageFallback: logo,
         gallery: [cover, logo],
-        products: (brand.products || []).map((p) => ({
-            id: p.id,
-            name: p.name,
-            price: p.price ?? "",
-            image: p.imagePath && !usePlaceholderAssets
-                ? brandAssetPath(brand.companyId, p.imagePath, assetSubdir)
-                : cover,
-            description: p.description,
-        })),
+        products: (brand.products || []).map((p, idx) => {
+            const productFile = p.imagePath || `product-${idx + 1}.jpg`;
+            return {
+                id: p.id,
+                name: p.name,
+                price: p.price ?? "",
+                image: !usePlaceholderAssets ? brandAssetPath(brand.companyId, productFile, assetSubdir) : cover,
+                description: p.description,
+            };
+        }),
         rating: brand.rating ?? 4.3,
         reviewCount: brand.reviewCount ?? 0,
         followerCount: brand.followerCount ?? 0,
