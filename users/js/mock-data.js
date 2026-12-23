@@ -1311,6 +1311,11 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
           name: 'Oat Flat White',
           price: 42,
           image: 'assets/discover/green-haven-1.jpg',
+          images: [
+            'assets/discover/green-haven-1.jpg',
+            'assets/discover/green-haven-hero.jpg',
+            'assets/discover/green-haven-2.jpg',
+          ],
           description: 'Barista oat milk, double shot espresso.',
         },
         {
@@ -1598,12 +1603,11 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
     {
       id: 'q1',
       title: 'Quick insights',
-      statements: [
+      lines: [
         'Boost skills with a focused tip',
         'Try one new prompt pattern',
         'Review what worked last week',
         'Break big asks into steps',
-        'Pick a habit to build this week',
       ],
       prompt: 'Give me one insight to improve how I use Sarah this week.',
       icon: 'insight',
@@ -1611,10 +1615,9 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
     {
       id: 'q3',
       title: 'Sarah Tasks',
-      statements: [
+      lines: [
         'Create a reminder without chat',
-        'Prepare before an interview',
-        'Before you leave checklist',
+        'Government services for your country',
         'Track open tasks on the dashboard',
         'Let Sarah follow up for you',
       ],
@@ -1625,12 +1628,11 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
     {
       id: 'q5',
       title: 'Use My Knowledge',
-      statements: [
+      lines: [
         'Answers from what you saved',
         'Sarah cites your saved facts',
         'Say what to add if gaps show',
         'Keep goals and dates current',
-        'Check what Sarah may access',
       ],
       prompt:
         'Answer using my saved My Knowledge where you have permission. If something is missing, say what you would need me to add.',
@@ -1638,17 +1640,16 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
     },
     {
       id: 'q6',
-      title: 'Week ahead',
-      statements: [
-        'Plan days and priorities',
-        'Map commitments by day',
-        'Block time for deep work',
-        'Leave buffer between meetings',
-        'Sunday prep for Monday',
+      title: 'Sarah Learning',
+      lines: [
+        'Curriculum-aware Sarah Learning',
+        'Primary, high school, and college levels',
+        'Set grade in Sarah Learn profile',
+        'Practice with step-by-step tutoring',
       ],
-      prompt:
-        "Let's look at my upcoming week. Consider saved commitments and goals where you have permission, and help me plan priorities.",
-      icon: 'calendar',
+      action: { type: 'panel', panel: 'learning' },
+      prompt: 'Help me study using the curriculum for my country and grade level.',
+      icon: 'knowledge',
     },
   ],
 

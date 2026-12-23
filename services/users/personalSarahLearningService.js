@@ -20,6 +20,13 @@ import {
     formatCurriculumBlockForPrompt,
 } from "../education/curriculumStore.js";
 import { classifyLearningContext } from "../sarah/learning/learningIntegrityPolicy.js";
+import { getConsumerProfile } from "./consumerProfileService.js";
+import { consumerMarketCountryCode } from "./consumerMarketContext.js";
+import {
+    defaultCurriculumIdForCountry,
+    educationMarketForCountry,
+    gradeBandHintsForMarket,
+} from "../education/educationMarketCatalog.js";
 import {
     defaultNextPhase,
     phaseLabel,
@@ -92,11 +99,24 @@ export async function getLearnerProfile(uid) {
 
 export async function putLearnerProfile(uid, input = {}) {
     const existing = (await loadProfile(uid)) || {};
+    const profile = await getConsumerProfile(uid).catch(() => null);
+    const market = consumerMarketCountryCode(profile || {});
+    const educationLevel = String(input.educationLevel || existing.educationLevel || "secondary").slice(0, 32);
+    const defaultCurriculum = defaultCurriculumIdForCountry(market, educationLevel);
+    const gradeDefault =
+        existing.gradeBand ||
+        (input.gradeBand ? "" : gradeBandHintsForMarket(market, educationLevel)[0]) ||
+        "";
     const row = {
         ...existing,
-        educationLevel: String(input.educationLevel || existing.educationLevel || "secondary").slice(0, 32),
-        gradeBand: String(input.gradeBand || existing.gradeBand || "").slice(0, 16),
-        curriculumId: String(input.curriculumId || existing.curriculumId || "caps-za-2024").slice(0, 64),
+        educationLevel,
+        gradeBand: String(input.gradeBand || gradeDefault).slice(0, 16),
+        curriculumId: String(input.curriculumId || existing.curriculumId || defaultCurriculum).slice(0, 64),
+        marketCountry: market || existing.marketCountry || null,
+        curriculumLabel:
+            input.curriculumLabel ||
+            existing.curriculumLabel ||
+            educationMarketForCountry(market).label,
         subjects: Array.isArray(input.subjects)
             ? input.subjects.map((s) => String(s).slice(0, 80)).slice(0, 24)
             : existing.subjects || [],

@@ -14,7 +14,12 @@ import {
   schemaKeyFor,
 } from './sarah-tasks-catalog.mjs';
 import { bindTaskWorkspace, renderTaskWorkspace } from './sarah-task-workspace.mjs';
-import { GOV_ASSIST_OPTIONS, GOV_DEPARTMENTS, departmentById } from './sarah-government-directory.mjs';
+import {
+  GOV_ASSIST_OPTIONS,
+  currentGovDepartments,
+  departmentById,
+  consumerGovMarketCode,
+} from './sarah-government-directory.mjs';
 import { bindOrganisationNetworkLookup, orgMetaFromForm } from './sarah-task-network.mjs';
 
 const STORAGE_KEY = 'sarah.st.tasks.proto.v1';
@@ -792,7 +797,9 @@ function renderDetail(reminders) {
 }
 
 function renderGovernmentForm() {
-  const deptOpts = GOV_DEPARTMENTS.map(
+  const govList = currentGovDepartments();
+  const market = consumerGovMarketCode();
+  const deptOpts = govList.map(
     (d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`
   ).join('');
   const assist = GOV_ASSIST_OPTIONS.map(
@@ -803,7 +810,7 @@ function renderGovernmentForm() {
     <header class="st-subhead">
       <button type="button" class="st-nav-back st-nav-back--compact" data-st-back><svg class="icon-svg icon-svg--xs st-nav-back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
       <h2>Government service</h2>
-      <p class="st-lead">Choose a department and service. Sarah will verify official routes before any submission.</p>
+      <p class="st-lead">Departments for your country (${esc(market)}). Sarah will verify official routes before any submission.</p>
     </header>
     <form class="st-form" id="stGovernmentForm">
       <label class="st-field"><span>Search departments</span><input type="search" id="stGovSearch" placeholder="Type to filter…" autocomplete="off" /></label>
@@ -1364,9 +1371,10 @@ function bind(root, reminders) {
     paintGovServices();
     search?.addEventListener('input', () => {
       const q = String(search.value || '').toLowerCase();
-      const match = GOV_DEPARTMENTS.filter((d) => d.name.toLowerCase().includes(q) || d.id.includes(q));
+      const govBase = currentGovDepartments();
+      const match = govBase.filter((d) => d.name.toLowerCase().includes(q) || d.id.includes(q));
       if (!deptSel) return;
-      deptSel.innerHTML = (match.length ? match : GOV_DEPARTMENTS)
+      deptSel.innerHTML = (match.length ? match : govBase)
         .map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`)
         .join('');
       paintGovServices();

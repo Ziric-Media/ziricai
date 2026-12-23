@@ -16758,6 +16758,12 @@ function parseHomeCardPayload(raw) {
 
 function selectHomeCardsForGrid(primary, extra, prefs, mode) {
   const dismissed = new Set((prefs?.dismissed || []).map(String));
+  if (primary?.length >= HOME_CARD_GRID_SIZE) {
+    const fixed = primary
+      .filter((c) => c?.id && !dismissed.has(c.id))
+      .slice(0, HOME_CARD_GRID_SIZE);
+    if (fixed.length >= HOME_CARD_GRID_SIZE) return fixed;
+  }
   const pool = [...(primary || []), ...(extra || []), ...MOCK_MY_SARAH_QUICK, ...MOCK_MY_SARAH_QUICK_EXTRA];
   const seen = new Set();
   const out = [];
@@ -16929,7 +16935,7 @@ function normalizeHomeCardDisplayLines(lines) {
       return `${cutAt > 26 ? slice.slice(0, cutAt) : slice}…`;
     })
     .filter(Boolean)
-    .slice(0, 2);
+    .slice(0, 4);
   return trimmed.length ? trimmed : ['Tap to open'];
 }
 

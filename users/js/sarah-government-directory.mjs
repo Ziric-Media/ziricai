@@ -169,13 +169,98 @@ export const GOV_DEPARTMENTS = [
 ];
 
 export function departmentById(id) {
-  return GOV_DEPARTMENTS.find((d) => d.id === id) || null;
+  return currentGovDepartments().find((d) => d.id === id) || null;
+}
+
+/** @type {Record<string, { id: string, name: string, services: string[] }[]>} */
+const GOV_BY_MARKET = {
+  NG: [
+    { id: 'nimc', name: 'NIMC', services: ['National ID', 'NIN enrolment', 'NIN retrieval'] },
+    { id: 'frsc', name: 'FRSC', services: ["Driver's licence", 'Vehicle papers', 'Roadworthiness'] },
+    { id: 'firs', name: 'FIRS', services: ['Tax registration', 'TIN', 'VAT'] },
+    { id: 'nigeria-immigration', name: 'Nigeria Immigration', services: ['Passport', 'Visa', 'ECOWAS travel'] },
+    { id: 'waec-ng', name: 'WAEC / NECO', services: ['Exam registration', 'Results', 'Certificates'] },
+    { id: 'nysc', name: 'NYSC', services: ['Youth service registration', 'Call-up letter'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  KE: [
+    { id: 'ecitizen', name: 'eCitizen', services: ['ID', 'Passport', 'Business registration'] },
+    { id: 'ntsa', name: 'NTSA', services: ['Driving licence', 'Logbook transfer'] },
+    { id: 'kra', name: 'KRA', services: ['PIN', 'Tax filing', 'iTax'] },
+    { id: 'helb', name: 'HELB', services: ['Student loans', 'Loan statement'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  GB: [
+    { id: 'govuk', name: 'GOV.UK', services: ['Passport', 'NHS services', 'Benefits'] },
+    { id: 'dvla', name: 'DVLA', services: ['Driving licence', 'Vehicle tax', 'Log book'] },
+    { id: 'hmrc', name: 'HMRC', services: ['Self assessment', 'PAYE', 'Tax account'] },
+    { id: 'ucas', name: 'UCAS / Student Finance', services: ['University applications', 'Maintenance loan'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  US: [
+    { id: 'ssa', name: 'Social Security Administration', services: ['SSN', 'Medicare card'] },
+    { id: 'dmv', name: 'DMV (your state)', services: ['Driver licence', 'Vehicle registration', 'Real ID'] },
+    { id: 'irs', name: 'IRS', services: ['Federal tax return', 'EIN', 'Tax transcripts'] },
+    { id: 'uscis', name: 'USCIS', services: ['Green card', 'Work permit', 'Citizenship'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  AE: [
+    { id: 'icp', name: 'ICP / UAE PASS', services: ['Emirates ID', 'Residence visa', 'Family book'] },
+    { id: 'rta', name: 'RTA', services: ['Driving licence', 'Vehicle registration', 'Salik'] },
+    { id: 'fta', name: 'Federal Tax Authority', services: ['VAT registration', 'Corporate tax'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  IN: [
+    { id: 'uidai', name: 'UIDAI / Aadhaar', services: ['Aadhaar update', 'e-KYC', 'Address change'] },
+    { id: 'passport-india', name: 'Passport Seva', services: ['Passport application', 'Renewal'] },
+    { id: 'income-tax', name: 'Income Tax India', services: ['ITR filing', 'PAN', 'TDS'] },
+    { id: 'cbse', name: 'CBSE / state boards', services: ['Exam forms', 'Results', 'Marksheets'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  SG: [
+    { id: 'ica', name: 'ICA', services: ['NRIC', 'Passport', 'Work pass', 'PR application'] },
+    { id: 'ltp', name: 'LTA', services: ['Driving licence', 'COE', 'Vehicle transfer'] },
+    { id: 'iras', name: 'IRAS', services: ['Tax filing', 'GST registration'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  MY: [
+    { id: 'jpn', name: 'JPN', services: ['MyKad', 'Birth certificate', 'Marriage cert'] },
+    { id: 'jpj', name: 'JPJ', services: ['Driving licence', 'Road tax'] },
+    { id: 'lhdn', name: 'LHDN', services: ['Income tax', 'e-Filing'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+  AU: [
+    { id: 'mygov-au', name: 'myGov', services: ['Medicare', 'Centrelink', 'ATO link'] },
+    { id: 'ato', name: 'ATO', services: ['Tax return', 'TFN'] },
+    { id: 'other', name: 'Other — type organisation name', services: [] },
+  ],
+};
+
+export function consumerGovMarketCode() {
+  try {
+    const code = window.SarahLive?.getConsumerMarketCountryCode?.();
+    if (code) return String(code).toUpperCase();
+  } catch {
+    /* ignore */
+  }
+  return 'ZA';
+}
+
+export function govDepartmentsForCountry(countryCode) {
+  const c = String(countryCode || 'ZA').toUpperCase();
+  if (c === 'ZA') return GOV_DEPARTMENTS;
+  return GOV_BY_MARKET[c] || GOV_DEPARTMENTS;
+}
+
+export function currentGovDepartments() {
+  return govDepartmentsForCountry(consumerGovMarketCode());
 }
 
 export function searchDepartments(query) {
+  const base = currentGovDepartments();
   const q = String(query || '')
     .trim()
     .toLowerCase();
-  if (!q) return GOV_DEPARTMENTS;
-  return GOV_DEPARTMENTS.filter((d) => d.name.toLowerCase().includes(q) || d.id.includes(q));
+  if (!q) return base;
+  return base.filter((d) => d.name.toLowerCase().includes(q) || d.id.includes(q));
 }

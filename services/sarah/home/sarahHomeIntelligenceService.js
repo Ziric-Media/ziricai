@@ -11,10 +11,21 @@ import { breakingAlertsForProfile } from "../news/sarahNewsBreakingService.js";
 import { slotsDueNow } from "../news/sarahNewsBriefingSchedule.js";
 import { slotForNow } from "../news/sarahNewsEditionService.js";
 import { getConsumerNotificationPrefs } from "../../network/consumerNotificationPrefsService.js";
+import { consumerMarketCountryCode } from "../../users/consumerMarketContext.js";
+import { governmentHomeBulletsForMarket } from "../../users/governmentMarketDirectory.js";
+import { listPersonalSarahTasks } from "../personal/personalSarahTaskStore.js";
+import { getLearnerProfile, listLearningSessions } from "../../users/personalSarahLearningService.js";
+import {
+    defaultCurriculumIdForCountry,
+    educationMarketForCountry,
+    formatEducationLevelLabel,
+    gradeBandHintsForMarket,
+} from "../../education/educationMarketCatalog.js";
+import { searchDiscoverCompanies } from "../../users/businessDirectoryService.js";
 
 const MAX_CARDS = 4;
 const HOME_CARD_LINE_MAX = 52;
-const HOME_CARD_MAX_LINES = 2;
+const HOME_CARD_MAX_LINES = 4;
 
 function truncateHomeCardLine(text, maxLen = HOME_CARD_LINE_MAX) {
     const t = String(text || "").replace(/\s+/g, " ").trim();
@@ -31,7 +42,22 @@ function normalizeHomeCardLines(lines) {
         .map((l) => truncateHomeCardLine(l))
         .filter(Boolean)
         .slice(0, HOME_CARD_MAX_LINES);
-    return arr.length ? arr : ["Tap to open"];
+    while (arr.length < HOME_CARD_MAX_LINES) {
+        arr.push("Open for more in the app");
+    }
+    return arr.length ? arr.slice(0, HOME_CARD_MAX_LINES) : Array(HOME_CARD_MAX_LINES).fill("Tap to open");
+}
+
+function fillHomeLines(lines, fallbacks) {
+    const out = normalizeHomeCardLines(lines);
+    for (const f of fallbacks || []) {
+        if (out.length >= HOME_CARD_MAX_LINES) break;
+        if (!out.includes(f)) out.push(truncateHomeCardLine(f));
+    }
+    while (out.length < HOME_CARD_MAX_LINES) {
+        out.push("Tap to open");
+    }
+    return out.slice(0, HOME_CARD_MAX_LINES);
 }
 
 function timeOfDay(date = new Date()) {
@@ -70,14 +96,29 @@ function greetingFor(ctx) {
  * @param {boolean} [opts.staticHome]
  */
 export async function gatherSarahHomeContext(uid, { mode = "chat" } = {}) {
-    const [profile, sessions, reminders, updates, newsProfile, notifPrefs] = await Promise.all([
-        getConsumerProfile(uid).catch(() => null),
-        listPersonalSarahSessions(uid, { limit: 40 }).catch(() => []),
-        listPersonalReminders(uid, { limit: 30 }).catch(() => []),
-        listUpdatesForUser(uid, { limit: 8 }).catch(() => ({ updates: [] })),
-        getSarahNewsProfile(uid).catch(() => null),
-        getConsumerNotificationPrefs(uid).catch(() => ({ prefs: { timezoneOffsetMinutes: 0 } })),
-    ]);
+    const [profile, sessions, reminders, updates, newsProfile, notifPrefs, sarahTasks, learnerProfile, learningSessions] =
+        await Promise.all([
+            getConsumerProfile(uid).catch(() => null),
+            listPersonalSarahSessions(uid, { limit: 40 }).catch(() => []),
+            listPersonalReminders(uid, { limit: 30 }).catch(() => []),
+            listUpdatesForUser(uid, { limit: 8 }).catch(() => ({ updates: [] })),
+            getSarahNewsProfile(uid).catch(() => null),
+            getConsumerNotificationPrefs(uid).catch(() => ({ prefs: { timezoneOffsetMinutes: 0 } })),
+            listPersonalSarahTasks(uid, { limit: 12 }).catch(() => []),
+            getLearnerProfile(uid).catch(() => null),
+            listLearningSessions(uid, { limit: 8 }).catch(() => []),
+        ]);
+    const marketCode = consumerMarketCountryCode(profile || {});
+    let discoverSample = [];
+    try {
+        const disc = await searchDiscoverCompanies({
+            marketCountry: marketCode,
+            limit: 6,
+        });
+        discoverSample = disc.companies || [];
+    } catch {
+        discoverSample = [];
+    }
     const workSessions = sessions.filter((s) => s.mode === "work");
     const inProgress = workSessions.filter((s) => s.workSubmittedAt && !s.workCompletedAt && !s.workCancelledAt);
     const completed = workSessions.filter((s) => s.workCompletedAt && !s.workCancelledAt);
@@ -113,6 +154,7 @@ export async function gatherSarahHomeContext(uid, { mode = "chat" } = {}) {
         topHeadline: null,
         storyId: null,
         headlineCount: 0,
+        headlines: [],
         breaking: [],
         dueSlots: [],
     };
@@ -122,7 +164,7 @@ export async function gatherSarahHomeContext(uid, { mode = "chat" } = {}) {
         try {
             const snap = await getSarahNewsSnapshotForUser(uid, {
                 slot: news.slot,
-                maxItems: 4,
+                maxItems: 6,
                 persistEdition: false,
             });
             if (snap.success && snap.headlines?.length) {
@@ -130,6 +172,10 @@ export async function gatherSarahHomeContext(uid, { mode = "chat" } = {}) {
                 news.topHeadline = snap.headlines[0].headline;
                 news.storyId = snap.headlines[0].storyId;
                 news.headlineCount = snap.headlines.length;
+                news.headlines = snap.headlines
+                    .map((h) => h.headline)
+                    .filter(Boolean)
+                    .slice(0, HOME_CARD_MAX_LINES);
                 news.slot = snap.edition?.slot || news.slot;
             }
         } catch {
@@ -155,7 +201,187 @@ export async function gatherSarahHomeContext(uid, { mode = "chat" } = {}) {
         organisations: { updates: orgUpdates.slice(0, 4) },
         behaviour: { chatCount, workCount, prefersWork: workCount > chatCount && workCount >= 2 },
         news,
+        marketCode,
+        marketName: profile?.country || null,
+        city: profile?.city || null,
+        sarahTasks: sarahTasks.filter((t) => !t.hiddenInList).slice(0, 8),
+        learnerProfile,
+        learningSessions: learningSessions.slice(0, 6),
+        discoverSample,
     };
+}
+
+/** Four fixed home panels (chat) — each with four factual bullets. */
+function buildFixedChatHomePanels(ctx) {
+    const market = ctx.marketCode || "ZA";
+    const eduMarket = educationMarketForCountry(market);
+    const level = ctx.learnerProfile?.educationLevel || "secondary";
+    const grade = ctx.learnerProfile?.gradeBand || gradeBandHintsForMarket(market, level)[0];
+
+    const newsLines = [];
+    if (ctx.news?.breaking?.length) {
+        newsLines.push(`Breaking: ${String(ctx.news.breaking[0].headline || "Developing").slice(0, 44)}`);
+    }
+    if (ctx.news?.headlines?.length) {
+        newsLines.push(...ctx.news.headlines.map((h) => String(h).slice(0, HOME_CARD_LINE_MAX)));
+    } else if (ctx.news?.ready && ctx.news.topHeadline) {
+        newsLines.push(String(ctx.news.topHeadline).slice(0, HOME_CARD_LINE_MAX));
+    }
+    const newsCard = {
+        id: "home_panel_news",
+        title: "Sarah News",
+        lines: fillHomeLines(newsLines, [
+            ctx.news?.configured ? "Open News for your regional briefing" : "Set up regions in the News tab",
+            "Headlines match your country and interests",
+            "Tap for today's full Sarah-written edition",
+        ]),
+        reason: ctx.news?.configured ? "From your news profile" : "Personalise in News",
+        icon: "insight",
+        priority: 100,
+        action: { type: "route", route: "news" },
+        prompt: "Summarise the top headlines in my Sarah News briefing today.",
+    };
+
+    const taskLines = [];
+    if (ctx.reminders.next) {
+        const t = new Date(ctx.reminders.next.dueAt).toLocaleString([], {
+            weekday: "short",
+            hour: "2-digit",
+            minute: "2-digit",
+        });
+        taskLines.push(`Reminder: ${ctx.reminders.next.title || "Follow-up"} · ${t}`);
+    }
+    if (ctx.reminders.dueCount > 1) {
+        taskLines.push(`${ctx.reminders.dueCount} scheduled reminders on your list`);
+    }
+    for (const t of ctx.sarahTasks.filter((x) => x.status !== "completed").slice(0, 2)) {
+        taskLines.push(`${t.title || "Task"} · ${t.status || "open"}`);
+    }
+    const govBullets = governmentHomeBulletsForMarket(market, 2);
+    taskLines.push(...govBullets);
+
+    const tasksCard = {
+        id: "home_panel_tasks",
+        title: "Tasks & services",
+        lines: fillHomeLines(taskLines, [
+            "Create errands and government tasks in Sarah Tasks",
+            `Local public services for ${eduMarket.label.split("(")[0].trim() || "your country"}`,
+            "Sarah can prepare forms — you approve before submit",
+        ]),
+        reason: ctx.marketName || ctx.city ? `${ctx.marketName || ""}${ctx.city ? ` · ${ctx.city}` : ""}`.trim() : "Matched to your country",
+        icon: "tasks",
+        priority: 99,
+        action: { type: "panel", panel: "tasks" },
+        prompt: "What should I tackle first on my task list and local government services?",
+    };
+
+    const netLines = [];
+    for (const u of ctx.organisations.updates.slice(0, 2)) {
+        const org = u.organisation?.displayName;
+        netLines.push(
+            org ? `${org}: ${String(u.title || "Update").slice(0, 40)}` : String(u.title || "Organisation update").slice(0, 48)
+        );
+    }
+    for (const c of ctx.discoverSample.slice(0, HOME_CARD_MAX_LINES - netLines.length)) {
+        netLines.push(`${c.displayName || c.companyId}${c.city ? ` · ${c.city}` : ""}`.slice(0, HOME_CARD_LINE_MAX));
+    }
+    const networkCard = {
+        id: "home_panel_network",
+        title: "Sarah Network",
+        lines: fillHomeLines(netLines, [
+            "Discover businesses in your market",
+            "Chat with Company Sarah on listed organisations",
+            ctx.marketName ? `Listings tuned for ${ctx.marketName}` : "Open Discover to explore",
+        ]),
+        reason: "Discover & My Organisations",
+        icon: "insight",
+        priority: 98,
+        action: { type: "route", route: "discover" },
+        prompt: "What organisations on Sarah Network should I know about near me?",
+    };
+
+    const activeLearning = ctx.learningSessions.find((s) => s.status === "active" || !s.completedAt);
+    const recentLearning = ctx.learningSessions[0];
+    const curriculumId =
+        ctx.learnerProfile?.curriculumId || defaultCurriculumIdForCountry(market, level);
+    const learnLines = [
+        `${formatEducationLevelLabel(level)} · ${grade || gradeBandHintsForMarket(market, level)[0]}`,
+        `Curriculum: ${eduMarket.label}`,
+        activeLearning
+            ? `Continue: ${activeLearning.topic || activeLearning.subject || "learning session"}`
+            : recentLearning
+              ? `Last session: ${recentLearning.topic || recentLearning.subject || "practice"}`
+              : "Start Sarah Learn from a topic you choose",
+        "Primary, high school, college & university levels supported",
+    ];
+    const learningCard = {
+        id: "home_panel_learning",
+        title: "Sarah Learning",
+        lines: fillHomeLines(learnLines, [
+            "Set grade and subjects in Sarah Learn",
+            "Tutoring aligned to your country curriculum",
+            "Sarah won't complete assignments for you",
+        ]),
+        reason: curriculumId ? `Profile: ${curriculumId}` : eduMarket.label,
+        icon: "knowledge",
+        priority: 97,
+        action: { type: "panel", panel: "learning" },
+        prompt: `Help me study at ${formatEducationLevelLabel(level)} level using my ${eduMarket.label} curriculum.`,
+    };
+
+    return [newsCard, tasksCard, networkCard, learningCard];
+}
+
+function buildFixedWorkHomePanels(ctx) {
+    const linesForWork = (sessions, emptyMsg) => {
+        const lines = [];
+        for (const s of sessions.slice(0, HOME_CARD_MAX_LINES)) {
+            lines.push(
+                truncateHomeCardLine(
+                    `${s.title || "Work item"} · ${s.capabilityLabel || s.status || "in progress"}`
+                )
+            );
+        }
+        return fillHomeLines(lines, [emptyMsg]);
+    };
+    return [
+        {
+            id: "home_panel_work_active",
+            title: "Active work",
+            lines: linesForWork(ctx.work.inProgress, "Delegate a task below to start Sarah Work"),
+            icon: "tasks",
+            priority: 100,
+            action: { type: "panel", panel: "tasks" },
+        },
+        {
+            id: "home_panel_work_approval",
+            title: "Needs your input",
+            lines: linesForWork(ctx.work.awaitingInput, "No approvals waiting right now"),
+            icon: "tasks",
+            priority: 99,
+        },
+        {
+            id: "home_panel_work_done",
+            title: "Recently completed",
+            lines: linesForWork(ctx.work.completed, "Completed reports appear here"),
+            icon: "tasks",
+            priority: 98,
+        },
+        {
+            id: "home_panel_work_new",
+            title: "Delegate a task",
+            lines: fillHomeLines(
+                ctx.work.inProgress.length
+                    ? [`${ctx.work.inProgress.length} assignment(s) running`, "Add another errand or research job"]
+                    : [],
+                ["Start shopping prep, documents, or research", "Sarah Work runs with your approval", "Open Tasks to pick a template"]
+            ),
+            icon: "tasks",
+            priority: 97,
+            action: { type: "panel", panel: "tasks" },
+            prompt: "I want Sarah to help me with a new work task.",
+        },
+    ];
 }
 
 /** @param {ReturnType<typeof gatherSarahHomeContext> extends Promise<infer T> ? T : never} ctx */
@@ -493,25 +719,43 @@ export async function getSarahHomeCards(uid, options = {}) {
     const mode = options.mode === "work" ? "work" : "chat";
     const ctx = await gatherSarahHomeContext(uid, { mode });
     ctx.staticHome = Boolean(options.staticHome);
-    const candidates = [...buildCandidates(ctx), ...buildEvergreenCards(ctx)];
     const dismissed = new Set((options.dismissedCardIds || []).map(String));
     const pinned = new Set((options.pinnedCardIds || []).map(String));
-    const scored = candidates
+
+    let fixed =
+        mode === "work"
+            ? buildFixedWorkHomePanels(ctx)
+            : ctx.isNewUser
+              ? null
+              : buildFixedChatHomePanels(ctx);
+
+    if (!fixed) {
+        const candidates = [...buildCandidates(ctx), ...buildEvergreenCards(ctx)];
+        const scored = candidates
+            .filter((c) => !dismissed.has(c.id))
+            .map((c) => ({
+                ...c,
+                score: (pinned.has(c.id) ? 1000 : 0) + (Number(c.priority) || 0),
+            }))
+            .sort((a, b) => b.score - a.score);
+        const seen = new Set();
+        fixed = [];
+        for (const c of scored) {
+            if (seen.has(c.id)) continue;
+            seen.add(c.id);
+            fixed.push(c);
+            if (fixed.length >= MAX_CARDS) break;
+        }
+    }
+
+    const cards = fixed
         .filter((c) => !dismissed.has(c.id))
+        .slice(0, MAX_CARDS)
         .map((c) => ({
             ...c,
-            score: (pinned.has(c.id) ? 1000 : 0) + (Number(c.priority) || 0),
-        }))
-        .sort((a, b) => b.score - a.score);
-    const seen = new Set();
-    const ranked = [];
-    for (const c of scored) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        ranked.push(c);
-    }
-    const cards = ranked.slice(0, MAX_CARDS);
-    const moreCards = ranked.slice(MAX_CARDS, MAX_CARDS + 8);
+            lines: normalizeHomeCardLines(c.lines || c.statements),
+        }));
+    const moreCards = [];
     return {
         greeting: greetingFor(ctx),
         mode,
