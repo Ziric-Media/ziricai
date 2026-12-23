@@ -3090,6 +3090,2106 @@ window.DISCOVER_MARKET_NATIONAL_BRANDS = {
       "country": "CN",
       "marketCountry": "CN"
     }
+  ],
+  "IN": [
+    {
+      "id": "jio-in",
+      "companyId": "jio-in",
+      "name": "Jio",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "5g",
+        "fibre",
+        "jio apps",
+        "jio"
+      ],
+      "categoryLabel": "Mobile · Fibre",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ji-prepaid",
+          "name": "Prepaid plans",
+          "price": "from jio.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Data and voice recharges."
+        },
+        {
+          "id": "ji-fiber",
+          "name": "JioFiber",
+          "price": "from jio.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home broadband where available."
+        },
+        {
+          "id": "ji-postpaid",
+          "name": "Postpaid",
+          "price": "from jio.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Family and individual postpaid."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "India",
+      "contact": {
+        "website": "https://www.jio.com"
+      },
+      "description": "Reliance Jio provides mobile, home broadband, and digital services nationwide. Sarah outlines plan families from jio.com — recharge and porting via MyJio.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "IN",
+      "marketCountry": "IN"
+    },
+    {
+      "id": "hdfc-in",
+      "companyId": "hdfc-in",
+      "name": "HDFC Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "credit card",
+        "home loan",
+        "netbanking",
+        "hdfc bank"
+      ],
+      "categoryLabel": "Bank · Cards & loans",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "hd-savings",
+          "name": "Savings accounts",
+          "price": "see hdfcbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Everyday banking accounts."
+        },
+        {
+          "id": "hd-cards",
+          "name": "Credit cards",
+          "price": "see hdfcbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Rewards and travel cards."
+        },
+        {
+          "id": "hd-loan",
+          "name": "Home loans",
+          "price": "see hdfcbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Mortgage information and EMI tools."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "India",
+      "contact": {
+        "website": "https://www.hdfcbank.com"
+      },
+      "description": "HDFC Bank offers retail banking, cards, and loans. Sarah explains public product categories from hdfcbank.com — not financial advice; branch and app for applications.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "IN",
+      "marketCountry": "IN"
+    },
+    {
+      "id": "swiggy-in",
+      "companyId": "swiggy-in",
+      "name": "Swiggy",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "food delivery",
+        "instamart",
+        "dineout",
+        "swiggy"
+      ],
+      "categoryLabel": "Food delivery · Instamart",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "sw-food",
+          "name": "Food delivery",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Restaurant orders to doorstep."
+        },
+        {
+          "id": "sw-instamart",
+          "name": "Instamart",
+          "price": "basket + fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Quick grocery delivery."
+        },
+        {
+          "id": "sw-dineout",
+          "name": "Dineout",
+          "price": "offer dependent",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Table bookings and offers."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "India",
+      "contact": {
+        "website": "https://www.swiggy.com"
+      },
+      "description": "Swiggy connects diners with restaurants and grocery via Instamart in supported cities. Orders and refunds stay in the Swiggy app.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "IN",
+      "marketCountry": "IN"
+    },
+    {
+      "id": "dmart-in",
+      "companyId": "dmart-in",
+      "name": "DMart",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "retail",
+        "grocery",
+        "value",
+        "hypermarket",
+        "dmart"
+      ],
+      "categoryLabel": "Hypermarket · Essentials",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "dm-grocery",
+          "name": "Groceries",
+          "price": "store pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Staples and fresh categories in-store."
+        },
+        {
+          "id": "dm-home",
+          "name": "Home & kitchen",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Cookware and cleaning."
+        },
+        {
+          "id": "dm-apparel",
+          "name": "Apparel",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Basic clothing lines where stocked."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "India",
+      "contact": {
+        "website": "https://www.dmartindia.com"
+      },
+      "description": "DMart (Avenue Supermarts) offers everyday groceries and home essentials at competitive prices. Sarah helps shoppers understand store formats — check local store hours.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "IN",
+      "marketCountry": "IN"
+    },
+    {
+      "id": "airtel-in",
+      "companyId": "airtel-in",
+      "name": "Airtel",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "postpaid",
+        "fiber",
+        "dth",
+        "airtel"
+      ],
+      "categoryLabel": "Mobile · Xstream",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "at-prepaid",
+          "name": "Prepaid recharge",
+          "price": "from airtel.in",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Data and validity packs."
+        },
+        {
+          "id": "at-fiber",
+          "name": "Airtel Fiber",
+          "price": "from airtel.in",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home broadband plans."
+        },
+        {
+          "id": "at-postpaid",
+          "name": "Postpaid family",
+          "price": "from airtel.in",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Shared data postpaid options."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "India",
+      "contact": {
+        "website": "https://www.airtel.in"
+      },
+      "description": "Bharti Airtel provides wireless and home broadband across India. Plan details on airtel.in and the Thanks app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "IN",
+      "marketCountry": "IN"
+    },
+    {
+      "id": "dominos-in",
+      "companyId": "dominos-in",
+      "name": "Domino's India",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "pizza",
+        "delivery",
+        "fast food",
+        "domino's india"
+      ],
+      "categoryLabel": "Pizza · Delivery",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "do-farmhouse",
+          "name": "Farmhouse pizza",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Vegetable loaded pizzas."
+        },
+        {
+          "id": "do-combo",
+          "name": "Meal combos",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Pizza, sides, and beverage combos."
+        },
+        {
+          "id": "do-side",
+          "name": "Sides",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Garlic bread, pasta, and dips."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "India",
+      "contact": {
+        "website": "https://www.dominos.co.in"
+      },
+      "description": "Domino's India offers pizzas, sides, and combos with delivery tracking. Sarah helps with menu navigation — confirm deals on the official app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "IN",
+      "marketCountry": "IN"
+    }
+  ],
+  "NG": [
+    {
+      "id": "gtbank-ng",
+      "companyId": "gtbank-ng",
+      "name": "GTBank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "internet banking",
+        "cards",
+        "nigeria",
+        "gtbank"
+      ],
+      "categoryLabel": "Bank · Digital",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "gt-savings",
+          "name": "Savings accounts",
+          "price": "see gtbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Individual and domiciliary options."
+        },
+        {
+          "id": "gt-cards",
+          "name": "Debit & credit cards",
+          "price": "see gtbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Naira and forex cards where offered."
+        },
+        {
+          "id": "gt-loans",
+          "name": "QuickCredit",
+          "price": "see gtbank.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Salary advance style products — terms on site."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Nigeria",
+      "contact": {
+        "website": "https://www.gtbank.com"
+      },
+      "description": "Guaranty Trust Bank serves retail and SME customers across Nigeria. Sarah shares public product information from gtbank.com — not financial advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "NG",
+      "marketCountry": "NG"
+    },
+    {
+      "id": "mtn-ng",
+      "companyId": "mtn-ng",
+      "name": "MTN Nigeria",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "data",
+        "momo",
+        "nigeria",
+        "mtn nigeria"
+      ],
+      "categoryLabel": "Mobile · MoMo",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "mn-data",
+          "name": "Data bundles",
+          "price": "from mtn.ng",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Daily, weekly, and monthly data."
+        },
+        {
+          "id": "mn-momo",
+          "name": "MoMo",
+          "price": "fee schedule",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Transfers, bills, and agents."
+        },
+        {
+          "id": "mn-fibre",
+          "name": "Home fibre",
+          "price": "from mtn.ng",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Broadband in select cities."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Nigeria",
+      "contact": {
+        "website": "https://www.mtn.ng"
+      },
+      "description": "MTN Nigeria provides prepaid and postpaid services plus MoMo. Recharge via app, USSD, or retail partners.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "NG",
+      "marketCountry": "NG"
+    },
+    {
+      "id": "shoprite-ng",
+      "companyId": "shoprite-ng",
+      "name": "Shoprite Nigeria",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "supermarket",
+        "retail",
+        "shoprite nigeria"
+      ],
+      "categoryLabel": "Supermarket · Groceries",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "sr-grocery",
+          "name": "Groceries",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fresh, frozen, and pantry."
+        },
+        {
+          "id": "sr-promo",
+          "name": "Weekly specials",
+          "price": "promotional",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Promotional flyers online."
+        },
+        {
+          "id": "sr-household",
+          "name": "Household",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Cleaning and personal care."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Nigeria",
+      "contact": {
+        "website": "https://www.shoprite.com.ng"
+      },
+      "description": "Shoprite operates supermarkets across Nigeria with promotions on shoprite.com.ng. Sarah helps with store services and product aisles.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "NG",
+      "marketCountry": "NG"
+    },
+    {
+      "id": "jumia-ng",
+      "companyId": "jumia-ng",
+      "name": "Jumia Nigeria",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "ecommerce",
+        "marketplace",
+        "delivery",
+        "jumia nigeria"
+      ],
+      "categoryLabel": "Online shopping",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ju-phones",
+          "name": "Phones & tablets",
+          "price": "listing price",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Official seller listings."
+        },
+        {
+          "id": "ju-fashion",
+          "name": "Fashion",
+          "price": "listing price",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Apparel and footwear."
+        },
+        {
+          "id": "ju-appliances",
+          "name": "Appliances",
+          "price": "listing price",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home appliances — delivery zones vary."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Nigeria",
+      "contact": {
+        "website": "https://www.jumia.com.ng"
+      },
+      "description": "Jumia is a major Nigerian e-commerce marketplace. Purchases and returns follow Jumia policies in-app or on web.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "NG",
+      "marketCountry": "NG"
+    },
+    {
+      "id": "chicken-republic-ng",
+      "companyId": "chicken-republic-ng",
+      "name": "Chicken Republic",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "chicken",
+        "fast food",
+        "nigeria",
+        "chicken republic"
+      ],
+      "categoryLabel": "Chicken · Fast food",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "cr-meal",
+          "name": "Chicken & rice meals",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Combo plates and sides."
+        },
+        {
+          "id": "cr-burger",
+          "name": "Burgers & wraps",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Chicken sandwiches."
+        },
+        {
+          "id": "cr-drinks",
+          "name": "Drinks",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Soft drinks and juices."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Nigeria",
+      "contact": {
+        "website": "https://www.chickenrepublic.com"
+      },
+      "description": "Chicken Republic serves QSR meals across Nigeria. Menu and ordering on official channels — Sarah helps with meal choices.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "NG",
+      "marketCountry": "NG"
+    },
+    {
+      "id": "access-bank-ng",
+      "companyId": "access-bank-ng",
+      "name": "Access Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "access more",
+        "cards",
+        "loans",
+        "access bank"
+      ],
+      "categoryLabel": "Bank · AccessMore",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ac-current",
+          "name": "Current accounts",
+          "price": "see accessbankplc.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Individual and salary accounts."
+        },
+        {
+          "id": "ac-diamond",
+          "name": "Diamond Xtreme",
+          "price": "see accessbankplc.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Premium banking tier info."
+        },
+        {
+          "id": "ac-loans",
+          "name": "Personal loans",
+          "price": "see accessbankplc.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Eligibility on official site."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Nigeria",
+      "contact": {
+        "website": "https://www.accessbankplc.com"
+      },
+      "description": "Access Bank provides accounts, cards, and digital banking for Nigerian customers. Sarah outlines public products — refer to bankers for advice.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "NG",
+      "marketCountry": "NG"
+    }
+  ],
+  "KE": [
+    {
+      "id": "safaricom-ke",
+      "companyId": "safaricom-ke",
+      "name": "Safaricom",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mpesa",
+        "mobile",
+        "fibre",
+        "kenya",
+        "safaricom"
+      ],
+      "categoryLabel": "Mobile · M-PESA",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "sf-mpesa",
+          "name": "M-PESA",
+          "price": "tariff schedule",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Send money, pay bills, and lipa na M-PESA."
+        },
+        {
+          "id": "sf-data",
+          "name": "Data bundles",
+          "price": "from safaricom.co.ke",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Daily and monthly data plans."
+        },
+        {
+          "id": "sf-fibre",
+          "name": "Home Fibre",
+          "price": "from safaricom.co.ke",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "FTTH where coverage allows."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "Kenya",
+      "contact": {
+        "website": "https://www.safaricom.co.ke"
+      },
+      "description": "Safaricom is Kenya's leading mobile operator with M-PESA mobile money. Sarah explains services from safaricom.co.ke — transactions via M-PESA menu or app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "KE",
+      "marketCountry": "KE"
+    },
+    {
+      "id": "equity-ke",
+      "companyId": "equity-ke",
+      "name": "Equity Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "eazzy",
+        "loans",
+        "kenya",
+        "equity bank"
+      ],
+      "categoryLabel": "Bank · Eazzy banking",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "eq-account",
+          "name": "Bank accounts",
+          "price": "see equitybank.co.ke",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Savings and current accounts."
+        },
+        {
+          "id": "eq-eazzy",
+          "name": "Eazzy app",
+          "price": "service",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Transfers and bill pay."
+        },
+        {
+          "id": "eq-loan",
+          "name": "Loans",
+          "price": "see equitybank.co.ke",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Personal and SME loan info."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Kenya",
+      "contact": {
+        "website": "https://equitybank.co.ke"
+      },
+      "description": "Equity Bank Kenya offers retail banking and digital channels via Equity mobile. Not financial advice — complex needs to branch staff.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "KE",
+      "marketCountry": "KE"
+    },
+    {
+      "id": "naivas-ke",
+      "companyId": "naivas-ke",
+      "name": "Naivas",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "supermarket",
+        "grocery",
+        "delivery",
+        "kenya",
+        "naivas"
+      ],
+      "categoryLabel": "Supermarket · Groceries",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "nv-grocery",
+          "name": "Groceries",
+          "price": "shelf pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Fresh produce and pantry."
+        },
+        {
+          "id": "nv-delivery",
+          "name": "Online shopping",
+          "price": "basket pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Scheduled delivery where available."
+        },
+        {
+          "id": "nv-promo",
+          "name": "Promotions",
+          "price": "promotional",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Weekly deals in flyers."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Kenya",
+      "contact": {
+        "website": "https://www.naivas.co.ke"
+      },
+      "description": "Naivas operates supermarkets across Kenya with delivery options in select areas. Sarah helps with departments and promotions from public info.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "KE",
+      "marketCountry": "KE"
+    },
+    {
+      "id": "java-house-ke",
+      "companyId": "java-house-ke",
+      "name": "Java House",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "coffee",
+        "restaurant",
+        "breakfast",
+        "kenya",
+        "java house"
+      ],
+      "categoryLabel": "Coffee · Casual dining",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "jh-latte",
+          "name": "Coffee",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Espresso-based drinks."
+        },
+        {
+          "id": "jh-breakfast",
+          "name": "Breakfast",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Eggs, pancakes, and plates."
+        },
+        {
+          "id": "jh-burger",
+          "name": "Burgers & grills",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Lunch and dinner favourites."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Kenya",
+      "contact": {
+        "website": "https://javahouseafrica.com"
+      },
+      "description": "Java House serves coffee and meals with a strong Kenya presence. Menus on javahouseafrica.com — Sarah helps with dietary questions from published menus.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "KE",
+      "marketCountry": "KE"
+    },
+    {
+      "id": "kenya-airways-ke",
+      "companyId": "kenya-airways-ke",
+      "name": "Kenya Airways",
+      "categories": [
+        "hotels"
+      ],
+      "tags": [
+        "airline",
+        "nairobi",
+        "travel",
+        "asante rewards",
+        "kenya airways"
+      ],
+      "categoryLabel": "Airline · SkyTeam",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "kq-economy",
+          "name": "Economy",
+          "price": "from kenya-airways.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Standard cabin fares."
+        },
+        {
+          "id": "kq-business",
+          "name": "Business",
+          "price": "from kenya-airways.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Business class on supported routes."
+        },
+        {
+          "id": "kq-asante",
+          "name": "Asante Rewards",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Loyalty programme."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Kenya",
+      "contact": {
+        "website": "https://www.kenya-airways.com"
+      },
+      "description": "Kenya Airways connects Kenya to Africa and global destinations. Booking and Asante Rewards on kenya-airways.com.",
+      "hours": [],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "KE",
+      "marketCountry": "KE"
+    },
+    {
+      "id": "kcb-ke",
+      "companyId": "kcb-ke",
+      "name": "KCB Bank",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "kcb mobi",
+        "loans",
+        "kenya",
+        "kcb bank"
+      ],
+      "categoryLabel": "Bank · KCB mobile",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "kc-account",
+          "name": "Accounts",
+          "price": "see kcbgroup.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Savings and current accounts."
+        },
+        {
+          "id": "kc-mobi",
+          "name": "KCB Mobi",
+          "price": "service",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Mobile banking transactions."
+        },
+        {
+          "id": "kc-loan",
+          "name": "Loans",
+          "price": "see kcbgroup.com",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Personal and asset finance info."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "Kenya",
+      "contact": {
+        "website": "https://ke.kcbgroup.com"
+      },
+      "description": "Kenya Commercial Bank provides accounts, cards, and mobile banking. Sarah shares public product summaries from ke.kcbgroup.com.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "KE",
+      "marketCountry": "KE"
+    }
+  ],
+  "GB": [
+    {
+      "id": "tesco-gb",
+      "companyId": "tesco-gb",
+      "name": "Tesco",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "grocery",
+        "clubcard",
+        "delivery",
+        "uk",
+        "tesco"
+      ],
+      "categoryLabel": "Grocery · Clubcard",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "te-grocery",
+          "name": "Grocery delivery",
+          "price": "basket pricing",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Bookable delivery slots."
+        },
+        {
+          "id": "te-clubcard",
+          "name": "Clubcard Prices",
+          "price": "promotional",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Member promotional pricing."
+        },
+        {
+          "id": "te-f-f",
+          "name": "F&F clothing",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Apparel range in larger stores."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": true,
+      "verified": false,
+      "address": "United Kingdom",
+      "contact": {
+        "website": "https://www.tesco.com"
+      },
+      "description": "Tesco is a leading UK supermarket with stores and online delivery. Sarah helps with Clubcard and delivery options from tesco.com.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "GB",
+      "marketCountry": "GB"
+    },
+    {
+      "id": "barclays-gb",
+      "companyId": "barclays-gb",
+      "name": "Barclays",
+      "categories": [
+        "banking"
+      ],
+      "tags": [
+        "bank",
+        "mortgage",
+        "credit card",
+        "uk",
+        "barclays"
+      ],
+      "categoryLabel": "Bank · Everyday banking",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ba-current",
+          "name": "Bank accounts",
+          "price": "see barclays.co.uk",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Current and savings accounts."
+        },
+        {
+          "id": "ba-card",
+          "name": "Credit cards",
+          "price": "see barclays.co.uk",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Rewards and balance transfer cards."
+        },
+        {
+          "id": "ba-mortgage",
+          "name": "Mortgages",
+          "price": "see barclays.co.uk",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home purchase and remortgage info."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "United Kingdom",
+      "contact": {
+        "website": "https://www.barclays.co.uk"
+      },
+      "description": "Barclays provides UK retail banking and wealth services. Sarah explains public product families — not regulated advice; refer to Barclays for decisions.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "GB",
+      "marketCountry": "GB"
+    },
+    {
+      "id": "ee-gb",
+      "companyId": "ee-gb",
+      "name": "EE",
+      "categories": [
+        "telecom"
+      ],
+      "tags": [
+        "mobile",
+        "5g",
+        "broadband",
+        "uk",
+        "ee"
+      ],
+      "categoryLabel": "Mobile · 5G UK",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "ee-sim",
+          "name": "Pay monthly",
+          "price": "from ee.co.uk",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Phone and SIM plans."
+        },
+        {
+          "id": "ee-bb",
+          "name": "EE Broadband",
+          "price": "from ee.co.uk",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Home fibre and ADSL options."
+        },
+        {
+          "id": "ee-payg",
+          "name": "Pay as you go",
+          "price": "from ee.co.uk",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Top-ups and packs."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "United Kingdom",
+      "contact": {
+        "website": "https://ee.co.uk"
+      },
+      "description": "EE offers mobile and home broadband in the UK. Plan details on ee.co.uk and the My EE app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "GB",
+      "marketCountry": "GB"
+    },
+    {
+      "id": "greggs-gb",
+      "companyId": "greggs-gb",
+      "name": "Greggs",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "bakery",
+        "pasties",
+        "breakfast",
+        "uk",
+        "greggs"
+      ],
+      "categoryLabel": "Bakery · Meal deals",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "gr-sausage",
+          "name": "Sausage roll",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Signature savoury bake."
+        },
+        {
+          "id": "gr-steak",
+          "name": "Steak bake",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Popular filled pastry."
+        },
+        {
+          "id": "gr-deal",
+          "name": "Meal deals",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Drink + snack combos."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "United Kingdom",
+      "contact": {
+        "website": "https://www.greggs.co.uk"
+      },
+      "description": "Greggs is a UK bakery chain for savoury bakes, sandwiches, and coffee. Menus on greggs.co.uk — Sarah helps with allergens from published info.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "GB",
+      "marketCountry": "GB"
+    },
+    {
+      "id": "costa-gb",
+      "companyId": "costa-gb",
+      "name": "Costa Coffee",
+      "categories": [
+        "food"
+      ],
+      "tags": [
+        "coffee",
+        "cafe",
+        "club",
+        "uk",
+        "costa coffee"
+      ],
+      "categoryLabel": "Coffee · UK",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "co-flat",
+          "name": "Flat white",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Espresso with microfoam."
+        },
+        {
+          "id": "co-food",
+          "name": "Food",
+          "price": "from menu",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Pastries and lunch options."
+        },
+        {
+          "id": "co-club",
+          "name": "Costa Club",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Points on purchases."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "United Kingdom",
+      "contact": {
+        "website": "https://www.costa.co.uk"
+      },
+      "description": "Costa Coffee operates UK cafés and Express machines. Order ahead and Club rewards in the Costa app.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "6:00 AM – 11:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Saturday",
+          "time": "6:00 AM – 12:00 AM"
+        },
+        {
+          "day": "Sunday",
+          "time": "7:00 AM – 11:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "GB",
+      "marketCountry": "GB"
+    },
+    {
+      "id": "boots-gb",
+      "companyId": "boots-gb",
+      "name": "Boots",
+      "categories": [
+        "clothing"
+      ],
+      "tags": [
+        "pharmacy",
+        "beauty",
+        "health",
+        "advantage card",
+        "boots"
+      ],
+      "categoryLabel": "Pharmacy · Beauty",
+      "image": "assets/discover/market-placeholder-cover.svg",
+      "imageFallback": "assets/discover/market-placeholder-logo.svg",
+      "gallery": [
+        "assets/discover/market-placeholder-cover.svg",
+        "assets/discover/market-placeholder-logo.svg"
+      ],
+      "products": [
+        {
+          "id": "bt-pharmacy",
+          "name": "Pharmacy services",
+          "price": "NHS/service fees",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Prescriptions and health checks where offered."
+        },
+        {
+          "id": "bt-beauty",
+          "name": "Beauty",
+          "price": "varies",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Cosmetics and skincare."
+        },
+        {
+          "id": "bt-advantage",
+          "name": "Advantage Card",
+          "price": "programme",
+          "image": "assets/discover/market-placeholder-cover.svg",
+          "description": "Member pricing and points."
+        }
+      ],
+      "rating": 4.3,
+      "reviewCount": 0,
+      "followerCount": 0,
+      "distanceKm": null,
+      "featured": false,
+      "verified": false,
+      "address": "United Kingdom",
+      "contact": {
+        "website": "https://www.boots.com"
+      },
+      "description": "Boots provides pharmacy, health, and beauty retail across the UK. Sarah can explain service types — medical questions to qualified pharmacists.",
+      "hours": [
+        {
+          "day": "Monday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Tuesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Wednesday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Thursday",
+          "time": "9:00 AM – 9:00 PM"
+        },
+        {
+          "day": "Friday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Saturday",
+          "time": "9:00 AM – 10:00 PM"
+        },
+        {
+          "day": "Sunday",
+          "time": "10:00 AM – 8:00 PM"
+        }
+      ],
+      "chatId": null,
+      "live": true,
+      "demoListing": true,
+      "country": "GB",
+      "marketCountry": "GB"
+    }
   ]
 };
 window.DISCOVER_SA_NATIONAL_BRANDS = window.DISCOVER_MARKET_NATIONAL_BRANDS.ZA || [];

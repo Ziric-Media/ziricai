@@ -18,7 +18,7 @@ Source of truth: `services/discover/saNationalBrandCatalog.js`
 
 ## Sarah App (mock / offline)
 
-1. `node scripts/build-discover-market-brands-browser.mjs` → `users/js/discover-market-national-brands.js` (ZA, US, AE, CN) and refreshes `discover-sa-national-brands.js` (ZA only)
+1. `node scripts/build-discover-market-brands-browser.mjs` → `users/js/discover-market-national-brands.js` (ZA + US, AE, CN, IN, NG, KE, GB) and refreshes `discover-sa-national-brands.js` (ZA only)
 2. `node scripts/fetch-sa-brand-discover-images.mjs` → `users/assets/discover/sa-brands/*`
 3. `index.html` loads `discover-sa-national-brands.js` before `mock-data.js`
 
