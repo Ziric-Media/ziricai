@@ -39,6 +39,9 @@ export function discoverBrandLogoReady(companyId, assetSubdir) {
  * @returns {string|null}
  */
 export function websiteDomainFromBrand(brand) {
+    if (brand?.faviconDomain) {
+        return String(brand.faviconDomain).replace(/^https?:\/\//, "").replace(/^www\./, "");
+    }
     if (brand?.websiteDomain) return String(brand.websiteDomain).replace(/^https?:\/\//, "").replace(/^www\./, "");
     const url = brand?.contact?.website;
     if (!url) return null;

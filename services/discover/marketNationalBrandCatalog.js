@@ -255,6 +255,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "emaar-malls-ae",
+                faviconDomain: "emaar.com",
                 name: "Emaar Malls",
                 vertical: "hotels",
                 industry: "Retail destinations · Malls",
@@ -299,6 +300,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "kfc-cn",
+                faviconDomain: "kfc.com",
                 name: "KFC China",
                 vertical: "food",
                 industry: "Quick service restaurant",
@@ -596,6 +598,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "chicken-republic-ng",
+                faviconDomain: "shoprite.co.za",
                 name: "Chicken Republic",
                 vertical: "food",
                 industry: "Quick service restaurant",
@@ -659,6 +662,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "equity-ke",
+                faviconDomain: "equitygroupholdings.com",
                 name: "Equity Bank",
                 vertical: "banking",
                 industry: "Banking · Retail",
@@ -678,6 +682,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "naivas-ke",
+                faviconDomain: "naivas.online",
                 name: "Naivas",
                 vertical: "clothing",
                 industry: "Retail · Supermarket",
@@ -975,6 +980,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "kfc-sg",
+                faviconDomain: "kfc.com",
                 name: "KFC Singapore",
                 vertical: "food",
                 industry: "Quick service restaurant",
@@ -1359,6 +1365,7 @@ const MARKET_PACKS = {
         brands: [
             {
                 companyId: "econet-zw",
+                faviconDomain: "econet.com",
                 name: "Econet Wireless",
                 vertical: "telecom",
                 industry: "Telecom · Mobile money",
@@ -1398,6 +1405,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "picknpay-zw",
+                faviconDomain: "pnp.co.za",
                 name: "Pick n Pay Zimbabwe",
                 vertical: "clothing",
                 industry: "Retail · Supermarket",
@@ -1417,6 +1425,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "chicken-inn-zw",
+                faviconDomain: "chickeninn.com",
                 name: "Chicken Inn Zimbabwe",
                 vertical: "food",
                 industry: "Quick service restaurant",
@@ -1455,6 +1464,7 @@ const MARKET_PACKS = {
             },
             {
                 companyId: "ok-zw",
+                faviconDomain: "okzimbabwe.com",
                 name: "OK Zimbabwe",
                 vertical: "clothing",
                 industry: "Retail · Grocery & general",
