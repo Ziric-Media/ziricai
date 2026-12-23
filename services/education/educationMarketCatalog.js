@@ -160,9 +160,8 @@ export function getEducationMarketOptions(countryCode) {
         defaultCurriculumId: edu.defaultCurriculumId,
         curriculumLabel: edu.label,
         levels,
-        curricula: levels.map(() => ({
-            curriculumId: edu.defaultCurriculumId,
-            label: edu.label,
-        })),
+        curricula: edu.defaultCurriculumId
+            ? [{ curriculumId: edu.defaultCurriculumId, label: edu.label }]
+            : [],
     };
 }
