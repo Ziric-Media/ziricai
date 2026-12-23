@@ -20750,6 +20750,50 @@ let discoverHeroCarouselBound = false;
 let discoverHeroAutoplayTimer = null;
 let discoverHeroAutoplayResumeTimer = null;
 let discoverHeroAutoplayScrolling = false;
+let discoverHeroPageScrollBound = false;
+
+/** Horizontal carousel only — never use scrollIntoView on slides (it jumps the page scroll). */
+function scrollDiscoverHeroToSlide(track, slide, { behavior = 'smooth' } = {}) {
+  if (!track || !slide) return;
+  const targetLeft = slide.offsetLeft - (track.clientWidth - slide.offsetWidth) / 2;
+  track.scrollTo({ left: Math.max(0, targetLeft), behavior });
+}
+
+function isDiscoverHeroCarouselVisible() {
+  const wrap = document.getElementById('discoverHeroWrap');
+  if (!wrap || wrap.classList.contains('is-hidden')) return false;
+  const rect = wrap.getBoundingClientRect();
+  return rect.bottom > 24 && rect.top < window.innerHeight * 0.72;
+}
+
+function bindDiscoverHeroPageScrollGuardOnce() {
+  if (discoverHeroPageScrollBound) return;
+  discoverHeroPageScrollBound = true;
+  let ticking = false;
+  const onScroll = () => {
+    if (parseLocationHash().route !== 'discover') return;
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      if (!isDiscoverHeroCarouselVisible()) {
+        stopDiscoverHeroAutoplay();
+        return;
+      }
+      const wrap = document.getElementById('discoverHeroWrap');
+      if (
+        wrap &&
+        !wrap.classList.contains('is-hidden') &&
+        !discoverHeroAutoplayTimer &&
+        !discoverHeroAutoplayResumeTimer
+      ) {
+        startDiscoverHeroAutoplay();
+      }
+    });
+  };
+  getDiscoverScrollElement().addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('scroll', onScroll, { passive: true });
+}
 
 function buildDiscoverGridSkeletonHtml() {
   const card = `
@@ -20863,24 +20907,28 @@ function startDiscoverHeroAutoplay() {
   const wrap = document.getElementById('discoverHeroWrap');
   if (!track || !dotsHost || wrap?.classList.contains('is-hidden')) return;
   if (parseLocationHash().route !== 'discover') return;
+  if (!isDiscoverHeroCarouselVisible()) return;
 
   discoverHeroAutoplayTimer = window.setInterval(() => {
     if (parseLocationHash().route !== 'discover' || document.hidden) {
       stopDiscoverHeroAutoplay();
       return;
     }
-    if (wrap.classList.contains('is-hidden')) return;
+    if (wrap.classList.contains('is-hidden') || !isDiscoverHeroCarouselVisible()) {
+      stopDiscoverHeroAutoplay();
+      return;
+    }
     const slides = [...track.querySelectorAll('.discover-hero-slide')];
     if (slides.length < 2) return;
     const cur = getDiscoverHeroActiveIndex(track);
     const next = (cur + 1) % slides.length;
     discoverHeroAutoplayScrolling = true;
-    slides[next].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    scrollDiscoverHeroToSlide(track, slides[next], { behavior: 'smooth' });
     window.setTimeout(() => {
       discoverHeroAutoplayScrolling = false;
       updateDiscoverHeroDots(track, dotsHost);
     }, 380);
-  }, 3000);
+  }, 4500);
 }
 
 function initDiscoverHeroCarousel() {
@@ -20925,9 +20973,11 @@ function initDiscoverHeroCarousel() {
     dot.addEventListener('click', () => {
       const idx = Number(dot.getAttribute('data-hero-dot'));
       const slide = track.querySelector(`[data-hero-index="${idx}"]`);
-      slide?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      scrollDiscoverHeroToSlide(track, slide, { behavior: 'smooth' });
     });
   });
+
+  bindDiscoverHeroPageScrollGuardOnce();
 
   const pauseOnGesture = () => pauseDiscoverHeroAutoplay();
   track.addEventListener('pointerdown', pauseOnGesture, { passive: true });
@@ -20946,7 +20996,8 @@ function initDiscoverHeroCarousel() {
     { passive: true }
   );
   requestAnimationFrame(() => {
-    track.querySelector('.discover-hero-slide')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const first = track.querySelector('.discover-hero-slide');
+    if (first) scrollDiscoverHeroToSlide(track, first, { behavior: 'auto' });
     updateDiscoverHeroDots(track, dotsHost);
     startDiscoverHeroAutoplay();
   });

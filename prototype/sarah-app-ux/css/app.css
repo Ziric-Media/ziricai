@@ -1391,6 +1391,7 @@ body.is-feed-comment-open {
 }
 
 .discover-hero-wrap {
+  overflow-anchor: none;
   padding: 0;
   margin: 0;
   background: transparent;
@@ -1414,6 +1415,7 @@ body.is-feed-comment-open {
   display: flex;
   gap: 10px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scroll-padding-inline: calc((100% - var(--discover-hero-slide-w)) / 2);
   padding: 0 calc((100% - var(--discover-hero-slide-w)) / 2) 2px;
