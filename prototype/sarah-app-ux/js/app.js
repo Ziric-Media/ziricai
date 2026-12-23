@@ -3182,7 +3182,7 @@ const liveDiscover = {
   byId: new Map(),
 };
 
-const DISCOVER_LIST_CACHE_KEY = 'sarah.discover.listCache.v1';
+const DISCOVER_LIST_CACHE_KEY = 'sarah.discover.listCache.v3';
 const DISCOVER_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function getDiscoverScrollElement() {
@@ -3246,6 +3246,7 @@ function writeDiscoverListCache(companies, facets) {
           image: c.image,
           coverUrl: c.coverUrl,
           gallery: c.gallery,
+          products: c.products,
           rating: c.rating,
           reviewCount: c.reviewCount,
           followerCount: c.followerCount,
@@ -3268,11 +3269,15 @@ function hydrateDiscoverFromSessionCache() {
   if (!discoverLiveActive() || liveDiscover.companies.length) return false;
   const cached = readDiscoverListCache();
   if (!cached) return false;
-  const cards = cached.companies.map((c) => ({
-    ...c,
-    id: c.id || c.companyId,
-    live: true,
-  }));
+  const cards = cached.companies.map((c) => {
+    const mapped = {
+      ...c,
+      id: c.id || c.companyId,
+      live: true,
+    };
+    mapped.image = pickDiscoverHeroImage(mapped);
+    return mapped;
+  });
   liveDiscover.companies = cards;
   liveDiscover.facets = cached.facets || [];
   liveDiscover.loaded = true;
@@ -3558,10 +3563,7 @@ function sub01RefreshSurfaces() {
     else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
     else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
     else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
-    else if (companyId) {
-      if (isCompanyDetailRendered(companyId)) patchCompanyDetailLiveFields(companyId);
-      else renderCompanyDetail(companyId);
-    }
+    else if (companyId) void renderCompanyDetail(companyId);
   }
   if (route === 'home' && msPanel === 'organisations') renderMyOrganisationsPanel();
   if (route === 'home' && msPanel === 'wallet') renderMyWalletPanel();
@@ -9801,6 +9803,13 @@ function renderDiscoverSubpageSkeleton({ mode = 'gallery' } = {}) {
   </div>`;
 }
 
+/** Discover images: preserve listing-media tokens and honour SarahLive API base. */
+function discoverResolveMediaUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return raw;
+  return resolveApiMediaUrl(raw) || resolveListingMediaUrl(raw) || raw;
+}
+
 /** Portal uploads → same-origin /api/network/v1/listing-media/… (Netlify proxies to API). */
 function resolveListingMediaUrl(url) {
   const raw = String(url || '').trim();
@@ -9848,12 +9857,19 @@ function resolveDiscoverProductImage(url, cardFallback) {
   if (/^https?:\/\//i.test(raw)) return raw;
   if (raw.startsWith('assets/')) return prototypeAsset(raw);
   if (raw) {
-    const resolved = resolveListingMediaUrl(raw);
+    const resolved = discoverResolveMediaUrl(raw);
     if (resolved) return resolved;
   }
   const fb = String(cardFallback || '').trim();
   if (fb.startsWith('assets/')) return prototypeAsset(fb);
-  return resolveListingMediaUrl(fb) || fb || '';
+  return discoverResolveMediaUrl(fb) || fb || '';
+}
+
+function discoverImgSrcForAttr(url) {
+  const resolved = discoverResolveMediaUrl(url) || String(url || '').trim();
+  if (!resolved) return '';
+  if (/^(https?:|\/api\/)/i.test(resolved)) return escapeHtml(resolved);
+  return escapeHtml(prototypeAsset(resolved));
 }
 
 function getProductImageList(product, company) {
@@ -9899,8 +9915,7 @@ function discoverImgAttrs(src, company) {
   const fallback =
     company.imageFallback || company.image || 'assets/dental-products/fallback.svg';
   const safeFb = escapeHtml(prototypeAsset(fallback));
-  const resolved = resolveListingMediaUrl(src) || src;
-  const safeSrc = escapeHtml(prototypeAsset(resolved));
+  const safeSrc = discoverImgSrcForAttr(src) || discoverImgSrcForAttr(fallback);
   return `src="${safeSrc}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fb)return;this.dataset.fb=1;this.src='${safeFb}'"`;
 }
 
@@ -18301,8 +18316,7 @@ function activateView() {
       else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
       else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
       else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
-      else if (isCompanyDetailRendered(companyId)) patchCompanyDetailLiveFields(companyId);
-      else renderCompanyDetail(companyId);
+      else void renderCompanyDetail(companyId);
     }
     if (route === 'profile') {
       const { profilePanel, profileKind } = parseLocationHash();
@@ -20060,8 +20074,8 @@ function isWeakDiscoverHeroImage(url) {
 }
 
 function discoverGalleryImageUrl(g) {
-  if (typeof g === 'string') return resolveListingMediaUrl(g);
-  return resolveListingMediaUrl(g?.imageUrl || g?.src);
+  if (typeof g === 'string') return discoverResolveMediaUrl(g);
+  return discoverResolveMediaUrl(g?.imageUrl || g?.src);
 }
 
 function discoverGalleryRichness(gallery) {
@@ -20123,22 +20137,22 @@ function pickDiscoverHeroImage(mapped) {
     push(typeof g === 'string' ? discoverGalleryImageUrl(g) : g?.imageUrl);
   }
   const portal = candidates.find((u) => isDiscoverListingMediaUrl(u));
-  if (portal) return resolveListingMediaUrl(portal) || portal;
+  if (portal) return discoverResolveMediaUrl(portal) || portal;
   const custom = candidates.find((u) => !isDiscoverDemoCoverUrl(u));
-  if (custom) return resolveListingMediaUrl(custom) || custom;
+  if (custom) return discoverResolveMediaUrl(custom) || custom;
   if (isDiscoverDemoCoverUrl(mapped.image)) {
     const asset = nationalBrandCoverAssetPath(mapped.companyId || mapped.id);
     if (asset) return prototypeAsset(asset);
   }
-  return resolveListingMediaUrl(mapped.image) || mapped.image;
+  return discoverResolveMediaUrl(mapped.image) || mapped.image;
 }
 
 /** Map a /api/discover/companies card into the shape the Discover/detail renderers expect. */
 function mapLiveDiscoverCard(card) {
   const listingFallback = businessListingAvatarFallback();
   const cover =
-    resolveListingMediaUrl(card.coverUrl || card.image || card.logoUrl) || listingFallback;
-  const logo = resolveListingMediaUrl(card.logoUrl || card.imageFallback) || listingFallback;
+    discoverResolveMediaUrl(card.coverUrl || card.image || card.logoUrl) || listingFallback;
+  const logo = discoverResolveMediaUrl(card.logoUrl || card.imageFallback) || listingFallback;
   const mapped = {
     id: card.companyId,
     companyId: card.companyId,
@@ -20158,10 +20172,10 @@ function mapLiveDiscoverCard(card) {
     gallery: (card.gallery || [])
       .map((g) => {
         if (typeof g === 'string') {
-          const imageUrl = resolveListingMediaUrl(g);
+          const imageUrl = discoverResolveMediaUrl(g);
           return imageUrl ? { imageUrl, caption: null, id: null } : null;
         }
-        const imageUrl = resolveListingMediaUrl(g.imageUrl || g.src);
+        const imageUrl = discoverResolveMediaUrl(g.imageUrl || g.src);
         if (!imageUrl) return null;
         return {
           imageUrl,
@@ -20272,10 +20286,16 @@ function mergeDiscoverCompanyLists(primary, extras) {
     byId.set(c.id, next);
   });
   (extras || []).forEach((c) => {
-    if (!c?.id || byId.has(c.id)) return;
-    const next = { ...c };
-    next.image = pickDiscoverHeroImage(next);
-    byId.set(c.id, next);
+    if (!c?.id) return;
+    if (byId.has(c.id)) {
+      byId.set(c.id, mergeDiscoverCompanyRecord(byId.get(c.id), c));
+      const merged = byId.get(c.id);
+      merged.image = pickDiscoverHeroImage(merged);
+    } else {
+      const next = { ...c };
+      next.image = pickDiscoverHeroImage(next);
+      byId.set(c.id, next);
+    }
   });
   return [...byId.values()];
 }
@@ -20292,7 +20312,9 @@ let discoverBannerEnrichGeneration = 0;
 function patchDiscoverCardBannerImage(companyId, imageUrl) {
   const id = String(companyId || '').trim();
   if (!id || !imageUrl) return;
-  const src = prototypeAsset(resolveListingMediaUrl(imageUrl) || imageUrl);
+  const resolved = discoverResolveMediaUrl(imageUrl) || imageUrl;
+  const src =
+    /^(https?:|\/api\/)/i.test(resolved) ? resolved : prototypeAsset(resolved);
   document.querySelectorAll(`.discover-card[data-company-id="${CSS.escape(id)}"] img`).forEach((img) => {
     if (img.getAttribute('src') !== src) img.setAttribute('src', src);
   });
@@ -20348,20 +20370,31 @@ function discoverFind(id) {
   const key = String(id || '');
   if (!key) return undefined;
   if (discoverLiveActive()) {
-    return (
-      liveDiscover.byId.get(key) ||
-      discoverMarketNationalBrandFixtures().find((c) => c.id === key || c.companyId === key)
+    const live = liveDiscover.byId.get(key);
+    const fixture = discoverMarketNationalBrandFixtures().find(
+      (c) => c.id === key || c.companyId === key
     );
+    if (live && fixture) return mergeDiscoverCompanyRecord(live, fixture);
+    return live || fixture;
   }
   return (MOCK_DISCOVER_COMPANIES || []).find((c) => c.id === key);
+}
+
+function companyPortalMediaFingerprint(company) {
+  if (!company) return '';
+  const hero = String(company.image || company.coverUrl || '');
+  const gallery = getCompanyGallery(company);
+  const products = getCompanyProducts(company);
+  const tag = isDiscoverListingMediaUrl(hero) ? 'portal' : 'catalog';
+  return `${tag}|g${gallery.length}|p${products.length}|${hero.slice(0, 96)}`;
 }
 
 function mergeLiveDiscoverCompany(card) {
   if (!card?.companyId) return null;
   const existing = liveDiscover.byId.get(String(card.companyId));
   let mapped = mapLiveDiscoverCard(card);
-  if (existing?.gallery?.length && (!mapped.gallery?.length || discoverGalleryRichness(existing.gallery) > discoverGalleryRichness(mapped.gallery))) {
-    mapped = { ...mapped, gallery: existing.gallery };
+  if (existing) {
+    mapped = mergeDiscoverCompanyRecord(mapped, existing);
     mapped.image = pickDiscoverHeroImage(mapped);
   }
   liveDiscover.byId.set(mapped.id, mapped);
@@ -20447,10 +20480,7 @@ async function refreshLiveDiscover() {
     else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
     else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
     else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
-    else if (isCompanyDetailRendered(companyId)) {
-      patchCompanyDetailLiveFields(companyId);
-      ensureCompanyReviewsPainted(companyId);
-    } else renderCompanyDetail(companyId);
+    else void renderCompanyDetail(companyId);
   }
   if (liveDiscover.pendingRefetch || liveDiscoverFetchStale()) {
     liveDiscover.pendingRefetch = false;
@@ -21975,17 +22005,23 @@ async function renderCompanyDetail(companyId) {
   const detailCompanyId = String(companyId || '');
   if (isCompanyDetailRendered(detailCompanyId)) {
     if (discoverLiveActive() && companyId) await fetchLiveDiscoverCompanyDetail(companyId);
-    patchCompanyDetailLiveFields(detailCompanyId);
-    const reviewsMountEarly = document.getElementById('companyReviewsMount');
-    if (
-      reviewsMountEarly &&
-      (reviewsMountEarly.dataset.reviewsCompanyId !== detailCompanyId ||
-        reviewsMountEarly.dataset.reviewsReady !== '1' ||
-        !reviewsMountEarly.querySelector('h2'))
-    ) {
-      void paintCompanyReviews(detailCompanyId, { force: true });
+    const afterFetch = discoverFind(companyId);
+    const fp = companyPortalMediaFingerprint(afterFetch);
+    if (root.dataset.companyMediaFingerprint === fp) {
+      patchCompanyDetailLiveFields(detailCompanyId);
+      const reviewsMountEarly = document.getElementById('companyReviewsMount');
+      if (
+        reviewsMountEarly &&
+        (reviewsMountEarly.dataset.reviewsCompanyId !== detailCompanyId ||
+          reviewsMountEarly.dataset.reviewsReady !== '1' ||
+          !reviewsMountEarly.querySelector('h2'))
+      ) {
+        void paintCompanyReviews(detailCompanyId, { force: true });
+      }
+      return;
     }
-    return;
+    root.dataset.companyDetailVersion = '';
+    root.dataset.companyMediaFingerprint = '';
   }
   let company = discoverFind(companyId);
   if (discoverLiveActive() && companyId) {
@@ -22087,6 +22123,7 @@ async function renderCompanyDetail(companyId) {
 
   root.dataset.companyId = detailCompanyId;
   root.dataset.companyDetailVersion = COMPANY_DETAIL_SHELL_VERSION;
+  root.dataset.companyMediaFingerprint = companyPortalMediaFingerprint(company);
 
   root.innerHTML = `
     <div class="company-hero">
