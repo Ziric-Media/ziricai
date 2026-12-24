@@ -8,6 +8,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
+  setPersistence,
+  browserLocalPersistence,
 } from 'firebase/auth';
 
 const POPIA_CONSENT_VERSION = 'sarah-u1-2026-11-04';
@@ -40,6 +42,31 @@ function isLongRunningApiPath(path) {
   return false;
 }
 
+/** PSI-07 Listen + voice note — always hit Railway API (not only Netlify proxy). */
+function isPersonalSarahVoiceApiPath(path) {
+  const p = String(path || '').split('?')[0];
+  return p === '/api/personal-sarah/voice/config'
+    || p === '/api/personal-sarah/voice/speak'
+    || p === '/api/personal-sarah/voice/transcribe'
+    || p.startsWith('/api/personal-sarah/voice/pronunciation/');
+}
+
+/** SC-03 Sarah Call / OpenAI Realtime negotiate — use Railway directly (avoid Netlify proxy timeouts). */
+function isSarahCallApiPath(path) {
+  const p = String(path || '').split('?')[0];
+  return p === '/api/sarah-call/config'
+    || p === '/api/sarah-call/history'
+    || p === '/api/sarah-call/sessions'
+    || /^\/api\/sarah-call\/sessions\/[^/]+(\/heartbeat|\/end)?$/.test(p);
+}
+
+/** Status / chat attachments — bypass Netlify proxy (~26s cap) for faster parallel image loads. */
+function isPublicMediaContentPath(path) {
+  const p = String(path || '').split('?')[0];
+  return /^\/api\/chat\/media\/[^/]+\/content$/.test(p)
+    || /^\/api\/network\/v1\/listing-media\/[^/]+\/content$/.test(p);
+}
+
 function resolveApiBase(path = '') {
   const c = cfg();
   const explicit = c.apiBase;
@@ -48,11 +75,25 @@ function resolveApiBase(path = '') {
   }
   // Short calls (health, profile, lists) stay on sarah.ziricai.com/api — reliable on mobile networks.
   // Long Sarah turns bypass the Netlify proxy (~26s cap) and call Railway directly (CORS allowed).
-  if (isLongRunningApiPath(path)) {
+  if (
+    isLongRunningApiPath(path)
+    || isPersonalSarahVoiceApiPath(path)
+    || isSarahCallApiPath(path)
+    || isPublicMediaContentPath(path)
+  ) {
     const direct = c.sites?.api || 'https://ziricai-production.up.railway.app';
     return String(direct).replace(/\/$/, '');
   }
-  return '';
+  if (typeof location !== 'undefined' && location.origin && location.protocol !== 'file:') {
+    return String(location.origin).replace(/\/$/, '');
+  }
+  return 'https://ziricai-production.up.railway.app';
+}
+
+function buildApiUrl(path) {
+  const p = path.startsWith('/') ? path : `/${path}`;
+  const base = resolveApiBase(path);
+  return base ? `${String(base).replace(/\/$/, '')}${p}` : p;
 }
 
 /** Keep browser uploads on sarah.ziricai.com /api proxy (avoids cross-origin PUT failures in TWA). */
@@ -89,7 +130,7 @@ async function withAuthHeaders(options = {}) {
       auth.authStateReady(),
       new Promise((_, reject) => setTimeout(() => reject(new Error('AUTH_READY_TIMEOUT')), 8000)),
     ]).catch(() => null);
-    const user = auth.currentUser;
+    const user = auth.currentUser || signedInUser;
     if (user) {
       const token = await Promise.race([
         user.getIdToken(),
@@ -120,28 +161,41 @@ export function formatSarahApiError(error) {
 }
 
 async function apiRequest(path, options = {}) {
-  const { silent = false, timeoutMs = 28000, ...fetchOptions } = options;
+  const { silent = false, timeoutMs = 28000, __authRetry = false, feedRequest = false, ...fetchOptions } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const finalOptions = await withAuthHeaders({ ...fetchOptions, signal: controller.signal });
-    const res = await fetch(`${resolveApiBase(path)}${path}`, finalOptions);
+    const res = await fetch(buildApiUrl(path), finalOptions);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const { message, code } = normalizeApiErrorBody(data, res.status);
-      return {
+      const out = {
         error: message,
         code,
         status: res.status,
         data,
       };
+      if (res.status === 401 && !__authRetry && (code === 'UNAUTHORIZED' || /authentication required/i.test(message))) {
+        const refreshed = await ensureFreshAuthToken();
+        if (!refreshed.error) {
+          return apiRequest(path, { ...options, __authRetry: true });
+        }
+      }
+      return out;
     }
     return { data, status: res.status };
   } catch (err) {
+    const raw = String(err?.message || '');
+    const failedToFetch = /failed to fetch|networkerror|load failed/i.test(raw);
     const message =
       err?.name === 'AbortError'
         ? 'Request timed out. Check your connection and try again.'
-        : err.message || 'Network error';
+        : failedToFetch
+          ? options.feedRequest
+            ? 'Status is taking longer than usual. Pull to refresh in a moment.'
+            : 'Connection lost or the server is slow. Your post may still go through — wait a moment and refresh.'
+          : raw || 'Network error';
     if (!silent) console.warn('[SarahLive]', message);
     return { error: message, code: err?.name === 'AbortError' ? 'TIMEOUT' : undefined };
   } finally {
@@ -245,8 +299,20 @@ async function bootstrapConsumerProfile(extra = {}) {
   });
 }
 
-async function fetchConsumerProfile() {
-  return apiRequest('/api/users/profile', { silent: true });
+const CONSUMER_PROFILE_FRESH_MS = 90_000;
+let consumerProfileFetchedAt = 0;
+
+async function fetchConsumerProfile({ force = false } = {}) {
+  if (
+    !force &&
+    consumerProfile?.uid &&
+    Date.now() - consumerProfileFetchedAt < CONSUMER_PROFILE_FRESH_MS
+  ) {
+    return { data: { profile: consumerProfile }, status: 200 };
+  }
+  const res = await apiRequest('/api/users/profile', { silent: true, timeoutMs: 28_000 });
+  if (!res.error) consumerProfileFetchedAt = Date.now();
+  return res;
 }
 
 export async function uploadProfilePhoto(file) {
@@ -261,7 +327,7 @@ export async function uploadProfilePhoto(file) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
   try {
-    const res = await fetch(`${resolveApiBase()}/api/auth/profile-photo`, {
+    const res = await fetch(buildApiUrl('/api/auth/profile-photo'), {
       method: 'POST',
       headers,
       body: form,
@@ -284,11 +350,30 @@ export async function uploadProfilePhoto(file) {
 }
 
 export async function patchConsumerProfile(patch = {}) {
-  const res = await apiRequest('/api/users/profile', {
+  let res = await apiRequest('/api/users/profile', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
+  if (
+    res.error &&
+    (res.code === 'CONSUMER_PROFILE_REQUIRED' || res.status === 403) &&
+    signedInUser
+  ) {
+    try {
+      await ensureConsumerProfile({
+        email: signedInUser.email || undefined,
+        popiaConsentVersion: POPIA_CONSENT_VERSION,
+      });
+    } catch {
+      /* retry patch below if bootstrap succeeded */
+    }
+    res = await apiRequest('/api/users/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  }
   if (!res.error) {
     consumerProfile = res.data?.profile || consumerProfile;
     notifyAuth();
@@ -299,13 +384,21 @@ export async function patchConsumerProfile(patch = {}) {
 export async function refreshConsumerProfile() {
   const prof = await fetchConsumerProfile();
   if (!prof.error) {
-    consumerProfile = prof.data?.profile || prof.profile || consumerProfile;
-    notifyAuth();
+    const prev = consumerProfile;
+    const next = prof.data?.profile || prof.profile || consumerProfile;
+    const prevId = String(prev?.uid || prev?.id || '');
+    const nextId = String(next?.uid || next?.id || '');
+    consumerProfile = next;
+    if (prevId !== nextId || JSON.stringify(prev) !== JSON.stringify(next)) {
+      notifyAuth();
+    }
   }
   return consumerProfile;
 }
 
-async function ensureConsumerProfile(extra = {}) {
+let ensureConsumerProfileInflight = null;
+
+async function ensureConsumerProfileInner(extra = {}) {
   let prof = await fetchConsumerProfile();
   if (prof.error) {
     const missingProfile =
@@ -328,7 +421,79 @@ async function ensureConsumerProfile(extra = {}) {
   }
   if (prof.error) throw new Error(prof.error);
   consumerProfile = prof.data?.profile || prof.profile || consumerProfile;
+  void detectConsumerCountry();
   return consumerProfile;
+}
+
+async function ensureConsumerProfile(extra = {}) {
+  if (ensureConsumerProfileInflight) return ensureConsumerProfileInflight;
+  ensureConsumerProfileInflight = ensureConsumerProfileInner(extra).finally(() => {
+    ensureConsumerProfileInflight = null;
+  });
+  return ensureConsumerProfileInflight;
+}
+
+function readClientGeoHints() {
+  let timezone = '';
+  let locale = '';
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    /* ignore */
+  }
+  try {
+    locale = navigator.language || '';
+  } catch {
+    /* ignore */
+  }
+  return { timezone, locale };
+}
+
+/** ISO country code for Sarah market (profile or last detect-country). */
+export function getConsumerMarketCountryCode() {
+  const p = consumerProfile || {};
+  const code = String(p.countryCode || '').trim();
+  if (/^[A-Za-z]{2}$/.test(code)) return code.toUpperCase();
+  const country = String(p.country || '').trim().toLowerCase();
+  if (/india/.test(country)) return 'IN';
+  if (/china/.test(country)) return 'CN';
+  if (/zimbabwe/.test(country)) return 'ZW';
+  if (/south africa/.test(country)) return 'ZA';
+  if (/nigeria/.test(country)) return 'NG';
+  if (/pakistan/.test(country)) return 'PK';
+  if (/bangladesh/.test(country)) return 'BD';
+  if (/united states|usa|u\.s\./.test(country)) return 'US';
+  if (/united kingdom|britain|england/.test(country)) return 'GB';
+  if (/united arab emirates|uae|emirates/.test(country)) return 'AE';
+  if (/kenya/.test(country)) return 'KE';
+  if (/singapore/.test(country)) return 'SG';
+  if (/malaysia/.test(country)) return 'MY';
+  if (/australia/.test(country)) return 'AU';
+  if (/canada/.test(country)) return 'CA';
+  if (/saudi/.test(country)) return 'SA';
+  if (/philippines/.test(country)) return 'PH';
+  if (/indonesia/.test(country)) return 'ID';
+  return '';
+}
+
+export async function detectConsumerCountry() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const hints = readClientGeoHints();
+  const res = await apiRequest('/api/users/detect-country', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(hints),
+    silent: true,
+  });
+  if (!res.error) {
+    const profile = res.data?.profile;
+    if (profile) {
+      consumerProfile = profile;
+      notifyAuth();
+    }
+  }
+  return res;
 }
 
 export function isSignedIn() {
@@ -396,6 +561,12 @@ export function getConsumerProfile() {
   return consumerProfile;
 }
 
+export function getSignedInEmail() {
+  return (
+    String(signedInUser?.email || auth?.currentUser?.email || consumerProfile?.email || '').trim() || ''
+  );
+}
+
 export function getSessionId() {
   return readSessionId();
 }
@@ -422,6 +593,30 @@ export async function fetchPersonalSessions() {
   return { sessions: res.data?.sessions || [] };
 }
 
+export async function archivePersonalSarahSession(sessionId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(sessionId || '').trim();
+  if (!id) return { error: 'Session id required', code: 'SESSION_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { session: res.data?.session };
+}
+
+export async function patchChatConversationPreferences(conversationId, patch = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(conversationId || '').trim();
+  if (!id) return { error: 'Conversation id required', code: 'CONVERSATION_ID_REQUIRED' };
+  const res = await apiRequest(`/api/chat/conversations/${encodeURIComponent(id)}/preferences`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { preferences: res.data?.preferences };
+}
+
 export async function createPersonalSession(options = {}) {
   const body = { title: options.title || undefined };
   if (options.mode) body.mode = options.mode;
@@ -434,6 +629,165 @@ export async function createPersonalSession(options = {}) {
   const session = res.data?.session;
   if (session?.id) persistSessionId(session.id);
   return { session };
+}
+
+export async function fetchSarahCallConfig() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/sarah-call/config', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { config: res.data?.config || res.data };
+}
+
+export async function startSarahCall(body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/sarah-call/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+    timeoutMs: 90_000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data;
+}
+
+export async function heartbeatSarahCall(callId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}/heartbeat`;
+  const res = await apiRequest(path, { method: 'POST', timeoutMs: 15_000 });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data;
+}
+
+export async function endSarahCallSession(callId, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}/end`;
+  const res = await apiRequest(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data;
+}
+
+export async function fetchSarahCallHistory() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/sarah-call/history', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { calls: res.data?.calls || [] };
+}
+
+export async function fetchSarahCallDetail(callId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}`;
+  const res = await apiRequest(path, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { call: res.data?.call };
+}
+
+export async function fetchPersonalVoiceConfig() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/config', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { voice: res.data?.voice || res.data };
+}
+
+export async function speakPersonalSarahText(text, opts = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const clean = String(text || '').trim();
+  if (!clean) return { error: 'text required', code: 'TEXT_REQUIRED' };
+  const res = await apiRequest('/api/personal-sarah/voice/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: clean.slice(0, 4096), voice: opts.voice }),
+    timeoutMs: opts.timeoutMs ?? 45_000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { audioBase64: res.data?.audioBase64, mimeType: res.data?.mimeType || 'audio/mpeg' };
+}
+
+export async function fetchVoxLexicon() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/lexicon', { silent: true });
+  if (res.error) return res;
+  return { lexicon: res.data?.lexicon || res.data };
+}
+
+export async function fetchVoxPronunciationPrefs() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/preferences', { silent: true });
+  if (res.error) return res;
+  return { vox: res.data?.vox || res.data };
+}
+
+export async function saveVoxPronunciationOverride({ word, speakForm }) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/override', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ word, speakForm }),
+  });
+  if (res.error) return res;
+  return { vox: res.data?.vox || res.data };
+}
+
+export async function previewVoxSpeechText(text) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/voice/pronunciation/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: String(text || '').slice(0, 2000) }),
+    silent: true,
+  });
+  if (res.error) return res;
+  return { prepared: res.data?.prepared || res.data };
+}
+
+export async function transcribePersonalSarahAudioFile(file) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  if (!file) return { error: 'No file', code: 'AUDIO_REQUIRED' };
+  const session = await waitForLiveSession(8000);
+  if (!session.ok) return session;
+  const tok = await ensureFreshAuthToken();
+  if (tok.error) return tok;
+  const fd = new FormData();
+  fd.append('audio', file, file.name || 'voice.webm');
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 18_000) : null;
+  try {
+    const path = '/api/personal-sarah/voice/transcribe';
+    const fetchOpts = await withAuthHeaders({
+      method: 'POST',
+      body: fd,
+      signal: controller?.signal,
+    });
+    const res = await fetch(buildApiUrl(path), fetchOpts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const { message, code } = normalizeApiErrorBody(data, res.status);
+      return { error: message, code, status: res.status };
+    }
+    return { text: data.text || data.data?.text || '' };
+  } catch (err) {
+    const message =
+      err?.name === 'AbortError' ? 'Transcription timed out. Try again.' : err.message || 'Transcription failed';
+    return { error: message, code: err?.name === 'AbortError' ? 'TIMEOUT' : undefined };
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
 }
 
 export async function fetchPersonalQuota() {
@@ -498,6 +852,77 @@ export async function fetchPersonalWorkDeliverable(sessionId, deliverableId) {
   );
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   return { deliverable: res.data?.deliverable };
+}
+
+/** SDP-03 — list Sarah Document Studio PDFs for signed-in user. */
+export async function fetchPersonalDocumentDeliverables({ limit = 40 } = {}) {
+  if (!signedInUser) return { error: 'Sign in to view documents', code: 'AUTH_REQUIRED' };
+  const cap = Math.min(Math.max(Number(limit) || 40, 1), 50);
+  const res = await apiRequest(`/api/personal-sarah/deliverables?limit=${encodeURIComponent(String(cap))}`, {
+    silent: true,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { deliverables: Array.isArray(res.data?.deliverables) ? res.data.deliverables : [] };
+}
+
+/** SDP-01 — authenticated PDF download (Sarah Document Studio). */
+export async function fetchPersonalDocumentPdf(deliverableId) {
+  const id = String(deliverableId || '').trim();
+  if (!id) return { error: 'Deliverable id required' };
+  if (!signedInUser) return { error: 'Sign in to download', code: 'AUTH_REQUIRED' };
+  const path = `/api/personal-sarah/deliverables/${encodeURIComponent(id)}/content`;
+  try {
+    const finalOptions = await withAuthHeaders({
+      method: 'GET',
+      headers: { Accept: 'application/pdf' },
+    });
+    const res = await fetch(buildApiUrl(path), finalOptions);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return {
+        error: data.error || 'Download failed',
+        code: data.code,
+        status: res.status,
+      };
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('content-disposition') || '';
+    const fnMatch = cd.match(/filename="([^"]+)"/i);
+    const fileName = fnMatch ? fnMatch[1] : 'document.pdf';
+    return { blob, fileName };
+  } catch (err) {
+    return { error: err.message || 'Download failed' };
+  }
+}
+
+/** SDP — Word (.doc) export from stored document markdown. */
+export async function fetchPersonalDocumentWord(deliverableId) {
+  const id = String(deliverableId || '').trim();
+  if (!id) return { error: 'Deliverable id required' };
+  if (!signedInUser) return { error: 'Sign in to download', code: 'AUTH_REQUIRED' };
+  const path = `/api/personal-sarah/deliverables/${encodeURIComponent(id)}/word`;
+  try {
+    const finalOptions = await withAuthHeaders({
+      method: 'GET',
+      headers: { Accept: 'application/msword' },
+    });
+    const res = await fetch(buildApiUrl(path), finalOptions);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return {
+        error: data.error || 'Word download failed',
+        code: data.code,
+        status: res.status,
+      };
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('content-disposition') || '';
+    const fnMatch = cd.match(/filename="([^"]+)"/i);
+    const fileName = fnMatch ? fnMatch[1] : 'document.doc';
+    return { blob, fileName };
+  } catch (err) {
+    return { error: err?.message || 'Word download failed' };
+  }
 }
 
 export async function fetchPersonalWorkReport(sessionId) {
@@ -586,6 +1011,268 @@ export async function pollDuePersonalReminders() {
   return { delivered: res.data?.delivered ?? 0, items: res.data?.items || [] };
 }
 
+export async function fetchPersonalReminders({ limit = 50 } = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const cap = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const res = await apiRequest(`/api/personal-sarah/reminders?limit=${cap}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { reminders: res.data?.reminders || [] };
+}
+
+export async function fetchPersonalSarahTasks({ limit = 50, status } = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const cap = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  let path = `/api/personal-sarah/tasks?limit=${cap}`;
+  if (status) path += `&status=${encodeURIComponent(status)}`;
+  const res = await apiRequest(path, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { tasks: res.data?.tasks || [] };
+}
+
+export async function createPersonalSarahTask(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function fetchEducationMarketOptions(countryCode) {
+  const cc = String(countryCode || getConsumerMarketCountryCode() || 'ZA').slice(0, 4);
+  const res = await apiRequest(`/api/platform/education/market-options?country=${encodeURIComponent(cc)}`, {
+    silent: true,
+  });
+  if (res.error) return res;
+  return { options: res.data?.options || res.options, status: res.status };
+}
+
+export async function fetchLearnerProfile() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/profile', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { profile: res.data?.profile || null };
+}
+
+export async function saveLearnerProfile(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { profile: res.data?.profile };
+}
+
+export async function fetchLearningSessions({ limit = 48 } = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const qs = new URLSearchParams();
+  if (limit) qs.set('limit', String(limit));
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions?${qs}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { sessions: res.data?.sessions || [] };
+}
+
+export async function fetchLearningSession(learningSessionId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = encodeURIComponent(String(learningSessionId || '').trim());
+  if (!id) return { error: 'Session id required' };
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { session: res.data?.session };
+}
+
+export async function createLearningSession(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return {
+    learningSession: res.data?.learningSession,
+    learningSessionId: res.data?.learningSession?.learningSessionId,
+    chatSessionId: res.data?.chatSessionId,
+  };
+}
+
+export async function sendLearningSessionMessage(learningSessionId, message, options = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = encodeURIComponent(String(learningSessionId || '').trim());
+  const attachments = Array.isArray(options.attachments) ? options.attachments : [];
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, attachments }),
+    timeoutMs: 120000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return {
+    reply: res.data?.reply,
+    learningUi: res.data?.learningUi,
+    sessionId: res.data?.sessionId,
+  };
+}
+
+export async function submitLearningAttempt(learningSessionId, answer) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = encodeURIComponent(String(learningSessionId || '').trim());
+  const res = await apiRequest(`/api/personal-sarah/learning/sessions/${id}/attempts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answer }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || {};
+}
+
+export async function fetchLearningProgress() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/learning/progress', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || {};
+}
+
+export async function searchEducationNodes(q = '') {
+  const qs = new URLSearchParams();
+  if (q) qs.set('q', q);
+  const res = await apiRequest(`/api/platform/education/nodes/search?${qs}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { nodes: res.data?.nodes || [] };
+}
+
+export async function fetchPersonalSarahTaskWorkspace(taskId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/workspace`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return {
+    task: res.data?.task,
+    session: res.data?.session,
+    networkMatch: res.data?.networkMatch || null,
+    knowledge: res.data?.knowledge || null,
+  };
+}
+
+export async function fetchTaskPersonalisation() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks/personalisation', { silent: true });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || {};
+}
+
+export async function savePersonalTaskTemplate(taskId, name) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/save-template`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(name ? { name } : {}),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { template: res.data?.template };
+}
+
+export async function createPersonalTaskFromTemplate(templateId, body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks/from-template', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ templateId, ...body }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function createPersonalTaskFromRoutine(taskType, body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-sarah/tasks/from-routine', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ taskType, ...body }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function regeneratePersonalSarahTaskIntelligence(taskId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/intelligence`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
+export async function searchPersonalTaskOrganisations(q) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const query = String(q || '').trim();
+  if (query.length < 2) return { matches: [], query };
+  const res = await apiRequest(
+    `/api/personal-sarah/tasks/network-search?${new URLSearchParams({ q: query })}`,
+    { silent: true }
+  );
+  if (res.error) return { error: res.error, matches: [] };
+  return res.data || { matches: [] };
+}
+
+export async function sendPersonalSarahTaskMessage(taskId, message) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  const text = String(message || '').trim();
+  if (!id || !text) return { error: 'Task id and message required', code: 'TASK_CHAT_INVALID' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: text }),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task, session: res.data?.session, reply: res.data?.reply };
+}
+
+export async function updatePersonalSarahTask(taskId, patch = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(taskId || '').trim();
+  if (!id) return { error: 'Task id required', code: 'TASK_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-sarah/tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return { task: res.data?.task };
+}
+
 export async function pollSarahNewsDelivery() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -630,6 +1317,34 @@ export function saveSarahHomePrefsLocal(prefs) {
   }
 }
 
+export async function patchPersonalKnowledgeSection(sectionKey, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const key = String(sectionKey || '').trim();
+  if (!key) return { error: 'Section required', code: 'SECTION_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/sections/${encodeURIComponent(key)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { section: res.data?.section };
+}
+
+export async function patchPersonalKnowledgeDocument(docId, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { document: res.data?.document };
+}
+
 export async function upsertPersonalKnowledgeSection(sectionKey, body) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -652,6 +1367,206 @@ export async function fetchPersonalKnowledgeSections() {
   return { sections: res.data?.sections || [] };
 }
 
+export async function createPersonalKnowledgeDocumentUpload(meta = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/documents/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(meta),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { upload: res.data?.upload || res.data?.data?.upload };
+}
+
+export async function uploadPersonalKnowledgeDocument(file, meta = {}, { timeoutMs = 180000 } = {}) {
+  if (!file) return { error: 'No file' };
+  const init = await createPersonalKnowledgeDocumentUpload({
+    fileName: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    byteLength: file.size,
+    sectionKey: meta.sectionKey || '',
+    sarahMayUse: meta.sarahMayUse !== false,
+  });
+  if (init.error) return init;
+  const upload = init.upload;
+  if (!upload?.uploadUrl || !upload?.token) return { error: 'Upload could not start' };
+  const uploadUrl = sameOriginApiUrl(upload.uploadUrl);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const putOpts = await withAuthHeaders({
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+      signal: controller?.signal,
+    });
+    const putRes = await fetch(uploadUrl, putOpts);
+    const putData = await putRes.json().catch(() => ({}));
+    if (!putRes.ok) {
+      const { message, code } = normalizeApiErrorBody(putData, putRes.status);
+      return { error: message, code, status: putRes.status };
+    }
+    return { document: putData.document || putData.data?.document };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      return { error: 'Upload timed out — try a smaller file.', code: 'UPLOAD_TIMEOUT' };
+    }
+    throw err;
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
+export async function fetchPersonalKnowledgeDocuments() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/documents', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { documents: res.data?.documents || [] };
+}
+
+export async function deletePersonalKnowledgeDocument(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data || { deleted: true };
+}
+
+export async function fetchPersonalKnowledgeDocument(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { document: res.data?.document };
+}
+
+export async function fetchPersonalKnowledgeDocumentProcessing(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}/processing`, { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return {
+    document: res.data?.document,
+    job: res.data?.job,
+  };
+}
+
+export async function retryPersonalKnowledgeDocumentProcessing(docId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(docId || '').trim();
+  if (!id) return { error: 'Document required', code: 'DOC_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/documents/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { document: res.data?.document, job: res.data?.job };
+}
+
+export async function searchPersonalKnowledge(query, opts = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const q = String(query || '').trim();
+  if (!q) return { error: 'Enter a search phrase', code: 'QUERY_REQUIRED' };
+  const res = await apiRequest('/api/personal-knowledge/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: q,
+      scope: opts.scope || 'all',
+      limit: opts.limit || 8,
+    }),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { result: res.data };
+}
+
+export async function fetchPersonalKnowledgeMemories() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/memories', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { memories: res.data?.memories || [] };
+}
+
+export async function upsertPersonalKnowledgeMemory(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const memoryId = String(body.memoryId || body.id || '').trim();
+  const path = memoryId
+    ? `/api/personal-knowledge/memories/${encodeURIComponent(memoryId)}`
+    : '/api/personal-knowledge/memories';
+  const res = await apiRequest(path, {
+    method: memoryId ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { memory: res.data?.memory };
+}
+
+export async function fetchPersonalKnowledgeShareCatalog() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/shares/catalog', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data || {};
+}
+
+export async function fetchPersonalKnowledgeShares() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/shares', { silent: true });
+  if (res.error) return { error: res.error, code: res.code };
+  return { shares: res.data?.shares || [] };
+}
+
+export async function createPersonalKnowledgeShare(body = {}) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const res = await apiRequest('/api/personal-knowledge/shares', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { share: res.data?.share };
+}
+
+export async function revokePersonalKnowledgeShare(shareId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(shareId || '').trim();
+  if (!id) return { error: 'Share id required', code: 'SHARE_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/shares/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (res.error) return { error: res.error, code: res.code };
+  return { share: res.data?.share };
+}
+
+export async function deletePersonalKnowledgeMemory(memoryId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(memoryId || '').trim();
+  if (!id) return { error: 'Memory id required', code: 'MEMORY_ID_REQUIRED' };
+  const res = await apiRequest(`/api/personal-knowledge/memories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.error) return { error: res.error, code: res.code };
+  return res.data || { deleted: true };
+}
+
 export async function fetchSarahNewsProfile() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
@@ -672,6 +1587,13 @@ export async function saveSarahNewsProfile(profile) {
   if (res.error) return { error: res.error, code: res.code };
   const body = res.data || {};
   return { profile: body.profile ?? body.data?.profile ?? profile };
+}
+
+export async function fetchSarahNewsAds() {
+  const res = await apiRequest('/api/personal-sarah/news/ads', { silent: true, timeoutMs: 20000 });
+  if (res.error) return { ads: [] };
+  const body = res.data || {};
+  return { ads: body.ads || res.ads || [] };
 }
 
 export async function fetchSarahNewsEdition(slot = '', { refresh = false } = {}) {
@@ -698,7 +1620,7 @@ export async function fetchSarahNewsStory(storyId, slot = '') {
   const q = slot ? `?slot=${encodeURIComponent(slot)}` : '';
   const res = await apiRequest(`/api/personal-sarah/news/stories/${id}${q}`, {
     silent: true,
-    timeoutMs: 120000,
+    timeoutMs: 25000,
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   const body = res.data || {};
@@ -751,7 +1673,11 @@ export async function checkoutConsumerPlan(skuId, opts = {}) {
   const res = await apiRequest('/api/revenue/subscription/checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skuId: id, returnUrl: returnUrl || undefined }),
+    body: JSON.stringify({
+      skuId: id,
+      returnUrl: returnUrl || undefined,
+      userConfirmedDowngrade: Boolean(opts.userConfirmedDowngrade),
+    }),
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   const data = res.data || {};
@@ -852,6 +1778,11 @@ export async function sendPersonalMessage(message, options = {}) {
     creditsLast: payload.creditsLast,
     creditsShadow: payload.creditsShadow,
     recommendationsUi: payload.recommendationsUi || null,
+    actions: Array.isArray(payload.actions) ? payload.actions : [],
+    documentDeliverables: Array.isArray(payload.documentDeliverables)
+      ? payload.documentDeliverables
+      : [],
+    workCompleted: Boolean(payload.workCompleted),
   };
 }
 
@@ -879,22 +1810,13 @@ export async function signIn(email, password) {
   }
 }
 
-export async function signUp({ email, password, firstName, lastName, city, country }) {
+export async function signUp({ email, password }) {
   if (!auth) return { error: 'Live mode not available' };
   try {
     const cred = await createUserWithEmailAndPassword(auth, String(email).trim(), password);
     signedInUser = cred.user;
-    const first = String(firstName || '').trim();
-    const last = String(lastName || '').trim();
-    const fullName = [first, last].filter(Boolean).join(' ');
     await ensureConsumerProfile({
       email: String(email).trim(),
-      firstName: first || undefined,
-      lastName: last || undefined,
-      preferredName: first || undefined,
-      fullName: fullName || undefined,
-      city: String(city || '').trim() || undefined,
-      country: String(country || '').trim() || undefined,
     });
     await checkApiHealth();
     return { user: cred.user, profile: consumerProfile };
@@ -920,13 +1842,86 @@ export async function fetchChatConversations(filter = 'all') {
  * Public read: works signed out (the server only returns listed, non-suspended entries).
  */
 /** Live Status feed — tenant posts from Company Portal. */
-export async function fetchStatusFeed({ limit = 40 } = {}) {
-  const qs = limit ? `?limit=${encodeURIComponent(String(limit))}` : '';
-  return apiRequest(`/api/network/v1/status-feed${qs}`);
+export async function fetchStatusFeed({ limit = 40, offset = 0, silent = true, timeoutMs = 60_000 } = {}) {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  if (offset) params.set('offset', String(offset));
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest(`/api/network/v1/status-feed${qs}`, { silent, timeoutMs, feedRequest: true });
+}
+
+export async function searchConsumers(q) {
+  const needle = String(q || '').trim();
+  if (needle.length < 2) return { users: [] };
+  return apiRequest(`/api/users/search?q=${encodeURIComponent(needle)}`, { silent: true });
+}
+
+export async function fetchConsumerFollowing() {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  return apiRequest('/api/users/following', { silent: true });
+}
+
+export async function followConsumer(targetUid) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(targetUid || '').trim();
+  return apiRequest(`/api/users/follow/${encodeURIComponent(id)}`, { method: 'POST' });
+}
+
+export async function unfollowConsumer(targetUid) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(targetUid || '').trim();
+  return apiRequest(`/api/users/follow/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function toggleFollowConsumer(targetUid) {
+  const id = String(targetUid || '').trim();
+  if (!id) return { error: 'User id required' };
+  const pub = await fetchPublicConsumerProfile(id);
+  if (pub.error) return pub;
+  const profile = pub.data?.profile ?? pub.data?.data?.profile;
+  if (profile?.viewerFollows) return unfollowConsumer(id);
+  return followConsumer(id);
+}
+
+export async function fetchPublicConsumerProfile(uid) {
+  const id = String(uid || '').trim();
+  if (!id) return { error: 'Profile id required', code: 'UID_REQUIRED' };
+  return apiRequest(`/api/users/public/${encodeURIComponent(id)}`, { silent: true });
+}
+
+export async function fetchMyConsumerStatusPosts({ limit = 50 } = {}) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest(`/api/network/v1/consumer-status-posts/mine${qs}`, { timeoutMs: 60_000 });
 }
 
 export async function reactToStatusFeedPost(postId) {
   return apiRequest(`/api/network/v1/status-posts/${encodeURIComponent(postId)}/react`, { method: 'POST' });
+}
+
+export async function fetchStatusFeedComments(postId, { limit = 200 } = {}) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Post id required', code: 'POST_ID_REQUIRED' };
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiRequest(`/api/network/v1/status-posts/${encodeURIComponent(id)}/comments${qs}`, {
+    silent: true,
+    timeoutMs: 45_000,
+  });
+  if (!res.error) {
+    const comments = res.data?.data?.comments ?? res.data?.comments ?? [];
+    return { data: { comments: Array.isArray(comments) ? comments : [] }, status: res.status };
+  }
+  return res;
 }
 
 export async function createStatusFeedComment(postId, payload = {}) {
@@ -973,13 +1968,16 @@ export async function ensureConsumerReady() {
   }
 }
 
-export async function createConsumerStatusPost(payload = {}) {
-  const ready = await ensureConsumerReady();
-  if (ready.error) return ready;
+export async function createConsumerStatusPost(payload = {}, { skipReady = false, timeoutMs = 120_000 } = {}) {
+  if (!skipReady) {
+    const ready = await ensureConsumerReady();
+    if (ready.error) return ready;
+  }
   let res = await apiRequest('/api/network/v1/consumer-status-posts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload || {}),
+    timeoutMs,
   });
   if (
     res.error &&
@@ -1003,11 +2001,45 @@ export async function createConsumerStatusPost(payload = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {}),
+      timeoutMs,
     });
   }
   if (!res.error) {
     const post = res.data?.data?.post ?? res.data?.post;
     return { data: { post }, status: res.status };
+  }
+  return res;
+}
+
+export async function updateConsumerStatusPost(postId, payload = {}) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Post id required.', code: 'POST_ID_REQUIRED' };
+  const res = await apiRequest(`/api/network/v1/consumer-status-posts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+    timeoutMs: 60_000,
+  });
+  if (!res.error) {
+    const post = res.data?.data?.post ?? res.data?.post;
+    return { data: { post }, status: res.status };
+  }
+  return res;
+}
+
+export async function deleteConsumerStatusPost(postId) {
+  const ready = await ensureConsumerReady();
+  if (ready.error) return ready;
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Post id required.', code: 'POST_ID_REQUIRED' };
+  const res = await apiRequest(`/api/network/v1/consumer-status-posts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.error) {
+    const data = res.data?.data ?? res.data;
+    return { data, status: res.status };
   }
   return res;
 }
@@ -1024,7 +2056,7 @@ export async function uploadProfileCover(file) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
   try {
-    const res = await fetch(`${resolveApiBase()}/api/auth/profile-cover`, {
+    const res = await fetch(buildApiUrl('/api/auth/profile-cover'), {
       method: 'POST',
       headers,
       body: form,
@@ -1052,7 +2084,16 @@ export async function recordDiscoverLead(snId) {
   return apiRequest(`/api/network/v1/entities/${encodeURIComponent(snId)}/metrics/lead`, { method: 'POST' });
 }
 
-export async function fetchDiscoverCompanies({ q = '', category = '', limit = 50, city = '', region = '', near = '', radiusKm = '' } = {}) {
+export async function fetchDiscoverCompanies({
+  q = '',
+  category = '',
+  limit = 50,
+  city = '',
+  region = '',
+  near = '',
+  radiusKm = '',
+  marketCountry = '',
+} = {}) {
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (category && category !== 'all') params.set('category', category);
@@ -1061,9 +2102,96 @@ export async function fetchDiscoverCompanies({ q = '', category = '', limit = 50
   if (region) params.set('region', region);
   if (near) params.set('near', near);
   if (near && radiusKm) params.set('radiusKm', String(radiusKm));
+  if (marketCountry) params.set('marketCountry', String(marketCountry).slice(0, 4));
   if (limit) params.set('limit', String(limit));
   const qs = params.toString();
   return apiRequest(`/api/discover/companies${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchDiscoverCompany(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}`);
+}
+
+export async function fetchTenantReviews(companyId, { limit, offset, reviewId, silent } = {}) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', String(limit));
+  if (offset != null) params.set('offset', String(offset));
+  if (reviewId) params.set('reviewId', String(reviewId));
+  const qs = params.toString();
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews${qs ? `?${qs}` : ''}`, { silent: Boolean(silent) });
+}
+
+export async function fetchCompanyGalleryPosts(companyId, { offset, limit } = {}) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  const params = new URLSearchParams();
+  if (offset != null) params.set('offset', String(offset));
+  if (limit != null) params.set('limit', String(limit));
+  const qs = params.toString();
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/gallery/posts${qs ? `?${qs}` : ''}`);
+}
+
+export async function likeGalleryPost(postId) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Missing post id' };
+  return apiRequest(`/api/discover/gallery/${encodeURIComponent(id)}/like`, { method: 'POST' });
+}
+
+export async function fetchGalleryComments(postId, { offset, limit } = {}) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Missing post id' };
+  const params = new URLSearchParams();
+  if (offset != null) params.set('offset', String(offset));
+  if (limit != null) params.set('limit', String(limit));
+  const qs = params.toString();
+  return apiRequest(`/api/discover/gallery/${encodeURIComponent(id)}/comments${qs ? `?${qs}` : ''}`);
+}
+
+export async function addGalleryComment(postId, body) {
+  const id = String(postId || '').trim();
+  if (!id) return { error: 'Missing post id' };
+  return apiRequest(`/api/discover/gallery/${encodeURIComponent(id)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: String(body || '').trim() }),
+  });
+}
+
+export async function submitTenantReview(companyId, { rating, body } = {}) {
+  const id = String(companyId || '').trim();
+  if (!id) return { error: 'Missing business id' };
+  const stars = Math.round(Number(rating));
+  return apiRequest(`/api/discover/companies/${encodeURIComponent(id)}/reviews`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rating: stars, body: String(body || '').trim() }),
+  });
+}
+
+export async function likeTenantReview(reviewId) {
+  const id = String(reviewId || '').trim();
+  if (!id) return { error: 'Missing review id' };
+  return apiRequest(`/api/discover/reviews/${encodeURIComponent(id)}/like`, { method: 'POST' });
+}
+
+export async function replyToTenantReview(reviewId, { body } = {}) {
+  const id = String(reviewId || '').trim();
+  if (!id) return { error: 'Missing review id' };
+  return apiRequest(`/api/discover/reviews/${encodeURIComponent(id)}/replies`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function likeTenantReviewReply(replyId) {
+  const id = String(replyId || '').trim();
+  if (!id) return { error: 'Missing reply id' };
+  return apiRequest(`/api/discover/review-replies/${encodeURIComponent(id)}/like`, { method: 'POST' });
 }
 
 /* ---------- SNET-11 — relationships (follow / subscribe) keyed by SN-ID ---------- */
@@ -1187,7 +2315,8 @@ export async function fetchMyNotificationPreferences() {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
   const out = normaliseNetworkResult(await apiRequest('/api/network/v1/my-notification-preferences', { silent: true }));
-  return out.error ? out : { prefs: out.data?.prefs || {} };
+  if (out.error) return out;
+  return { prefs: out.data?.prefs || {}, status: out.status };
 }
 
 export async function updateMyNotificationPreferences(prefs) {
@@ -1234,6 +2363,87 @@ export async function updateOrganisationPreferences(snId, prefs) {
     })
   );
   return out.error ? out : { prefs: out.data?.prefs };
+}
+
+/** SN-02 — individual network profile (person entity + visibility defaults). */
+export async function fetchPersonNetworkProfile() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/me/person-profile', { silent: true }));
+  return out.error ? out : { profile: out.data?.profile || null };
+}
+
+export async function patchPersonNetworkProfile(patch) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(
+    await apiRequest('/api/network/v1/me/person-profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch && typeof patch === 'object' ? patch : {}),
+    })
+  );
+  return out.error ? out : { profile: out.data?.profile || null };
+}
+
+export async function claimPersonNetworkHandle(handle) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(
+    await apiRequest('/api/network/v1/me/handle', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: String(handle || '').trim() }),
+    })
+  );
+  return out.error ? out : { handle: out.data?.handle, profile: out.data?.profile || null };
+}
+
+export async function fetchAccountNetworkProfiles() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/me/profiles', { silent: true }));
+  return out.error ? out : { profiles: out.data?.profiles || [] };
+}
+
+export async function fetchPublicPersonByHandle(handle) {
+  const h = String(handle || '').trim().replace(/^@+/, '');
+  if (!h) return { error: 'Handle required', code: 'HANDLE_INVALID' };
+  const out = normaliseNetworkResult(
+    await apiRequest(`/api/network/v1/people/${encodeURIComponent(h)}`, { silent: true })
+  );
+  return out.error ? out : { person: out.data?.person || null };
+}
+
+export async function fetchNetworkDelegations() {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/me/delegations', { silent: true }));
+  return out.error ? out : { granted: out.data?.granted || [], received: out.data?.received || [] };
+}
+
+export async function createNetworkDelegation(payload) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const out = normaliseNetworkResult(
+    await apiRequest('/api/network/v1/me/delegations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload && typeof payload === 'object' ? payload : {}),
+    })
+  );
+  return out.error ? out : { delegation: out.data?.delegation || null };
+}
+
+export async function revokeNetworkDelegation(delegationId) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const id = String(delegationId || '').trim();
+  if (!id) return { error: 'Delegation id required', code: 'DELEGATION_ID_REQUIRED' };
+  const out = normaliseNetworkResult(
+    await apiRequest(`/api/network/v1/me/delegations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  );
+  return out.error ? out : { delegation: out.data?.delegation || null };
 }
 
 /** Unsubscribe (back to following) and revoke the standing consent grant. */
@@ -1335,22 +2545,42 @@ export async function sendCompanyMessage(companyId, payload) {
   });
 }
 
+function normalizeClientChatUploadMime(file) {
+  const raw = String(file?.type || '').trim().toLowerCase();
+  let base = raw.split(';')[0].trim();
+  const name = String(file?.name || '').toLowerCase();
+  if (!base || base === 'application/octet-stream') {
+    if (name.endsWith('.webm')) base = 'audio/webm';
+    else if (name.endsWith('.m4a') || name.endsWith('.mp4')) base = 'audio/mp4';
+    else if (name.endsWith('.ogg')) base = 'audio/ogg';
+    else if (name.includes('voice')) base = 'audio/webm';
+    else if (raw.includes('audio')) base = raw.split(';')[0];
+  }
+  return base || 'audio/webm';
+}
+
 export async function createChatMediaUpload(meta) {
   return apiRequest('/api/chat/media/uploads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(meta || {}),
+    timeoutMs: 60_000,
   });
 }
 
 export async function uploadChatMedia(file, { timeoutMs = 120000 } = {}) {
   if (!file) return { error: 'No file' };
+  const size = Number(file.size) || 0;
+  if (size < 48) {
+    return { error: 'Voice note is empty — try recording again.', code: 'EMPTY_AUDIO' };
+  }
+  const mimeType = normalizeClientChatUploadMime(file);
   const session = await waitForLiveSession(8000);
   if (!session.ok) return session;
   const tok = await ensureFreshAuthToken();
   if (tok.error) return tok;
   const init = await createChatMediaUpload({
-    mimeType: file.type || 'application/octet-stream',
+    mimeType,
     byteLength: file.size,
     fileName: file.name,
   });
@@ -1365,7 +2595,7 @@ export async function uploadChatMedia(file, { timeoutMs = 120000 } = {}) {
   try {
   const putOpts = await withAuthHeaders({
     method: 'PUT',
-    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    headers: { 'Content-Type': mimeType },
     body: file,
     signal: controller?.signal,
   });
@@ -1414,10 +2644,13 @@ function mountPublicApi() {
     waitForLiveSession,
     ensureFreshAuthToken,
     getConsumerProfile,
+    getSignedInEmail,
     getAuthUid: () => signedInUser?.uid || auth?.currentUser?.uid || consumerProfile?.uid || null,
     getSessionId,
     fetchActiveSession,
     fetchPersonalSessions,
+    archivePersonalSarahSession,
+    patchChatConversationPreferences,
     createPersonalSession,
     fetchPersonalQuota,
     fetchPersonalUsageExport,
@@ -1428,10 +2661,41 @@ function mountPublicApi() {
     fetchPersonalWorkReport,
     fetchPersonalWorkDeliverables,
     fetchPersonalWorkDeliverable,
+    fetchPersonalDocumentDeliverables,
+    fetchPersonalDocumentPdf,
+    fetchPersonalDocumentWord,
+    fetchSarahCallConfig,
+    startSarahCall,
+    heartbeatSarahCall,
+    endSarahCallSession,
+    fetchSarahCallHistory,
+    fetchSarahCallDetail,
     fetchPersonalWorkApprovals,
     resolvePersonalWorkApproval,
     fetchPersonalWorkEstimate,
     createPersonalReminder,
+    fetchPersonalReminders,
+    fetchPersonalSarahTasks,
+    createPersonalSarahTask,
+    fetchLearnerProfile,
+    fetchEducationMarketOptions,
+    saveLearnerProfile,
+    fetchLearningSessions,
+    fetchLearningSession,
+    createLearningSession,
+    sendLearningSessionMessage,
+    submitLearningAttempt,
+    fetchLearningProgress,
+    searchEducationNodes,
+    updatePersonalSarahTask,
+    fetchPersonalSarahTaskWorkspace,
+    searchPersonalTaskOrganisations,
+    regeneratePersonalSarahTaskIntelligence,
+    fetchTaskPersonalisation,
+    savePersonalTaskTemplate,
+    createPersonalTaskFromTemplate,
+    createPersonalTaskFromRoutine,
+    sendPersonalSarahTaskMessage,
     pollDuePersonalReminders,
     pollSarahNewsDelivery,
     checkPersonalReminderGeofence,
@@ -1439,9 +2703,27 @@ function mountPublicApi() {
     fetchSarahNewsProfile,
     saveSarahNewsProfile,
     fetchSarahNewsEdition,
+    fetchSarahNewsAds,
     fetchSarahNewsStory,
     upsertPersonalKnowledgeSection,
     fetchPersonalKnowledgeSections,
+    createPersonalKnowledgeDocumentUpload,
+    uploadPersonalKnowledgeDocument,
+    fetchPersonalKnowledgeDocuments,
+    deletePersonalKnowledgeDocument,
+    fetchPersonalKnowledgeDocument,
+    fetchPersonalKnowledgeDocumentProcessing,
+    retryPersonalKnowledgeDocumentProcessing,
+    searchPersonalKnowledge,
+    fetchPersonalKnowledgeMemories,
+    upsertPersonalKnowledgeMemory,
+    deletePersonalKnowledgeMemory,
+    fetchPersonalKnowledgeShareCatalog,
+    fetchPersonalKnowledgeShares,
+    createPersonalKnowledgeShare,
+    revokePersonalKnowledgeShare,
+    patchPersonalKnowledgeSection,
+    patchPersonalKnowledgeDocument,
     saveSarahHomePrefsLocal,
     readSarahHomePrefs,
     fetchRevenuePublicConfig,
@@ -1449,6 +2731,13 @@ function mountPublicApi() {
     checkoutConsumerPlan,
     verifyConsumerCheckout,
     fetchPersonalSession,
+    fetchPersonalVoiceConfig,
+    speakPersonalSarahText,
+    fetchVoxLexicon,
+    fetchVoxPronunciationPrefs,
+    saveVoxPronunciationOverride,
+    previewVoxSpeechText,
+    transcribePersonalSarahAudioFile,
     sendPersonalMessage,
     checkApiHealth,
     getConnectionState,
@@ -1456,12 +2745,23 @@ function mountPublicApi() {
     signIn,
     signUp,
     patchConsumerProfile,
+    detectConsumerCountry,
+    getConsumerMarketCountryCode,
+    fetchPublicConsumerProfile,
+    searchConsumers,
+    fetchConsumerFollowing,
+    followConsumer,
+    unfollowConsumer,
+    toggleFollowConsumer,
     uploadProfilePhoto,
     uploadProfileCover,
     refreshConsumerProfile,
     ensureConsumerReady,
     formatSarahApiError,
     createConsumerStatusPost,
+    updateConsumerStatusPost,
+    deleteConsumerStatusPost,
+    fetchStatusFeedComments,
     createStatusFeedComment,
     uploadChatMedia,
     signOut: signOutUser,
@@ -1469,7 +2769,18 @@ function mountPublicApi() {
     resolveApiBase,
     fetchChatConversations,
     fetchDiscoverCompanies,
+    fetchDiscoverCompany,
+    fetchTenantReviews,
+    submitTenantReview,
+    likeTenantReview,
+    replyToTenantReview,
+    likeTenantReviewReply,
+    fetchCompanyGalleryPosts,
+    likeGalleryPost,
+    fetchGalleryComments,
+    addGalleryComment,
     fetchStatusFeed,
+    fetchMyConsumerStatusPosts,
     reactToStatusFeedPost,
     recordDiscoverProfileView,
     recordDiscoverLead,
@@ -1482,6 +2793,14 @@ function mountPublicApi() {
     markNotificationsRead,
     registerPushDevice,
     updateOrganisationPreferences,
+    fetchPersonNetworkProfile,
+    patchPersonNetworkProfile,
+    claimPersonNetworkHandle,
+    fetchAccountNetworkProfiles,
+    fetchPublicPersonByHandle,
+    fetchNetworkDelegations,
+    createNetworkDelegation,
+    revokeNetworkDelegation,
     setEntityRelationship,
     subscribeToEntity,
     unsubscribeFromEntity,
@@ -1520,15 +2839,27 @@ async function start() {
 
   const app = initializeApp(firebaseConfig());
   auth = getAuth(app);
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch (persistErr) {
+    console.warn('[SarahLive] auth persistence', persistErr?.message || persistErr);
+  }
   mountPublicApi();
   window.clearTimeout(liveBootWatchdog);
   signalSarahLiveBoot('sarah-live-ready');
-  await checkApiHealth();
 
   onAuthStateChanged(auth, async (user) => {
+    const prevUid = signedInUser?.uid || '';
+    const nextUid = user?.uid || '';
+    const sameSignedInUser = Boolean(user && prevUid && prevUid === nextUid);
     signedInUser = user;
-    consumerProfile = null;
-    if (user) {
+    if (!user) {
+      consumerProfile = null;
+      consumerProfileFetchedAt = 0;
+      setConnectionState('auth_required');
+    } else if (!sameSignedInUser) {
+      consumerProfile = null;
+      consumerProfileFetchedAt = 0;
       try {
         const email = user.email || '';
         const fromName = String(user.displayName || '').trim();
@@ -1541,23 +2872,18 @@ async function start() {
           preferredName: parts[0] || 'Member',
           popiaConsentVersion: POPIA_CONSENT_VERSION,
         });
-        await refreshConsumerProfile();
       } catch (err) {
         console.warn('[SarahLive] profile', err.message);
       }
-    } else {
-      setConnectionState('auth_required');
     }
     authReady = true;
     notifyAuth();
-    await checkApiHealth();
+    void checkApiHealth();
   });
 
+  void checkApiHealth();
   await auth.authStateReady();
   signedInUser = auth.currentUser;
-  authReady = true;
-  notifyAuth();
-  await checkApiHealth();
 }
 
 start().catch((err) => {

@@ -10,7 +10,7 @@ const memoryNewsProfiles = new Map();
 
 export const DEFAULT_SARAH_NEWS_PROFILE = Object.freeze({
     regions: ["za", "zw", "world"],
-    interests: ["shorts", "business", "tech", "sports", "politics"],
+    interests: ["shorts", "sports", "entertainment", "politics", "business", "tech"],
     briefings: { morning: true, lunch: true, evening: true },
     briefingTimes: { morning: "07:00", lunch: "12:30", evening: "18:30" },
     followTopics: [],

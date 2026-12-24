@@ -1,6 +1,7 @@
 /**
  * SN-03b — slot ranking, follow-topic boost, cross-slot dedupe.
  */
+import { editorialPriorityScore } from "./sarahNewsEditorialPolicy.js";
 
 const STOPWORDS = new Set([
     "the",
@@ -107,10 +108,12 @@ export function rankStoriesForSlot(stories, followTopics, opts = {}) {
     return [...stories]
         .map((s) => {
             let score = followTopicScore(followTopics, s);
+            score += editorialPriorityScore(s);
             const pub = s.publishedAt || 0;
             if (slot === "lunch" && Number.isFinite(prevMs) && pub > prevMs) score += 2;
             if (slot === "evening" && Number.isFinite(prevMs) && pub > prevMs) score += 2;
             if (s.storyStatus === "updated") score += 3;
+            if (s.breaking) score += 4;
             return { story: s, score, pub };
         })
         .sort((a, b) => b.score - a.score || b.pub - a.pub)
@@ -121,6 +124,53 @@ export function rankStoriesForSlot(stories, followTopics, opts = {}) {
  * @param {{ headline?: string }} a
  * @param {{ headline?: string }} b
  */
+/**
+ * Ensure selected regions/interests appear in the headline list (not drowned by default za/world ranking).
+ * @param {object[]} rankedStories — already sorted by relevance
+ * @param {{ regions?: string[], interests?: string[] }} profile
+ * @param {{ headlineCap?: number, minPerRegion?: number, minPerInterest?: number }} [opts]
+ */
+export function applyProfileCoverageMix(rankedStories, profile, opts = {}) {
+    const regions = (profile.regions || []).filter(Boolean);
+    const interests = (profile.interests || []).filter(Boolean);
+    const headlineCap = opts.headlineCap ?? 28;
+    const minPerRegion = opts.minPerRegion ?? 2;
+    const minPerInterest = opts.minPerInterest ?? 2;
+
+    const picked = [];
+    const pickedIds = new Set();
+    const pool = [...(rankedStories || [])];
+
+    function reserve(where, limit) {
+        let n = 0;
+        for (const s of pool) {
+            if (n >= limit) break;
+            if (pickedIds.has(s.storyId)) continue;
+            if (!where(s)) continue;
+            picked.push(s);
+            pickedIds.add(s.storyId);
+            n += 1;
+        }
+    }
+
+    for (const region of regions) {
+        if (region === "world") continue;
+        reserve((s) => s.region === region, minPerRegion);
+    }
+    for (const interest of interests) {
+        reserve((s) => s.interest === interest, minPerInterest);
+    }
+
+    for (const s of pool) {
+        if (picked.length >= headlineCap) break;
+        if (pickedIds.has(s.storyId)) continue;
+        picked.push(s);
+        pickedIds.add(s.storyId);
+    }
+
+    return picked;
+}
+
 export function storiesAreRelated(a, b) {
     if (!a?.headline || !b?.headline || a === b) return false;
     const ta = new Set(tokenize(a.headline));

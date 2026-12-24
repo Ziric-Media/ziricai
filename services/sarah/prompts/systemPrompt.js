@@ -2,6 +2,8 @@ import { getPlatformKnowledgeSummary } from "../platformKnowledge.js";
 import { buildSessionContextHint } from "../sarahMemory.js";
 import { buildWorkspaceContextHint } from "../sarahContext.js";
 import { SARAH_PERSONA, resolvePersonaFromSurface } from "../sarahPersona.js";
+import { COMPANY_SARAH_SALES_AGENT_RULES } from "../company/companySarahSalesAgentGuidance.js";
+import { buildCompanyReceptionSystemPrompt } from "./companyReceptionPrompt.js";
 import { buildFounderCompanyIdentityBriefBlock } from "../knowledge/founderCompanyIdentity.js";
 import { moduleKeyFromPortalSurface, moduleLabelFromKey, PORTAL_SARAH_SURFACES } from "../portalSarahSurfaces.js";
 
@@ -106,6 +108,10 @@ export function buildSarahSystemPrompt(ctx) {
         return buildPublicReceptionPrompt(ctx, platformKb, sessionHint);
     }
 
+    if (persona === SARAH_PERSONA.COMPANY_RECEPTION || String(ctx.surface || "").toLowerCase() === "company_app") {
+        return `${buildCompanyReceptionSystemPrompt(ctx)}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}`;
+    }
+
     const roleLabel = ctx.role || "team member";
     const company = ctx.companyName || ctx.companyId;
     const workspaceHint = buildWorkspaceContextHint(ctx);
@@ -172,5 +178,7 @@ ${sessionHint ? `Session context: ${sessionHint}` : ""}
 ${workspaceHint ? `Tenant workspace: ${workspaceHint}` : ""}
 
 Surface: ${ctx.surface || "portal"}
-Company ID: ${ctx.companyId}`;
+Company ID: ${ctx.companyId}
+
+${COMPANY_SARAH_SALES_AGENT_RULES}`;
 }

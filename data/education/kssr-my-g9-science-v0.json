@@ -1,0 +1,62 @@
+{
+  "curriculumId": "kssr-my-2024",
+  "title": "KSSM — Form 3 Science (pilot seed)",
+  "country": "MY",
+  "authority": "Malaysia Ministry of Education / KSSM (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "kssr-my-2024:F3:science:chemical_formulae",
+      "subject": "Science",
+      "topic": "Chemical formulae and equations",
+      "title": "Chemical formulae and equations",
+      "learningObjectives": [
+        "Write word and symbol equations for simple reactions.",
+        "Balance basic chemical equations.",
+        "Relate formulae to particle models."
+      ],
+      "assessmentHints": "SPM-oriented clear working; state states of matter."
+    },
+    {
+      "nodeId": "kssr-my-2024:F3:science:electricity",
+      "subject": "Science",
+      "topic": "Electricity",
+      "title": "Electric circuits",
+      "learningObjectives": [
+        "Construct series and parallel circuits.",
+        "Apply V = IR in simple circuits.",
+        "Explain energy transformations in devices."
+      ],
+      "assessmentHints": "Include units; draw standard circuit symbols."
+    },
+    {
+      "nodeId": "kssr-my-2024:F3:science:reproduction",
+      "subject": "Science",
+      "topic": "Reproduction",
+      "title": "Human reproduction and health",
+      "learningObjectives": [
+        "Describe reproductive system functions at syllabus level.",
+        "Discuss responsible decision-making and health.",
+        "Compare asexual and sexual reproduction in organisms."
+      ],
+      "assessmentHints": "Use respectful, syllabus-appropriate language."
+    },
+    {
+      "nodeId": "kssr-my-2024:F3:science:earth",
+      "subject": "Science",
+      "topic": "Earth and space",
+      "title": "Earth systems and space",
+      "learningObjectives": [
+        "Explain day-night and seasons qualitatively.",
+        "Describe layers of the Earth introductory level.",
+        "Discuss natural resource use in Malaysia context."
+      ],
+      "assessmentHints": "Diagrams of Earth-Sun model encouraged."
+    }
+  ]
+}

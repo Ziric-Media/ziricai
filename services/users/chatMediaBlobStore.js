@@ -34,8 +34,22 @@ function err(status, code, message) {
     return Object.assign(new Error(message), { status, code });
 }
 
+export function normalizeChatMediaMime(mimeType, { fileName = "" } = {}) {
+    const raw = String(mimeType || "").trim().toLowerCase();
+    let base = raw.split(";")[0].trim();
+    const name = String(fileName || "").toLowerCase();
+    if (!base || base === "application/octet-stream") {
+        if (name.endsWith(".webm")) base = "audio/webm";
+        else if (name.endsWith(".m4a") || name.endsWith(".mp4")) base = "audio/mp4";
+        else if (name.endsWith(".ogg")) base = "audio/ogg";
+        else if (name.endsWith(".wav")) base = "audio/wav";
+        else if (name.includes("voice")) base = "audio/webm";
+    }
+    return base || "application/octet-stream";
+}
+
 export function assertAllowedChatMediaMime(mimeType) {
-    const m = String(mimeType || "").trim().toLowerCase();
+    const m = normalizeChatMediaMime(mimeType);
     if (!ALLOWED_MIME.has(m)) {
         throw err(415, "UPLOAD_TYPE_NOT_ALLOWED", `File type not allowed for chat media (${m || "unknown"}).`);
     }

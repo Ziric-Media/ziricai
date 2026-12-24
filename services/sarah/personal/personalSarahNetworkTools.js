@@ -103,10 +103,12 @@ export async function executePersonalSarahNetworkTool(toolName, ctx, args = {}) 
         try {
             const limit = Math.min(30, Math.max(1, Number(args.limit) || 15));
             const category = normalizeDiscoverCategory(args.category);
+            const marketCountry = ctx.countryCode || ctx.consumerProfile?.countryCode || null;
             const { companies, total } = await searchDiscoverCompanies({
                 q: String(args.query || "").trim(),
                 category,
                 limit,
+                marketCountry,
             });
             const lines = (companies || []).map((c) => {
                 const cats = (c.categories || []).join(", ") || "general";
@@ -146,7 +148,17 @@ export async function executePersonalSarahNetworkTool(toolName, ctx, args = {}) 
                 };
             }
             const userLabel = ctx.preferredName || ctx.firstName || "the customer";
-            const delegated = `[Personal Sarah assisting ${userLabel}] ${question}`;
+            let sharedKnowledge = "";
+            try {
+                const { buildNetworkSharedKnowledgeMessageBlock } = await import(
+                    "../../users/personalKnowledgeShareService.js"
+                );
+                const block = await buildNetworkSharedKnowledgeMessageBlock(ctx.uid, companyId, question);
+                if (block) sharedKnowledge = `\n\n---\n${block}`;
+            } catch {
+                /* optional */
+            }
+            const delegated = `[Personal Sarah assisting ${userLabel}] ${question}${sharedKnowledge}`;
             const profile = ctx.consumerProfile || {};
             const result = await sendCompanySarahMessage(ctx.uid, companyId, delegated, profile);
             const companyReply =

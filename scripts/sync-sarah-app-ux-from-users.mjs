@@ -15,14 +15,30 @@ const COPY_PATHS = [
   'js/app.js',
   'js/boot-inline.js',
   'js/live-bridge.mjs',
+  'js/consumer-registration-geo.mjs',
   'js/mock-data.js',
   'js/icons.js',
   'js/sarah-news.js',
   'js/sna-reminders.mjs',
+  'js/sarah-tasks.mjs',
+  'js/sarah-tasks-catalog.mjs',
+  'js/sarah-task-workspace.mjs',
+  'js/sarah-task-network.mjs',
+  'js/sarah-government-directory.mjs',
   'js/thread-rich-text.js',
   'js/sarah-behavior-options.js',
   'js/push-fcm.mjs',
+  'js/sarah-call.mjs',
+  'js/sdp-writing-card.mjs',
+  'js/sarah-learning.mjs',
+  'js/sarah-study.mjs',
+  'js/discover-sa-national-brands.js',
+  'js/discover-market-national-brands.js',
+  'assets/discover/market-placeholder-cover.svg',
+  'assets/discover/market-placeholder-logo.svg',
+  'css/sc-call.css',
   'css/app.css',
+  'css/st-tasks.css',
   'css/design-system.css',
   'css/icons.css',
   'offline.html',
@@ -66,6 +82,37 @@ function syncAvatarSvg() {
   console.log('sync assets/sarah-avatar.svg');
 }
 
+function syncVerifiedBadge() {
+  const from = path.join(USERS, 'assets', 'verified-business-badge.jpg');
+  const to = path.join(PROTOTYPE, 'assets', 'verified-business-badge.jpg');
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  console.log('sync assets/verified-business-badge.jpg');
+}
+
+function syncDiscoverBrandAssets(subdir) {
+  const fromDir = path.join(USERS, 'assets', 'discover', subdir);
+  const toDir = path.join(PROTOTYPE, 'assets', 'discover', subdir);
+  if (!fs.existsSync(fromDir)) return;
+  fs.mkdirSync(toDir, { recursive: true });
+  for (const name of fs.readdirSync(fromDir)) {
+    const src = path.join(fromDir, name);
+    const dest = path.join(toDir, name);
+    if (fs.statSync(src).isFile()) fs.copyFileSync(src, dest);
+  }
+  console.log(`sync assets/discover/${subdir}/`);
+}
+
+function syncAllDiscoverBrandAssets() {
+  const discoverRoot = path.join(USERS, 'assets', 'discover');
+  if (!fs.existsSync(discoverRoot)) return;
+  for (const name of fs.readdirSync(discoverRoot)) {
+    const full = path.join(discoverRoot, name);
+    if (fs.statSync(full).isDirectory() && name.endsWith('-brands')) syncDiscoverBrandAssets(name);
+  }
+}
+
 if (!fs.existsSync(PROTOTYPE)) {
   console.error('prototype/sarah-app-ux missing');
   process.exit(1);
@@ -74,4 +121,6 @@ if (!fs.existsSync(PROTOTYPE)) {
 for (const rel of COPY_PATHS) copyIfExists(rel);
 syncIndex();
 syncAvatarSvg();
+syncVerifiedBadge();
+syncAllDiscoverBrandAssets();
 console.log('Sarah UX source synced from users/ → prototype/sarah-app-ux/');

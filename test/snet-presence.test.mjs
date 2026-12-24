@@ -30,6 +30,12 @@ import {
     saveBusinessDirectoryEntry,
 } from "../services/users/businessDirectoryService.js";
 import { validateProfilePatch } from "../services/network/networkProfileService.js";
+import {
+    clearConsumerStatusPostsForTests,
+    createConsumerStatusPost,
+    listMergedPublicStatusFeed,
+} from "../services/network/networkConsumerStatusPostService.js";
+import { bootstrapConsumerProfile, clearConsumerProfilesForPlatformTests } from "../services/users/consumerProfileService.js";
 
 test("validateProfilePatch accepts gallery and products", () => {
     const { profile } = validateProfilePatch({
@@ -127,6 +133,19 @@ test("schedule posts publish when due", async () => {
     const feed = await listPublicStatusFeed();
     assert.equal(feed.length, 1);
     assert.equal(feed[0].body, "Due");
+});
+
+test("merged status feed returns all published consumer posts (pilot)", async () => {
+    clearStatusPostsForTests();
+    clearConsumerStatusPostsForTests();
+    clearConsumerProfilesForPlatformTests();
+    await bootstrapConsumerProfile("u-feed-a", { firstName: "Ada", preferredName: "Ada" });
+    await bootstrapConsumerProfile("u-feed-b", { firstName: "Ben", preferredName: "Ben" });
+    await createConsumerStatusPost("u-feed-a", { body: "Hello from Ada" });
+    await createConsumerStatusPost("u-feed-b", { body: "Hello from Ben" });
+    const feed = await listMergedPublicStatusFeed({ limit: 50 });
+    const bodies = feed.map((p) => p.body).sort();
+    assert.deepEqual(bodies, ["Hello from Ada", "Hello from Ben"]);
 });
 
 test("presence metrics aggregate views reactions and leads", async () => {

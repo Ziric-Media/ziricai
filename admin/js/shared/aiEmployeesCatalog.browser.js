@@ -177,7 +177,7 @@ const AI_EMPLOYEES_CATALOG = [
         integrations: ["Facebook", "Instagram", "WhatsApp", "Mailchimp"],
         experienceLevel: "Mid",
         industries: ["retail", "restaurant", "hotel", "beauty-salon", "gym"],
-        packId: "pack-marketing-ai",
+        packId: null,
         monthlyPrice: "included",
     },
     {

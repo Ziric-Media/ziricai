@@ -136,6 +136,7 @@ function directReplyHasMedia(direct) {
  */
 export async function sendCompanySarahMessage(uid, companyId, message, consumerProfile = {}, options = {}) {
     const enriched = await enrichMessageWithAttachments(message, options.attachments);
+    const userVisibleText = String(enriched.text || "").trim();
     const text = enriched.modelContext;
     if (!text) {
         throw Object.assign(new Error("message or attachment is required"), { status: 400, code: "MESSAGE_REQUIRED" });
@@ -153,7 +154,7 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
             const { conversation: conv } = await ensureCompanyChatThread(uid, companyId, consumerProfile);
             await appendUserConversationMessage(conv, {
                 role: "user",
-                content: enriched.text || text,
+                content: userVisibleText,
                 attachments: enriched.attachments,
             });
             await appendUserConversationMessage(conv, {
@@ -177,7 +178,7 @@ export async function sendCompanySarahMessage(uid, companyId, message, consumerP
     const { conversation: conv } = await ensureCompanyChatThread(uid, companyId, consumerProfile);
     await appendUserConversationMessage(conv, {
         role: "user",
-        content: enriched.text || text,
+        content: userVisibleText,
         attachments: enriched.attachments,
     });
 

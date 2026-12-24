@@ -15,6 +15,7 @@ import { hydratePersonBlocks } from "./personBlockService.js";
 import { personIdFromUserId } from "./identityContracts.js";
 import { useAdminBackend } from "../database/firestoreClient.js";
 import { CONVERSATION_TYPES } from "./messagingContracts.js";
+import { getConversationPreferences } from "./chatUxService.js";
 
 /**
  * @param {string} userId
@@ -73,7 +74,15 @@ export function listFederatedChatConversations(userId, options = {}) {
         }
     }
 
-    return items.sort((a, b) => String(b.lastMessageAt || "").localeCompare(String(a.lastMessageAt || "")));
+    const personId = personIdFromUserId(userId);
+    return items
+        .filter((c) => {
+            const convId = String(c.id || c.companyId || "").trim();
+            if (!convId) return true;
+            const prefs = getConversationPreferences(personId, convId);
+            return !prefs.archived;
+        })
+        .sort((a, b) => String(b.lastMessageAt || "").localeCompare(String(a.lastMessageAt || "")));
 }
 
 function isPeerOrGroup(conv) {

@@ -2,7 +2,8 @@ import { state, setState } from './state.js';
 import { MODULE_LABELS, MODULES } from './core/moduleRegistry.js';
 
 import { renderDashboard } from './modules/dashboard.js';
-import { renderMcPlatformUsers } from './modules/mc-platform-users.js';
+import { renderMcPlatformUsers } from './modules/mc-platform-users.js?v=mc-user-identity-20251212b';
+import { renderMcStatusSeedAccounts } from './modules/mc-status-seed-accounts.js';
 import { renderMcPlatformActivity } from './modules/mc-platform-activity.js';
 import { renderMcPlatformSafety } from './modules/mc-platform-safety.js';
 import { renderMcPlatformMonitor } from './modules/mc-platform-monitor.js';
@@ -29,17 +30,21 @@ import { renderSarahNetwork } from './modules/sarah-network.js';
 import { renderMcRecommendations } from './modules/mc-recommendations.js';
 import { renderKnowledge } from './modules/knowledge.js';
 import { renderSettings } from './modules/settings.js';
+import { renderMcSarahNewsAds } from './modules/mc-sarah-news-ads.js';
+import { renderMcSarahAppDashboard } from './modules/platformSarahAppDashboard.js';
 
 import { errorState, loadingState } from './ui.js';
 import { perfMark, perfNavClick } from '../shared/perfNav.js';
 
 void MODULES;
 
-const PAGE_TITLES = { ...MODULE_LABELS };
+const PAGE_TITLES = { ...MODULE_LABELS, sarahNewsAds: 'Sarah News ads' };
 
 const RENDERERS = {
   dashboard: renderDashboard,
+  mcSarahAppDashboard: renderMcSarahAppDashboard,
   mcPlatformUsers: renderMcPlatformUsers,
+  mcStatusSeedAccounts: renderMcStatusSeedAccounts,
   mcPlatformActivity: renderMcPlatformActivity,
   mcPlatformSafety: renderMcPlatformSafety,
   mcPlatformMonitor: renderMcPlatformMonitor,
@@ -64,6 +69,7 @@ const RENDERERS = {
   mcRecommendations: renderMcRecommendations,
   knowledge: renderKnowledge,
   settings: renderSettings,
+  sarahNewsAds: renderMcSarahNewsAds,
 };
 
 export function navigateTo(page, params = {}) {

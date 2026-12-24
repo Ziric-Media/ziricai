@@ -9,6 +9,7 @@ export const ROOT = {
     /** Sarah App consumer profile (one doc per uid). */
     USER_PROFILES: "userProfiles",
     USER_PREFERENCES: "userPreferences",
+    CONSUMER_FOLLOWS: "consumerFollows",
     /** Sarah App — personal assistant data under personalSarah/{uid}/… */
     PERSONAL_SARAH: "personalSarah",
     /** My Knowledge sections under personalKnowledge/{uid}/sections/… */
@@ -16,12 +17,37 @@ export const ROOT = {
     PLATFORM: "platform",
 };
 
+/** Subcollections under personalKnowledge/{uid} */
+export const PERSONAL_KNOWLEDGE_COLLECTIONS = {
+    SECTIONS: "sections",
+    DOCUMENTS: "documents",
+    MEMORIES: "memories",
+    SHARES: "shares",
+    PROCESSING_JOBS: "processingJobs",
+};
+
 export const PERSONAL_SARAH_COLLECTIONS = {
     SESSIONS: "sessions",
     TASKS: "tasks",
     MEMORIES: "memories",
+    /** SDP-01 — generated PDF deliverables (metadata; bytes in Storage or memory). */
+    DELIVERABLES: "deliverables",
+    /** STE-06 — consumer activity index for Personal Sarah context. */
+    ACTIVITY: "activityEvents",
     /** Daily RS02 chat usage counters (personalSarah/{uid}/usage/{dayKey}). */
     USAGE: "usage",
+    /** SARAH-COST-01 — per chat turn metering (doc id: pturn_…). */
+    USAGE_TURNS: "usageTurns",
+    /** SC-03 — Sarah Call session metadata and consent-gated transcripts. */
+    CALLS: "calls",
+    /** SL-04 — learner profile (doc id: current). */
+    LEARNER_PROFILE: "learnerProfile",
+    /** SL-04 — tutoring sessions (doc id: ls_…). */
+    LEARNING_SESSIONS: "learningSessions",
+    /** SL-04 — practice attempts. */
+    LEARNING_ATTEMPTS: "learningAttempts",
+    /** SL-04 — per-topic mastery (doc id: topicKey hash). */
+    MASTERY_TOPICS: "masteryTopics",
 };
 
 /** Subcollections under companies/{companyId} */
@@ -248,6 +274,13 @@ export const NETWORK_COLLECTIONS = {
     PRESENCE_METRICS: "networkPresenceMetrics",
     /** Public Discover listing images (logo/cover); token-gated GET. */
     LISTING_MEDIA_UPLOADS: "networkListingMediaUploads",
+    /** Discover — consumer star reviews + replies (per listed companyId). */
+    TENANT_REVIEWS: "networkTenantReviews",
+    TENANT_REVIEW_LIKES: "networkTenantReviewLikes",
+    TENANT_REVIEW_REPLIES: "networkTenantReviewReplies",
+    TENANT_REVIEW_STATS: "networkTenantReviewStats",
+    TENANT_GALLERY_LIKES: "networkTenantGalleryLikes",
+    TENANT_GALLERY_COMMENTS: "networkTenantGalleryComments",
     /** Phase 2.0 — per-recipient in-app notifications for subscriber events (consumer polls; marks read). */
     NOTIFICATIONS: "networkNotifications",
     /** Phase 2.0 — Mission Control search administration (category / synonym overrides; single doc `config`). */
@@ -258,6 +291,10 @@ export const NETWORK_COLLECTIONS = {
     PUSH_DEVICES: "networkPushDevices",
     /** SNA-01E — per-consumer global notification prefs (push + quiet hours). */
     CONSUMER_NOTIFICATION_PREFS: "networkConsumerNotificationPrefs",
+    /** SN-02 — per-consumer network identity extension (handle visibility defaults; 1:1 with uid). */
+    PERSON_PROFILES: "networkPersonProfiles",
+    /** SN-02 — scoped delegate grants (person or org snId). */
+    DELEGATIONS: "networkDelegations",
     /** RS02 — consumer Sarah subscription (sku + billing period). */
     CONSUMER_SUBSCRIPTIONS: "networkConsumerSubscriptions",
     CONSUMER_CHECKOUT_SESSIONS: "networkConsumerCheckoutSessions",
@@ -295,6 +332,10 @@ export const PLATFORM_GOVERNANCE = {
     APP_TELEMETRY_DAILY: "platformSarahAppTelemetryDaily",
     /** Durable Mission Control admin actions. */
     ADMIN_AUDIT: "platformAdminAudit",
+    /** Sarah App News sponsored placements (flyer + sponsored story). */
+    SARAH_NEWS_ADS: "sarahNewsAds",
+    /** SEED-02 — ZiricAI-managed Status starter community accounts (MC index). */
+    STATUS_SEED_ACCOUNTS: "statusSeedAccounts",
 };
 
 /** Optional future platform person link index. */

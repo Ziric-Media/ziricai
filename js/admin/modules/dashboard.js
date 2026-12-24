@@ -36,6 +36,11 @@ import {
 } from './platformSupportOperationsPi.js';
 import { fetchPlatformSupportOperations } from '../services/platformConsole.js';
 import { navigateTo } from '../router.js';
+import { fetchPlatformCommandOverview } from '../services/platformGovernanceClient.js';
+import {
+  renderSarahAppDashboardPanel,
+  bindSarahAppDashboardEvents,
+} from './platformSarahAppDashboard.js';
 
 let hourlyChart = null;
 let piPresetId = localStorage.getItem('mc-pi-period') || 'thisMonth';
@@ -213,7 +218,7 @@ async function renderPlatformDashboard(container, view, userName, health) {
     customPeriod: piCustomGrain,
   });
 
-  const [intelRes, commSnaps, execRes, intRes, supportRes, supportOpsRes] = await Promise.all([
+  const [intelRes, commSnaps, execRes, intRes, supportRes, supportOpsRes, commandRes] = await Promise.all([
     fetchPlatformIntelligence(periodQuery),
     fetchCommunicationsSnapshots(),
     fetchPlatformExecutiveOverview(),
@@ -224,6 +229,7 @@ async function renderPlatformDashboard(container, view, userName, health) {
       date: periodQuery.date,
       periodKey: periodQuery.periodKey,
     }),
+    fetchPlatformCommandOverview('30d'),
   ]);
 
   const intel = intelRes.data;
@@ -245,6 +251,7 @@ async function renderPlatformDashboard(container, view, userName, health) {
 
   container.innerHTML = `
     ${dashboardHeader(userName, view)}
+    ${renderSarahAppDashboardPanel(commandRes.data, commandRes.error)}
     ${renderPiPeriodToolbar(piPresetId, periodQuery.label)}
     ${renderChannelCoverage(intel)}
     ${piErrorBanner}
@@ -297,6 +304,7 @@ async function renderPlatformDashboard(container, view, userName, health) {
     </footer>
   `;
   bindDashboardEvents(container);
+  bindSarahAppDashboardEvents(container);
   bindSupportOpsDashboardEvents(container, {
     onOpenOperations: () => navigateTo('supportOperations'),
   });

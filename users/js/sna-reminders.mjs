@@ -8,6 +8,7 @@ const SNOOZE_MS = 5 * 60 * 1000;
 
 let activeRing = null;
 let tickTimer = null;
+let alarmToneTimer = null;
 
 function loadAll() {
   try {
@@ -28,24 +29,80 @@ function saveAll(list) {
   }
 }
 
-function playAlarmTone() {
+/** Attention alarm — school reminders & urgent announcements (app open). */
+export function playAttentionAlarm({ repeat = 3 } = {}) {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.connect(gain);
+    gain.gain.value = 0.14;
     gain.connect(ctx.destination);
-    osc.frequency.value = 880;
-    gain.gain.value = 0.08;
-    osc.start();
-    setTimeout(() => {
-      osc.stop();
-      ctx.close();
-    }, 900);
+    const pattern = [784, 988, 784, 1175];
+    let t = ctx.currentTime;
+    for (let r = 0; r < repeat; r += 1) {
+      for (const freq of pattern) {
+        const osc = ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.value = freq;
+        osc.connect(gain);
+        osc.start(t);
+        osc.stop(t + 0.14);
+        t += 0.18;
+      }
+      t += 0.12;
+    }
+    setTimeout(() => ctx.close(), Math.ceil((t - ctx.currentTime) * 1000) + 80);
   } catch {
     /* ignore */
   }
-  if (navigator.vibrate) navigator.vibrate([200, 120, 200]);
+  if (navigator.vibrate) navigator.vibrate([280, 120, 280, 120, 400]);
+}
+
+/** Soft arpeggio chime for Sarah task/reminder alarms (app open). */
+export function playSarahReminderChime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const master = ctx.createGain();
+    master.gain.value = 0.2;
+    master.connect(ctx.destination);
+    const sequence = [
+      { f: 523.25, t: 0, d: 0.42 },
+      { f: 659.25, t: 0.1, d: 0.42 },
+      { f: 783.99, t: 0.2, d: 0.5 },
+      { f: 1046.5, t: 0.34, d: 0.62 },
+    ];
+    const start = ctx.currentTime;
+    for (const note of sequence) {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = note.f;
+      const t0 = start + note.t;
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.exponentialRampToValueAtTime(0.85, t0 + 0.05);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + note.d);
+      osc.connect(env);
+      env.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + note.d + 0.08);
+    }
+    setTimeout(() => ctx.close(), 1400);
+  } catch {
+    /* ignore */
+  }
+  if (navigator.vibrate) navigator.vibrate([100, 70, 100, 70, 180]);
+}
+
+function stopAlarmToneLoop() {
+  if (alarmToneTimer) {
+    clearInterval(alarmToneTimer);
+    alarmToneTimer = null;
+  }
+}
+
+function playAlarmTone() {
+  playSarahReminderChime();
+  stopAlarmToneLoop();
+  alarmToneTimer = setInterval(() => playSarahReminderChime(), 4200);
 }
 
 function formatClock(ts) {
@@ -57,6 +114,8 @@ function showAlarm(reminder) {
   const shell = document.getElementById('sarahReminderAlarm');
   if (!shell) return;
   activeRing = reminder;
+  const kicker = document.getElementById('sarahReminderAlarmLabel');
+  if (kicker) kicker.textContent = reminder.alarmLabel || 'Sarah Reminder';
   document.getElementById('sarahReminderAlarmTime')?.replaceChildren(document.createTextNode(formatClock(reminder.fireAt)));
   const titleEl = document.getElementById('sarahReminderAlarmTitle');
   const bodyEl = document.getElementById('sarahReminderAlarmBody');
@@ -68,6 +127,7 @@ function showAlarm(reminder) {
 }
 
 function hideAlarm() {
+  stopAlarmToneLoop();
   const shell = document.getElementById('sarahReminderAlarm');
   shell?.classList.add('hidden');
   shell?.setAttribute('aria-hidden', 'true');
@@ -80,6 +140,26 @@ function acknowledge(reminderId, status) {
     r.id === reminderId ? { ...r, status, firedAt: r.firedAt || Date.now() } : r
   );
   saveAll(next);
+}
+
+/** Client-side backup when the server stored a reminder (fires even if poll is late). */
+export function syncServerReminderSchedule({ id, title, body, dueAt } = {}) {
+  if (!id || !dueAt) return null;
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return null;
+  const list = loadAll().filter((r) => r.id !== id);
+  const row = {
+    id: String(id),
+    title: String(title || 'Reminder').trim() || 'Reminder',
+    body: String(body || '').trim(),
+    fireAt: ms,
+    status: 'scheduled',
+    createdAt: Date.now(),
+    source: 'server',
+  };
+  list.push(row);
+  saveAll(list);
+  return row;
 }
 
 export function scheduleReminder({ title, body, fireAt, id }) {
@@ -156,4 +236,21 @@ export function triggerServerReminderAlarm({ id, title, body } = {}) {
     body: body || title || '',
     fireAt: Date.now(),
   });
+}
+
+/** School announcements that need immediate parent attention (app open). */
+export function triggerSchoolAttentionAlert({ id, title, body, label = 'School announcement' } = {}) {
+  const shell = document.getElementById('sarahReminderAlarm');
+  if (!shell) {
+    playAttentionAlarm({ repeat: 2 });
+    return;
+  }
+  showAlarm({
+    id: id || `ann-${Date.now()}`,
+    title: title || label,
+    body: body || title || '',
+    fireAt: Date.now(),
+  });
+  const kicker = document.getElementById('sarahReminderAlarmLabel');
+  if (kicker) kicker.textContent = label;
 }

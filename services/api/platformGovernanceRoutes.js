@@ -8,6 +8,7 @@ import { getPlatformCommandOverview } from "../platformGovernance/platformComman
 import { getConsumerGrowthOverview } from "../platformGovernance/consumerCensusService.js";
 import { getRs02PlatformOverview, getRs02ConsoleRows } from "../platformGovernance/rs02OverviewService.js";
 import { listConsumersForPlatform, getConsumerDetailForPlatform } from "../platformGovernance/consumerDirectoryService.js";
+import { setConsumerPlatformVerified } from "../users/consumerPlatformVerificationService.js";
 import { getPlatformActivityOverview } from "../platformGovernance/platformEventService.js";
 import {
     listConsumerSafetyCases,
@@ -21,9 +22,15 @@ import {
     createPlatformAnnouncement,
     updatePlatformAnnouncement,
 } from "../platformGovernance/platformAnnouncementService.js";
+import {
+    listSarahNewsAds,
+    createSarahNewsAd,
+    updateSarahNewsAd,
+} from "../sarah/news/sarahNewsAdsService.js";
 import { getSarahAppMonitorOverview, ingestSarahAppTelemetry } from "../platformGovernance/sarahAppTelemetryService.js";
 import { getOrganisationOversightOverview } from "../platformGovernance/orgOversightService.js";
 import { listPlatformAdminAudit } from "../platformGovernance/platformAdminAuditService.js";
+import { mountStatusSeedRoutes } from "./statusSeedRoutes.js";
 
 function actorUid(req) {
     return req.platformAuth?.uid || req.auth?.uid || "platform_api_key";
@@ -63,6 +70,21 @@ export function mountPlatformGovernanceRoutes(app) {
     app.get(`${gov}/consumers/:uid`, requirePlatformPermission(PP.CONSUMERS_READ), async (req, res) => {
         try {
             res.json({ ok: true, data: await getConsumerDetailForPlatform(req.params.uid) });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.patch(`${gov}/consumers/:uid/verification`, requirePlatformPermission(PP.CONSUMERS_ENFORCE), async (req, res) => {
+        try {
+            const verified = Boolean(req.body?.verified);
+            const note = req.body?.note ? String(req.body.note) : "";
+            const profile = await setConsumerPlatformVerified(req.params.uid, {
+                verified,
+                actorUid: actorUid(req),
+                note,
+            });
+            res.json({ ok: true, data: { profile } });
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message, code: err.code });
         }
@@ -164,6 +186,32 @@ export function mountPlatformGovernanceRoutes(app) {
         }
     });
 
+    app.get(`${gov}/sarah-news-ads`, requirePlatformPermission(PP.COMMS_READ), async (_req, res) => {
+        try {
+            res.json({ ok: true, data: { ads: await listSarahNewsAds({ includeDraft: true }) } });
+        } catch (err) {
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    app.post(`${gov}/sarah-news-ads`, requirePlatformPermission(PP.COMMS_PUBLISH), async (req, res) => {
+        try {
+            const row = await createSarahNewsAd(req.body, actorUid(req));
+            res.status(201).json({ ok: true, data: row });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
+    app.patch(`${gov}/sarah-news-ads/:adId`, requirePlatformPermission(PP.COMMS_PUBLISH), async (req, res) => {
+        try {
+            const row = await updateSarahNewsAd(req.params.adId, req.body, actorUid(req));
+            res.json({ ok: true, data: row });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message, code: err.code });
+        }
+    });
+
     app.get(`${gov}/app-monitor/overview`, requirePlatformPermission(PP.MONITOR_READ), async (req, res) => {
         try {
             res.json({ ok: true, data: await getSarahAppMonitorOverview({ days: req.query.days }) });
@@ -187,6 +235,8 @@ export function mountPlatformGovernanceRoutes(app) {
             res.status(500).json({ error: err.message });
         }
     });
+
+    mountStatusSeedRoutes(app);
 
     app.post("/api/platform/telemetry/sarah-app", requireConsumerScope(), async (req, res) => {
         try {

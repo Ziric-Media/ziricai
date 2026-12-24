@@ -2,7 +2,7 @@
  * Sarah App PWA — precache shell; API always network.
  * Never cache /api/* or authenticated responses.
  */
-const STATIC_CACHE = 'sarah-app-static-v89';
+const STATIC_CACHE = 'sarah-app-static-v106';
 
 /** Shell only — large / lazy scripts are cached on first use via fetch handler. */
 const PRECACHE = [
@@ -13,6 +13,7 @@ const PRECACHE = [
   '/css/design-system.css',
   '/css/icons.css',
   '/css/app.css',
+  '/css/st-tasks.css',
   '/js/boot-inline.js',
   '/js/site-config.js',
   '/js/ziricai-config.js',
@@ -20,6 +21,12 @@ const PRECACHE = [
   '/js/mock-data.js',
   '/js/app.js',
   '/js/live-bridge.mjs',
+  '/js/consumer-registration-geo.mjs',
+  '/js/sarah-tasks.mjs',
+  '/js/sarah-tasks-catalog.mjs',
+  '/js/sarah-task-workspace.mjs',
+  '/js/sarah-task-network.mjs',
+  '/js/sarah-government-directory.mjs',
   '/js/sarah-news.js',
   '/assets/favicon.png',
   '/assets/icon-192.png',
@@ -28,6 +35,31 @@ const PRECACHE = [
   '/assets/apple-touch-icon.png',
   '/assets/sarah-avatar.svg',
 ];
+
+function targetHrefFromNotificationData(data = {}) {
+  const type = String(data.type || data.pushType || '').toLowerCase();
+  if (type === 'sarah_reminder' || type === 'reminders' || data.openPanel === 'notifications') {
+    return '/#home/notifications';
+  }
+  const deep = String(data.deepLink || data.url || '').trim();
+  const lower = deep.toLowerCase();
+  if (lower.startsWith('tasks/')) {
+    const taskId = encodeURIComponent(lower.slice('tasks/'.length).split('/')[0] || '');
+    return taskId ? `/#home/tasks/open/${taskId}` : '/#home/notifications';
+  }
+  if (lower.startsWith('news') || type === 'news') return '/#news';
+  if (lower.startsWith('discover/')) {
+    const rest = deep.slice('discover/'.length).split('/')[0];
+    return rest ? `/#discover/${encodeURIComponent(rest)}` : '/#discover';
+  }
+  const workSessionId = String(data.workSessionId || data.sessionId || '').trim();
+  if (workSessionId) return `/#chat-thread/${encodeURIComponent(workSessionId)}`;
+  if (type === 'sarah_task' || String(data.channel || '').toLowerCase() === 'tasks') {
+    const taskId = data.taskId || data.task_id;
+    if (taskId) return `/#home/tasks/open/${encodeURIComponent(String(taskId))}`;
+  }
+  return '/#home/notifications';
+}
 
 async function precacheResilient(cache, urls) {
   await Promise.all(
@@ -111,15 +143,16 @@ try {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification?.data || {};
-  const target =
-    data.type === 'sarah_reminder' || data.type === 'reminders'
-      ? '/#home/notifications'
-      : data.openPanel === 'notifications'
-        ? '/#home/notifications'
-        : '/#home/notifications';
+  const target = targetHrefFromNotificationData(data);
+  const pushPayload = { notification: { title: event.notification?.title, body: event.notification?.body }, data };
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const c of clients) {
+        try {
+          c.postMessage({ type: 'sarah-push', payload: pushPayload, at: Date.now() });
+        } catch {
+          /* ignore */
+        }
         if ('focus' in c) {
           c.navigate?.(target);
           return c.focus();
@@ -158,15 +191,13 @@ self.addEventListener('fetch', (event) => {
 
   if (!isStatic) return;
 
-  const isAppCode =
-    url.pathname === '/js/app.js' ||
-    url.pathname === '/js/live-bridge.mjs' ||
-    url.pathname === '/js/sarah-news.js' ||
-    url.pathname === '/js/boot-inline.js';
+  const isVersionedCode =
+    url.pathname.startsWith('/js/') ||
+    url.pathname.startsWith('/css/');
 
   event.respondWith(
     caches.open(STATIC_CACHE).then(async (cache) => {
-      if (isAppCode) {
+      if (isVersionedCode) {
         try {
           const res = await fetch(event.request);
           if (res.ok) {

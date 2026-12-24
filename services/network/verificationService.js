@@ -15,9 +15,12 @@ import { createNetworkCollection } from "./networkCollectionStore.js";
 import { recordNetworkAdminAction } from "./networkAdminAudit.js";
 import {
     ensureOrgEntity,
+    getEntityBySnId,
     getOrgEntityByCompanyId,
+    resolveOrgEntityForVerification,
     setOrgEntityVerification,
 } from "./networkIdentityService.js";
+import { isValidSnId } from "./snId.js";
 import {
     getBusinessDirectoryEntry,
     hydrateBusinessDirectory,
@@ -360,6 +363,91 @@ export async function listVerificationCases({ status, limit = 100 } = {}) {
     const where = status ? [["status", "==", status]] : [];
     const rows = (await col.list({ where, limit: 500 })).map(strip);
     return rows.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt))).slice(0, limit);
+}
+
+/**
+ * Mission Control — open (or return) a decidable verification case for an entity without a tenant submission.
+ * @param {string} snId
+ * @param {string} actor platform uid / api_key
+ */
+export async function openOfficerVerificationCase(snId, actor, companyIdHint = "") {
+    if (!isValidSnId(snId) && !String(companyIdHint || "").trim()) {
+        throw err(400, "SN_ID_INVALID", "A valid snId is required.");
+    }
+    const resolved = await resolveOrgEntityForVerification(snId, companyIdHint);
+    if (!resolved) throw err(404, "ENTITY_NOT_FOUND", "Network entity not found.");
+    const { entity, companyId } = resolved;
+    snId = entity.snId;
+
+    const state = entity.verification?.state || VERIFICATION_STATES.UNVERIFIED;
+    if (state === VERIFICATION_STATES.VERIFIED) throw err(409, "ALREADY_VERIFIED", "This business is already verified.");
+
+    const cases = await listCasesForCompany(companyId);
+    const openCase = cases.find((c) => OPEN.has(c.status));
+    if (openCase) return openCase;
+
+    await hydrateBusinessDirectory();
+    const entry = getBusinessDirectoryEntry(companyId);
+    const restricted = entry?.restricted || {};
+    const legalName = String(restricted.legalName || entry?.displayName || entity.displayName || companyId).trim();
+    const registrationNumber = String(restricted.registrationNumber || "officer_review").trim();
+
+    const now = new Date().toISOString();
+    const kase = {
+        caseId: `vc_${randomUUID().replace(/-/g, "").slice(0, 18)}`,
+        snId: entity.snId,
+        companyId,
+        level: "business_registration",
+        status: VERIFICATION_STATES.SUBMITTED,
+        source: "platform_officer",
+        submittedBy: actor,
+        submittedAt: now,
+        evidence: { legalName, registrationNumber },
+        checks: [],
+        evidenceCount: 0,
+        history: [{ at: now, actor, from: state, to: VERIFICATION_STATES.SUBMITTED, note: "Officer opened case for review" }],
+    };
+    await col.put(kase.caseId, kase, { merge: false });
+    await applyOutcome(companyId, kase);
+    await recordNetworkAdminAction({
+        actor,
+        action: "verification.officer_open_case",
+        snId: entity.snId,
+        companyId,
+        detail: { caseId: kase.caseId },
+    });
+    return kase;
+}
+
+/**
+ * Mission Control — open officer case if needed, then verify (blue badge) in one audited step.
+ * @param {string} snId
+ * @param {{ note?: string, checks?: string[] }} input
+ * @param {string} actor
+ */
+export async function grantPlatformEntityVerification(snId, input, actor) {
+    const note = String(input?.note || "").trim();
+    if (note.length < 1) throw err(422, "NOTE_REQUIRED", "An approval note is required.");
+    const checks = [...new Set((input?.checks || []).map(String))];
+    if (!checks.length) throw err(422, "CHECKS_REQUIRED", "Record what was checked before verifying.");
+    const unknown = checks.filter((c) => !VERIFICATION_CHECKS.includes(c));
+    if (unknown.length) throw err(422, "CHECKS_INVALID", `Unknown checks: ${unknown.join(", ")}`);
+
+    const companyIdHint = String(input?.companyId || "").trim();
+    const resolved = await resolveOrgEntityForVerification(snId, companyIdHint);
+    if (!resolved) throw err(404, "ENTITY_NOT_FOUND", "Network entity not found.");
+    const entitySnId = resolved.entity.snId;
+    let kase = await openOfficerVerificationCase(entitySnId, actor, companyIdHint);
+    if (kase.status === VERIFICATION_STATES.VERIFIED) {
+        const entity = await getEntityBySnId(entitySnId);
+        return { case: kase, entity, alreadyVerified: true };
+    }
+    if (!TRANSITIONS.verify.from.includes(kase.status)) {
+        throw err(409, "VERIFICATION_STATE_INVALID", `Cannot verify a case that is ${kase.status}.`);
+    }
+    kase = await decideVerification(kase.caseId, { action: "verify", note, checks }, actor);
+    const entity = await getEntityBySnId(entitySnId);
+    return { case: kase, entity, alreadyVerified: false };
 }
 
 /** Platform case detail including attached evidence references (`evidenceRefs`). */

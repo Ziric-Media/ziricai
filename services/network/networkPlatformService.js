@@ -30,9 +30,11 @@ function err(status, code, message) {
 function row(entity) {
     const companyId = entity.refs?.companyId || null;
     const entry = companyId ? getBusinessDirectoryEntry(companyId) : null;
+    const kind = entity.kind || entity.snId?.split?.("_")?.[1] || null;
     return {
         snId: entity.snId,
-        kind: entity.kind,
+        kind,
+        entityType: kind === "org" ? "business" : kind === "per" ? "member" : kind || "unknown",
         companyId,
         displayName: entity.displayName || entry?.displayName || companyId,
         status: entity.status,

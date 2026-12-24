@@ -54,6 +54,19 @@ export function resolveWebFirebaseConfig(overrides = {}) {
 }
 
 /** Web Firebase config from process.env (prepare-sites, local smoke, server verify). */
+/**
+ * Firebase web API key for server-side Identity Toolkit token lookup.
+ * Falls back to prepared web config (public web key) when .env omits FIREBASE_API_KEY.
+ */
+export function resolveServerFirebaseWebApiKey() {
+    const direct = normalizeFirebaseEnvString(
+        process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY
+    );
+    if (direct) return direct;
+    const cfg = resolveWebFirebaseFromProcessEnv();
+    return normalizeFirebaseEnvString(cfg?.apiKey) || null;
+}
+
 export function resolveWebFirebaseFromProcessEnv() {
     const projectId = normalizeFirebaseEnvString(process.env.FIREBASE_PROJECT_ID);
     const overrides = {

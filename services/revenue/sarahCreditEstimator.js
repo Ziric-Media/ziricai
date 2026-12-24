@@ -28,6 +28,9 @@ export const SARAH_MONTHLY_CREDITS_BY_TIER = {
     plus: 2800,
     premium: 5500,
     ultimate: 11000,
+    professional: 20000,
+    power: 36000,
+    flex: 500_000,
 };
 
 function resolveModelRates(model) {
@@ -92,6 +95,9 @@ export function monthlyCreditsForSkuId(skuId) {
     const tpl = sku?.entitlementTemplateId ? getEntitlementTemplate(sku.entitlementTemplateId) : null;
     const n = Number(tpl?.sarahLimits?.monthlyCredits);
     if (Number.isFinite(n) && n > 0) return n;
+    if (id.includes(".flex.")) return SARAH_MONTHLY_CREDITS_BY_TIER.flex;
+    if (id.includes(".power.")) return SARAH_MONTHLY_CREDITS_BY_TIER.power;
+    if (id.includes(".professional.")) return SARAH_MONTHLY_CREDITS_BY_TIER.professional;
     if (id.includes(".ultimate.")) return SARAH_MONTHLY_CREDITS_BY_TIER.ultimate;
     if (id.includes(".premium.")) return SARAH_MONTHLY_CREDITS_BY_TIER.premium;
     if (id.includes(".plus.")) return SARAH_MONTHLY_CREDITS_BY_TIER.plus;

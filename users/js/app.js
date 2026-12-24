@@ -33,6 +33,33 @@ const {
 } = window.SARAH_PROTOTYPE;
 
 const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) || '';
+/** Reseed feed shuffle on each Status visit + every 5 minutes while browsing. */
+/** Stable per session — time-based reshuffle used to reorder the feed and force full re-renders. */
+const STATUS_FEED_SHOWCASE_TARGET = 24;
+const STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS = true;
+let statusFeedShuffleSession = 0;
+let activeProfileViewUid = null;
+let activeProfileViewHandle = null;
+let publicProfileViewCache = null;
+let publicNetworkPersonCache = null;
+let publicNetworkPersonPromise = null;
+let networkPersonProfileCache = null;
+let networkPersonProfilePromise = null;
+let accountNetworkProfilesCache = null;
+let publicProfileViewPromise = null;
+
+function viewerConsumerPlatformVerified() {
+  const live = window.SarahLive?.getConsumerProfile?.();
+  if (live && typeof live.platformVerified === 'boolean') return live.platformVerified;
+  return Boolean(MOCK_PROFILE?.verified);
+}
+
+function formatSarahUsd(amount) {
+  const x = Number(amount);
+  if (!Number.isFinite(x)) return '$0';
+  if (x === 0) return 'Free';
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: x % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(x);
+}
 const SARAH_ICONS = window.SARAH_ICONS || {};
 
 /** Resolve relative asset paths from the folder that contains js/app.js (file:// safe). */
@@ -48,12 +75,80 @@ function prototypeAsset(path) {
   return prototypeAssetBase ? prototypeAssetBase + rel : rel;
 }
 
+function businessListingAvatarFallback() {
+  return MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg';
+}
+
+function isPersonFeedPost(item) {
+  if (!item) return false;
+  return (
+    item.authorType === 'creator' ||
+    item.authorType === 'user' ||
+    Boolean(item.authorUid) ||
+    Boolean(item.optimistic) ||
+    String(item.id || '').startsWith('csp_')
+  );
+}
+
+function consumerAvatarProxySrc(uid) {
+  const id = String(uid || '').trim();
+  if (!id || !statusFeedLiveMode()) return '';
+  return `${window.location.origin}/api/users/public/${encodeURIComponent(id)}/avatar`;
+}
+
+/** Status / profile timeline — consumer avatars (live photo, viewer fallback). */
+function resolveFeedPostAvatarSrc(item) {
+  if (!item) return prototypeAsset(SARAH_AVATAR_SRC);
+  if (isPersonFeedPost(item)) {
+    const uid = String(item.authorUid || '').trim();
+    const viewer = getViewerUid();
+    if (uid && uid === viewer) {
+      const local = getEffectiveUserAvatar();
+      if (/^(data:|blob:)/i.test(String(local || ''))) return local;
+    }
+    const cachedUid = item.authorUid ? feedAuthorAvatarByUid.get(String(item.authorUid)) : '';
+    const raw = String(item.avatar || item.authorPhotoUrl || cachedUid || '').trim();
+    if (raw) {
+      if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+      const viaApi = resolveApiMediaUrl(raw);
+      if (viaApi) return viaApi;
+      if (raw.startsWith('/api/')) return `${window.location.origin}${raw}`;
+      return prototypeAsset(raw);
+    }
+    if (item.image && statusFeedLiveMode()) {
+      const postAv = resolveFeedMediaSrc(item.image);
+      if (postAv) return postAv;
+    }
+    if (uid && statusFeedLiveMode() && (item.authorAvatarUrl || raw)) {
+      const proxy = resolveApiMediaUrl(item.authorAvatarUrl || '') || consumerAvatarProxySrc(uid);
+      if (proxy) return proxy;
+    }
+    if (!item.authorUid || item.authorUid === viewer || item.optimistic) {
+      return prototypeAsset(getEffectiveUserAvatar());
+    }
+    return prototypeAsset(SARAH_AVATAR_SRC);
+  }
+  return prototypeAsset(resolveItemAvatar(item));
+}
+
 function resolveItemAvatar(item) {
-  if (!item) return MOCK_USER.avatar;
+  if (!item) return businessListingAvatarFallback();
+  if (item.sarahPersonal || item.isSarahPersonal) return SARAH_AVATAR_SRC;
+  if (String(item.conversationKind || '').toLowerCase() === 'personal_sarah') return SARAH_AVATAR_SRC;
   if (item.avatar) return item.avatar;
   const map = COMPANY_AVATARS || {};
   if (item.avatarKey && map[item.avatarKey]) return map[item.avatarKey];
-  return MOCK_USER.avatar;
+  const companyId = item.companyId || (item.company ? item.id : null) || item.id;
+  if (companyId && (item.company || item.companyId || isBusinessChatRow(item))) {
+    const co = discoverFind(companyId);
+    if (co?.avatar) return co.avatar;
+    if (co?.image) return co.image;
+  }
+  if (item.logoUrl) {
+    const resolved = resolveListingMediaUrl(item.logoUrl);
+    if (resolved) return resolved;
+  }
+  return businessListingAvatarFallback();
 }
 
 const FEED_ENGAGEMENT_STORAGE_KEY = 'sarah.feed.engagement.v2';
@@ -76,6 +171,7 @@ function persistFeedEngagement() {
         likeBump: eng.likeBump,
         likeApiSent: eng.likeApiSent,
         saved: eng.saved,
+        interested: eng.interested,
         commentExtra: eng.commentExtra,
         commentLiked: eng.commentLiked,
         userComments: eng.userComments,
@@ -96,6 +192,7 @@ function getFeedEngagement() {
       likeBump: saved.likeBump || {},
       likeApiSent: saved.likeApiSent || {},
       saved: saved.saved || {},
+      interested: saved.interested || {},
       commentExtra: saved.commentExtra || {},
       commentLiked: saved.commentLiked || {},
       userComments: saved.userComments || {},
@@ -132,23 +229,246 @@ function refreshFeedEngageSurfaces(postId = '') {
   if (postId) patchFeedCardEngage(postId);
 }
 
-let feedCommentTarget = { postId: '', replyToId: '' };
+let feedCommentTarget = { postId: '', replyToId: '', replyToName: '' };
+/** @type {Map<string, object[]>} */
+const feedCommentsSheetCache = new Map();
 
-function openFeedCommentSheet(postId, replyToId = '') {
+function mapApiCommentRow(raw) {
+  if (!raw) return null;
+  const id = raw.commentId || raw.id;
+  if (!id) return null;
+  return {
+    id,
+    author: raw.authorName || raw.author || 'Member',
+    text: raw.body || raw.text || '',
+    avatarUrl: raw.authorPhotoUrl || raw.avatarUrl,
+    parentId: raw.parentCommentId || raw.parentId || null,
+    createdAt: raw.createdAt || null,
+    likes: Number(raw.likes) || 0,
+  };
+}
+
+function mergeFeedCommentsDeduped(lists = []) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const c of list || []) {
+      if (!c) continue;
+      const id = c.id || c.commentId;
+      const key = id || `${c.author}:${c.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: id || key,
+        author: c.author || c.authorName || 'Member',
+        text: c.text || c.body || '',
+        avatarUrl: c.avatarUrl || c.authorPhotoUrl,
+        parentId: c.parentId || c.parentCommentId || null,
+        createdAt: c.createdAt || null,
+        likes: Number(c.likes) || 0,
+      });
+    }
+  }
+  return out.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+}
+
+function collectFeedCommentsForPost(postId) {
+  const eng = getFeedEngagement();
+  const item = findFeedItemById(postId);
+  const cached = feedCommentsSheetCache.get(postId) || [];
+  const previews = item?.previewComments || [];
+  const userTop = eng.userComments[postId] || [];
+  const replies = eng.commentReplies[postId] || [];
+  return mergeFeedCommentsDeduped([cached, previews, userTop, replies]);
+}
+
+function findFeedCommentAuthorName(postId, commentId) {
+  const flat = collectFeedCommentsForPost(postId);
+  return flat.find((c) => c.id === commentId)?.author || 'Member';
+}
+
+function updateFeedCommentReplyBanner() {
+  const bar = document.getElementById('feedCommentReplyBar');
+  const label = document.getElementById('feedCommentReplyLabel');
+  const { replyToId, postId } = feedCommentTarget;
+  if (!bar) return;
+  if (replyToId && postId) {
+    const name = feedCommentTarget.replyToName || findFeedCommentAuthorName(postId, replyToId);
+    if (label) label.textContent = `Replying to ${name}`;
+    bar.classList.remove('hidden');
+  } else {
+    bar.classList.add('hidden');
+  }
+}
+
+function updateFeedCommentSubmitState() {
+  const input = document.getElementById('feedCommentInput');
+  const submit = document.getElementById('feedCommentSubmit');
+  const text = input?.value.trim() || '';
+  if (submit) submit.setAttribute('aria-disabled', text ? 'false' : 'true');
+}
+
+const FEED_COMMENT_HEART_ICON =
+  '<svg class="icon-svg icon-svg--heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+
+function renderFeedCommentSheetRow(c, postId, commentId, { isReply = false, likeSeed = 0, timeLabel = '' } = {}) {
+  const author = c.author || 'Someone';
+  const avatar = escapeHtml(feedCommentAvatarUrl(author, c));
+  const liked = feedCommentIsLiked(postId, commentId);
+  const likes = feedCommentLikeCount(postId, commentId, likeSeed);
+  const when = timeLabel || (c.createdAt ? statusPostTimeLabel(c.createdAt) : '');
+  return `<div class="feed-comment-sheet-row${isReply ? ' feed-comment-sheet-row--reply' : ''}" role="listitem" data-comment-id="${escapeHtml(commentId)}">
+    <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="36" height="36" loading="lazy" />
+    <div class="feed-comment-sheet-body">
+      <p class="feed-comment-sheet-line"><strong>${escapeHtml(author)}</strong>${escapeHtml(c.text || c.body || '')}</p>
+      <div class="feed-comment-sheet-meta text-action">
+        ${when ? `<span>${escapeHtml(when)}</span>` : ''}
+        ${likes > 0 ? `<span>${escapeHtml(String(likes))} like${likes === 1 ? '' : 's'}</span>` : ''}
+        <button type="button" data-feed-engage="comment-reply" data-post-id="${escapeHtml(postId)}" data-comment-id="${escapeHtml(commentId)}">Reply</button>
+      </div>
+    </div>
+    <button type="button" class="feed-comment-sheet-like${liked ? ' is-liked' : ''}" data-feed-engage="comment-like" data-post-id="${escapeHtml(postId)}" data-comment-id="${escapeHtml(commentId)}" aria-label="${liked ? 'Unlike comment' : 'Like comment'}">${FEED_COMMENT_HEART_ICON}</button>
+  </div>`;
+}
+
+function renderFeedCommentSheetThread(postId, comments) {
+  const eng = getFeedEngagement();
+  const replies = eng.commentReplies[postId] || [];
+  const flat = mergeFeedCommentsDeduped([comments, replies]);
+  const tops = flat.filter((c) => !c.parentId);
+  const byParent = new Map();
+  flat
+    .filter((c) => c.parentId)
+    .forEach((c) => {
+      const pid = c.parentId;
+      if (!byParent.has(pid)) byParent.set(pid, []);
+      byParent.get(pid).push(c);
+    });
+  if (!tops.length && flat.length) tops.push(...flat.filter((c) => !tops.includes(c)));
+
+  let html = '';
+  tops.forEach((c, i) => {
+    const commentId = String(c.id || feedCommentStableId(postId, c, i));
+    html += renderFeedCommentSheetRow(c, postId, commentId, { likeSeed: c.likes || 0 });
+    const children = byParent.get(c.id) || byParent.get(commentId) || [];
+    children.forEach((r) => {
+      const rid = String(r.id || feedCommentStableId(postId, r, i));
+      html += renderFeedCommentSheetRow(r, postId, rid, { isReply: true, likeSeed: r.likes || 0 });
+    });
+  });
+  return html;
+}
+
+function renderFeedCommentsSheetList(postId) {
+  const list = document.getElementById('feedCommentList');
+  const empty = document.getElementById('feedCommentEmpty');
+  const loading = document.getElementById('feedCommentLoading');
+  if (!list) return;
+  const comments = collectFeedCommentsForPost(postId);
+  const loadingVisible = loading && !loading.classList.contains('hidden');
+  if (!comments.length) {
+    list.innerHTML = '';
+    if (loadingVisible) {
+      empty?.classList.add('hidden');
+    } else {
+      loading?.classList.add('hidden');
+      empty?.classList.remove('hidden');
+    }
+  } else {
+    loading?.classList.add('hidden');
+    empty?.classList.add('hidden');
+    list.innerHTML = renderFeedCommentSheetThread(postId, comments);
+    wireFeedEngageButtons(list);
+  }
+}
+
+async function loadFeedCommentsForSheet(postId) {
+  const isLivePost = /^(stp_|csp_)/.test(postId);
+  if (!isLivePost || !window.SarahLive?.fetchStatusFeedComments) return;
+  const res = await window.SarahLive.fetchStatusFeedComments(postId, { limit: 200 });
+  if (res?.error) return;
+  const raw = res.data?.comments ?? res.data?.data?.comments ?? [];
+  const mapped = (raw || []).map(mapApiCommentRow).filter(Boolean);
+  if (mapped.length) {
+    feedCommentsSheetCache.set(postId, mapped);
+    if (liveStatusPosts) {
+      liveStatusPosts = liveStatusPosts.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              previewComments: mapped.slice(-4),
+              comments: Math.max(Number(p.comments) || 0, mapped.length),
+            }
+          : p
+      );
+    }
+  }
+}
+
+function appendCommentToFeedState(postId, mapped) {
+  if (!mapped) return;
+  const existing = feedCommentsSheetCache.get(postId) || [];
+  feedCommentsSheetCache.set(postId, mergeFeedCommentsDeduped([existing, [mapped]]));
+  if (liveStatusPosts) {
+    liveStatusPosts = liveStatusPosts.map((p) => {
+      if (p.id !== postId) return p;
+      const preview = [...(p.previewComments || []), mapped];
+      return {
+        ...p,
+        comments: (Number(p.comments) || 0) + 1,
+        previewComments: preview.slice(-4),
+      };
+    });
+  }
+}
+
+function setFeedCommentReplyTarget(replyToId = '', replyToName = '') {
+  feedCommentTarget.replyToId = replyToId || '';
+  feedCommentTarget.replyToName = replyToName || '';
+  updateFeedCommentReplyBanner();
+  const input = document.getElementById('feedCommentInput');
+  if (input && replyToId && !input.value.trim()) {
+    input.placeholder = 'Write a reply…';
+  } else if (input) {
+    input.placeholder = 'Add a comment…';
+  }
+}
+
+async function openFeedCommentSheet(postId, replyToId = '', replyToName = '') {
   if (!postId) return;
-  feedCommentTarget = { postId, replyToId: replyToId || '' };
+  feedCommentTarget = {
+    postId,
+    replyToId: replyToId || '',
+    replyToName: replyToName || (replyToId ? findFeedCommentAuthorName(postId, replyToId) : ''),
+  };
   const sheet = document.getElementById('feedCommentSheet');
   const input = document.getElementById('feedCommentInput');
   const title = document.getElementById('feedCommentTitle');
+  const loading = document.getElementById('feedCommentLoading');
+  const empty = document.getElementById('feedCommentEmpty');
   if (!sheet || !input) return;
   syncUserAvatars();
-  if (title) title.textContent = replyToId ? 'Write a reply' : 'Write a comment';
+  if (title) title.textContent = 'Comments';
   input.value = '';
+  input.placeholder = replyToId ? 'Write a reply…' : 'Add a comment…';
   input.removeAttribute('readonly');
   blurActiveInput();
   sheet.classList.remove('hidden');
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('is-feed-comment-open');
+  empty?.classList.add('hidden');
+  loading?.classList.remove('hidden');
+  const list = document.getElementById('feedCommentList');
+  if (list) list.innerHTML = '';
+  renderFeedCommentsSheetList(postId);
+  updateFeedCommentReplyBanner();
+  updateFeedCommentSubmitState();
+  void loadFeedCommentsForSheet(postId).then(() => {
+    if (feedCommentTarget.postId === postId) {
+      renderFeedCommentsSheetList(postId);
+      patchFeedCardEngage(postId);
+    }
+  });
   if (!shouldDeferSheetAutofocus()) {
     requestAnimationFrame(() => input.focus({ preventScroll: true }));
   }
@@ -160,7 +480,137 @@ function closeFeedCommentSheet() {
   sheet?.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('is-feed-comment-open');
   document.getElementById('feedCommentInput')?.blur();
-  feedCommentTarget = { postId: '', replyToId: '' };
+  feedCommentTarget = { postId: '', replyToId: '', replyToName: '' };
+  document.getElementById('feedCommentReplyBar')?.classList.add('hidden');
+}
+
+let feedPostMoreTarget = { postId: '' };
+
+function isOwnFeedPost(postId) {
+  const item = findFeedItemById(postId);
+  const viewer = getViewerUid();
+  if (!item || !viewer) return false;
+  if (item.authorUid && String(item.authorUid) === viewer) return true;
+  return Boolean(
+    item.optimistic && (item.authorType === 'user' || item.authorType === 'creator' || !item.authorType)
+  );
+}
+
+function closeFeedPostMoreSheet() {
+  const sheet = document.getElementById('feedPostMoreSheet');
+  sheet?.classList.add('hidden');
+  sheet?.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('is-feed-post-more-open');
+  feedPostMoreTarget = { postId: '' };
+}
+
+function openFeedPostMoreSheet(postId) {
+  if (!postId) return;
+  const sheet = document.getElementById('feedPostMoreSheet');
+  const host = document.getElementById('feedPostMoreActions');
+  if (!sheet || !host) return;
+  feedPostMoreTarget = { postId };
+  const own = isOwnFeedPost(postId);
+  const title = document.getElementById('feedPostMoreTitle');
+  if (title) title.textContent = own ? 'Your post' : 'Post options';
+  const items = own
+    ? [
+        { action: 'edit', label: 'Edit post' },
+        { action: 'delete', label: 'Delete post', danger: true },
+      ]
+    : [
+        { action: 'save', label: 'Save post' },
+        { action: 'report', label: 'Report post' },
+        { action: 'interested', label: 'Interested in post' },
+      ];
+  host.innerHTML = [
+    ...items.map(
+      (it) =>
+        `<button type="button" class="feed-post-more-btn${it.danger ? ' feed-post-more-btn--danger' : ''}" role="menuitem" data-feed-post-more-action="${escapeHtml(it.action)}">${escapeHtml(it.label)}</button>`
+    ),
+    '<button type="button" class="feed-post-more-btn feed-post-more-btn--cancel" role="menuitem" data-feed-post-more-action="cancel">Cancel</button>',
+  ].join('');
+  blurActiveInput();
+  sheet.classList.remove('hidden');
+  sheet.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('is-feed-post-more-open');
+}
+
+function triggerFeedSaveEngage(postId) {
+  const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(postId) : postId.replace(/"/g, '\\"');
+  const card = document.querySelector(`.feed-card[data-feed-post-id="${esc}"]`);
+  const btn =
+    card?.querySelector('[data-feed-engage="save"]') ||
+    document.querySelector(`[data-feed-engage="save"][data-post-id="${postId}"]`);
+  if (btn) {
+    handleFeedEngageClick(btn);
+    return;
+  }
+  const eng = getFeedEngagement();
+  eng.saved[postId] = !eng.saved[postId];
+  persistFeedEngagement();
+  showProtoToast(eng.saved[postId] ? 'Saved to your list' : 'Removed from saved');
+  patchFeedCardEngage(postId);
+}
+
+function removePostFromAllSurfaces(postId) {
+  if (!postId) return;
+  if (liveStatusPosts) liveStatusPosts = liveStatusPosts.filter((p) => p.id !== postId);
+  const rt = getSarahRuntime();
+  if (Array.isArray(rt.userPosts)) rt.userPosts = rt.userPosts.filter((p) => p.id !== postId);
+  if (Array.isArray(myConsumerStatusPostsCache)) {
+    myConsumerStatusPostsCache = myConsumerStatusPostsCache.filter((p) => p.postId !== postId);
+    persistMyStatusPostsCache();
+  }
+  const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(postId) : postId.replace(/"/g, '\\"');
+  document.querySelector(`.feed-card[data-feed-post-id="${esc}"]`)?.remove();
+}
+
+async function deleteFeedPost(postId) {
+  if (!postId) return;
+  if (!window.confirm('Delete this post? This cannot be undone.')) return;
+  if (postId.startsWith('csp_') && isLiveEnabled() && window.SarahLive?.deleteConsumerStatusPost) {
+    const res = await window.SarahLive.deleteConsumerStatusPost(postId);
+    if (res?.error) {
+      showProtoToast(
+        window.SarahLive.formatSarahApiError?.(res.error) || res.error || 'Could not delete this post',
+        { ms: 5000 }
+      );
+      return;
+    }
+  }
+  removePostFromAllSurfaces(postId);
+  refreshHomeAndProfileAfterPost();
+  showProtoToast('Post deleted');
+}
+
+function handleFeedPostMoreAction(action) {
+  const postId = feedPostMoreTarget.postId;
+  closeFeedPostMoreSheet();
+  if (!postId || action === 'cancel') return;
+  if (action === 'edit') {
+    openCreatePostSheetForEdit(postId);
+    return;
+  }
+  if (action === 'delete') {
+    void deleteFeedPost(postId);
+    return;
+  }
+  if (action === 'save') {
+    triggerFeedSaveEngage(postId);
+    return;
+  }
+  if (action === 'report') {
+    showProtoToast('Thanks — we received your report.');
+    return;
+  }
+  if (action === 'interested') {
+    const eng = getFeedEngagement();
+    eng.interested = eng.interested || {};
+    eng.interested[postId] = !eng.interested[postId];
+    persistFeedEngagement();
+    showProtoToast(eng.interested[postId] ? "We'll show you more like this" : 'Interest removed');
+  }
 }
 
 async function submitFeedCommentFromSheet() {
@@ -175,34 +625,30 @@ async function submitFeedCommentFromSheet() {
     if (isLivePost && window.SarahLive?.createStatusFeedComment) {
       const res = await window.SarahLive.createStatusFeedComment(postId, {
         body: text,
-        parentCommentId: replyToId || null,
+        parentCommentId: replyToId && String(replyToId).startsWith('csc_') ? replyToId : null,
       });
       if (res.error) {
         showProtoToast(window.SarahLive.formatSarahApiError?.(res.error) || 'Could not post comment');
         return;
       }
       const raw = res.data?.comment ?? res.data?.data?.comment;
-      if (raw && liveStatusPosts) {
-        const mapped = {
-          id: raw.commentId,
-          author: raw.authorName || 'Member',
-          text: raw.body || text,
-          avatarUrl: raw.authorPhotoUrl,
-          parentId: raw.parentCommentId || null,
-        };
-        liveStatusPosts = liveStatusPosts.map((p) => {
-          if (p.id !== postId) return p;
-          const preview = [...(p.previewComments || []), mapped];
-          return {
-            ...p,
-            comments: (Number(p.comments) || 0) + 1,
-            previewComments: preview,
-          };
-        });
-      }
-      closeFeedCommentSheet();
-      showProtoToast(replyToId ? 'Reply posted' : 'Comment posted');
+      const mapped = raw
+        ? mapApiCommentRow(raw) || {
+            id: raw.commentId,
+            author: raw.authorName || 'Member',
+            text: raw.body || text,
+            avatarUrl: raw.authorPhotoUrl,
+            parentId: raw.parentCommentId || null,
+            createdAt: raw.createdAt || new Date().toISOString(),
+          }
+        : null;
+      appendCommentToFeedState(postId, mapped);
+      if (input) input.value = '';
+      setFeedCommentReplyTarget();
+      updateFeedCommentSubmitState();
+      renderFeedCommentsSheetList(postId);
       patchFeedCardEngage(postId);
+      showProtoToast(replyToId ? 'Reply posted' : 'Comment posted');
       return;
     }
     const eng = getFeedEngagement();
@@ -228,7 +674,10 @@ async function submitFeedCommentFromSheet() {
     }
     eng.commentExtra[postId] = (Number(eng.commentExtra[postId]) || 0) + 1;
     persistFeedEngagement();
-    closeFeedCommentSheet();
+    if (input) input.value = '';
+    setFeedCommentReplyTarget();
+    updateFeedCommentSubmitState();
+    renderFeedCommentsSheetList(postId);
     showProtoToast(replyToId ? 'Reply posted' : 'Comment posted');
     patchFeedCardEngage(postId);
   } finally {
@@ -238,8 +687,73 @@ async function submitFeedCommentFromSheet() {
 
 /** Live Status posts from Company Portal (GET /api/network/v1/status-feed). */
 let liveStatusPosts = null;
+/** Raw API rows for the signed-in consumer's own posts (profile + feed pin). */
+let myConsumerStatusPostsCache = null;
+let myConsumerStatusPostsPromise = null;
+const MY_STATUS_POSTS_CACHE_KEY = 'sarah.status.myPosts.v1';
+const CONSUMER_FOLLOWING_CACHE_KEY = 'sarah.consumer.following.v1';
+let consumerFollowingUids = new Set();
+
+function loadPersistedMyStatusPosts() {
+  if (myConsumerStatusPostsCache?.length) return;
+  try {
+    const raw = localStorage.getItem(MY_STATUS_POSTS_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) myConsumerStatusPostsCache = parsed;
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistMyStatusPostsCache() {
+  try {
+    if (!Array.isArray(myConsumerStatusPostsCache)) return;
+    localStorage.setItem(MY_STATUS_POSTS_CACHE_KEY, JSON.stringify(myConsumerStatusPostsCache));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadPersistedFollowingUids() {
+  try {
+    const raw = localStorage.getItem(CONSUMER_FOLLOWING_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) consumerFollowingUids = new Set(parsed.map(String));
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistFollowingUids() {
+  try {
+    localStorage.setItem(CONSUMER_FOLLOWING_CACHE_KEY, JSON.stringify([...consumerFollowingUids]));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function refreshConsumerFollowingUids() {
+  if (!window.SarahLive?.fetchConsumerFollowing) return;
+  const res = await window.SarahLive.fetchConsumerFollowing();
+  if (res?.error) return;
+  const ids = res.data?.followingUids ?? res.data?.data?.followingUids ?? [];
+  if (Array.isArray(ids)) {
+    consumerFollowingUids = new Set(ids.map(String));
+    persistFollowingUids();
+  }
+}
+
+loadPersistedMyStatusPosts();
+loadPersistedFollowingUids();
 let liveStatusFeedPromise = null;
-const statusFeedLive = { loading: false, loaded: false, error: '' };
+const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: false, nextOffset: null };
+/** @type {Map<string, string>} uid → photoURL */
+const feedAuthorAvatarByUid = new Map();
+const STATUS_FEED_PAGE_SIZE = 50;
+const STATUS_FEED_SESSION_KEY = 'sarah.status.feed.cache.v1';
+const STATUS_FEED_SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 function statusPostTimeLabel(iso) {
   if (!iso) return 'Just now';
@@ -249,6 +763,31 @@ function statusPostTimeLabel(iso) {
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m`;
   if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`;
   return new Date(iso).toLocaleDateString();
+}
+
+/** Facebook-style timestamp directly under the author name. */
+function feedPostTimeUnderName(item) {
+  const iso = item?.publishedAt || item?.createdAt || null;
+  if (iso) {
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime())) {
+      const now = new Date();
+      const timePart = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      if (d.toDateString() === now.toDateString()) return timePart;
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (d.toDateString() === yesterday.toDateString()) return `Yesterday at ${timePart}`;
+      return d.toLocaleString(undefined, {
+        month: 'long',
+        day: 'numeric',
+        year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    }
+  }
+  const fallback = String(item?.time || '').trim();
+  return fallback || 'Just now';
 }
 
 function mapLivePreviewComments(preview) {
@@ -276,77 +815,440 @@ function syncFeedEngagementFromApiPosts(rawPosts) {
   persistFeedEngagement();
 }
 
+function ensureFeedPostHasMedia(post, raw) {
+  if (!post || post.video || post.image) return post;
+  const resolveMedia =
+    typeof resolveStatusStarterMedia === 'function'
+      ? resolveStatusStarterMedia
+      : typeof window !== 'undefined'
+        ? window.resolveStatusStarterMedia
+        : null;
+  if (!resolveMedia) return post;
+  const image = resolveMedia({
+    seedLibraryKey: raw?.seedLibraryKey || post.seedLibraryKey || null,
+    body: post.body,
+    author: post.author,
+    id: post.id,
+  });
+  return image ? { ...post, image } : post;
+}
+
 function mapLiveStatusPost(p) {
   const previewComments = mapLivePreviewComments(p.previewComments);
   const commentCount = Math.max(Number(p.commentCount) || 0, previewComments.length);
+  const seedLibraryKey = p.seedLibraryKey ? String(p.seedLibraryKey).trim() : null;
   const base = {
     viewerReacted: Boolean(p.viewerReacted),
     previewComments,
     likes: Number(p.reactions) || 0,
     comments: commentCount,
+    seedLibraryKey,
   };
   const isUser = p.publisherType === 'user' || String(p.postId || '').startsWith('csp_');
   if (isUser && !p.companyId) {
-    return {
+    return ensureFeedPostHasMedia(
+      {
+        ...base,
+        id: p.postId,
+        authorUid: p.authorUid || null,
+        author: p.authorName || 'Member',
+        authorType: 'creator',
+        body: p.body || '',
+        image: p.imageUrl ? resolveApiMediaUrl(p.imageUrl) : null,
+        video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
+        authorPhotoUrl: p.authorPhotoUrl || null,
+        authorAvatarUrl: p.authorAvatarUrl || null,
+        avatar: p.authorPhotoUrl
+          ? resolveApiMediaUrl(p.authorPhotoUrl) ||
+            (/^https?:\/\//i.test(String(p.authorPhotoUrl)) ? String(p.authorPhotoUrl).trim() : null)
+          : p.authorAvatarUrl
+            ? resolveApiMediaUrl(p.authorAvatarUrl) || consumerAvatarProxySrc(p.authorUid)
+            : null,
+        time: statusPostTimeLabel(p.publishedAt || p.createdAt),
+        publishedAt: p.publishedAt || p.createdAt || null,
+        tab: 'for-you',
+        sponsored: false,
+        verified:
+          Boolean(p.authorVerified) ||
+          (p.authorUid && p.authorUid === getViewerUid() && viewerConsumerPlatformVerified()),
+        liveStatus: true,
+      },
+      p
+    );
+  }
+  return ensureFeedPostHasMedia(
+    {
       ...base,
       id: p.postId,
-      authorUid: p.authorUid || null,
-      author: p.authorName || 'Member',
-      authorType: 'user',
+      author: p.companyName || p.authorName || 'Business',
+      authorType: 'company',
       body: p.body || '',
-      image: p.imageUrl ? resolveApiMediaUrl(p.imageUrl) : null,
+      image: p.imageUrl ? resolveListingMediaUrl(p.imageUrl) : null,
       video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
-      avatar: p.authorPhotoUrl
-        ? /^https?:\/\//i.test(String(p.authorPhotoUrl))
-          ? String(p.authorPhotoUrl).trim()
-          : resolveApiMediaUrl(p.authorPhotoUrl)
-        : null,
-      time: statusPostTimeLabel(p.publishedAt || p.createdAt),
+      avatar: p.logoUrl ? resolveListingMediaUrl(p.logoUrl) : null,
+      time: statusPostTimeLabel(p.createdAt),
+      publishedAt: p.publishedAt || p.createdAt || null,
       tab: 'for-you',
-      sponsored: false,
-      verified: false,
+      sponsored: Boolean(p.boosted),
+      verified: true,
       liveStatus: true,
-    };
-  }
-  return {
-    ...base,
-    id: p.postId,
-    author: p.companyName || 'Business',
-    authorType: 'company',
-    body: p.body || '',
-    image: p.imageUrl ? resolveListingMediaUrl(p.imageUrl) : null,
-    video: p.videoUrl ? resolveApiMediaUrl(p.videoUrl) : null,
-    avatar: p.logoUrl ? resolveListingMediaUrl(p.logoUrl) : null,
-    time: statusPostTimeLabel(p.createdAt),
-    tab: 'for-you',
-    sponsored: Boolean(p.boosted),
-    verified: true,
-    liveStatus: true,
-  };
+    },
+    p
+  );
 }
 
 function resetLiveStatusFeedCache() {
   liveStatusPosts = null;
   liveStatusFeedPromise = null;
+  myConsumerStatusPostsCache = null;
+  myConsumerStatusPostsPromise = null;
   statusFeedLive.loading = false;
   statusFeedLive.loaded = false;
   statusFeedLive.error = '';
+  statusFeedLive.loadingMore = false;
+  statusFeedLive.nextOffset = null;
+  try {
+    sessionStorage.removeItem(statusFeedSessionStorageKey());
+  } catch {
+    /* ignore */
+  }
+}
+
+function statusFeedSessionStorageKey() {
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  return uid ? `${STATUS_FEED_SESSION_KEY}:${uid}` : STATUS_FEED_SESSION_KEY;
+}
+
+function loadStatusFeedSessionCache() {
+  try {
+    const raw = sessionStorage.getItem(statusFeedSessionStorageKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const posts = Array.isArray(parsed?.posts) ? parsed.posts : null;
+    if (!posts?.length) return null;
+    if (Date.now() - Number(parsed.savedAt || 0) > STATUS_FEED_SESSION_MAX_AGE_MS) return null;
+    return {
+      posts,
+      nextOffset: parsed.nextOffset != null ? parsed.nextOffset : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStatusFeedSessionCache() {
+  if (!liveStatusPosts?.length) return;
+  try {
+    sessionStorage.setItem(
+      statusFeedSessionStorageKey(),
+      JSON.stringify({
+        posts: liveStatusPosts.slice(0, 80),
+        nextOffset: statusFeedLive.nextOffset,
+        savedAt: Date.now(),
+      })
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Paint last session feed immediately while network revalidates (Facebook-style stale-while-revalidate). */
+function applyStatusFeedSessionCacheIfEmpty() {
+  if (liveStatusPosts?.length) return false;
+  const cached = loadStatusFeedSessionCache();
+  if (!cached?.posts?.length) return false;
+  liveStatusPosts = cached.posts;
+  if (cached.nextOffset != null) statusFeedLive.nextOffset = cached.nextOffset;
+  statusFeedLive.error = '';
+  return true;
+}
+
+function statusFeedTimelineFingerprint(posts) {
+  return (posts || []).map((p) => String(p.id || '')).join('|');
+}
+
+function refreshStatusFeedEngagementInPlace(posts) {
+  for (const p of posts || []) {
+    if (p?.id) patchFeedCardEngage(p.id);
+  }
+}
+
+function patchFeedAuthorAvatarsInDom(uid, photoURL) {
+  const id = String(uid || '').trim();
+  const raw = String(photoURL || '').trim();
+  if (!id || !raw) return;
+  let src = raw;
+  if (!/^(https?:|data:|blob:)/i.test(raw)) {
+    const via = resolveApiMediaUrl(raw);
+    src = via || (raw.startsWith('/') ? `${window.location.origin}${raw}` : raw);
+  }
+  const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
+  document.querySelectorAll(`.feed-card[data-author-uid="${esc}"] .feed-card-avatar`).forEach((img) => {
+    if (String(img.getAttribute('src') || '') !== src) img.src = src;
+  });
+}
+
+function syncStatusFeedTabsActive() {
+  const tabsHost = document.getElementById('feedTabs');
+  if (!tabsHost) return;
+  const hasTabs = tabsHost.querySelector('.feed-tab');
+  if (!hasTabs) {
+    tabsHost.innerHTML = MOCK_FEED_TABS.map(
+      (t) =>
+        `<button type="button" class="feed-tab ${t.id === activeFeedTab ? 'is-active' : ''}" data-feed-tab="${t.id}">${escapeHtml(t.label)}</button>`
+    ).join('');
+    return;
+  }
+  tabsHost.querySelectorAll('.feed-tab[data-feed-tab]').forEach((btn) => {
+    const on = btn.dataset.feedTab === activeFeedTab;
+    btn.classList.toggle('is-active', on);
+  });
 }
 
 function statusFeedLiveMode() {
   return Boolean(window.SarahLive?.isLiveEnabled?.());
 }
 
+function isLiveEnabled() {
+  return statusFeedLiveMode();
+}
+
+function statusPostMatchesTab(post, tabId) {
+  if (tabId === 'for-you') return post.tab === 'for-you' || !post.tab;
+  if (tabId === 'following') {
+    if (STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS && (post.authorType === 'user' || post.authorType === 'creator')) {
+      return true;
+    }
+    if (post.tab === 'following') return true;
+    const uid = post.authorUid ? String(post.authorUid) : '';
+    if (uid && consumerFollowingUids.has(uid)) return true;
+    return false;
+  }
+  if (tabId === 'companies') return post.authorType === 'company';
+  if (tabId === 'creators') return post.authorType === 'creator' || post.authorType === 'user';
+  if (tabId === 'videos') return Boolean(post.image || post.video);
+  return true;
+}
+
 function statusFeedMockForTab(tabId) {
-  const items = MOCK_FEED.filter((p) => {
-    if (tabId === 'for-you') return p.tab === 'for-you';
-    if (tabId === 'following') return p.tab === 'following';
-    if (tabId === 'companies') return p.authorType === 'company';
-    if (tabId === 'creators') return p.authorType === 'creator';
-    if (tabId === 'videos') return Boolean(p.image || p.video);
-    return true;
-  });
-  return items.length ? items : MOCK_FEED.filter((p) => p.tab === 'for-you');
+  const items = MOCK_FEED.filter((p) => statusPostMatchesTab(p, tabId));
+  return items.length ? items : MOCK_FEED.filter((p) => p.tab === 'for-you' || !p.tab);
+}
+
+/** Seed timeline with 12+ cards while the live feed is still sparse. */
+function statusFeedShowcasePosts(tabId, { target = 12 } = {}) {
+  const out = [];
+  const seen = new Set();
+  const push = (p) => {
+    if (!p?.id || seen.has(p.id)) return;
+    seen.add(p.id);
+    out.push(p);
+  };
+  for (const p of MOCK_FEED) {
+    if ((p.image || p.video) && statusPostMatchesTab(p, tabId)) push(p);
+    if (out.length >= target) return out.slice(0, target);
+  }
+  for (const p of MOCK_FEED) {
+    if (p.image || p.video) push(p);
+    if (out.length >= target) return out.slice(0, target);
+  }
+  for (const p of MOCK_FEED) push(p);
+  const companies = typeof MOCK_DISCOVER_COMPANIES !== 'undefined' ? MOCK_DISCOVER_COMPANIES : [];
+  if (tabId === 'creators' || tabId === 'following') {
+    for (const p of MOCK_FEED) {
+      if (p.authorType === 'creator' || p.authorType === 'user') push(p);
+      if (out.length >= target) return out.slice(0, target);
+    }
+  }
+  const galleryTabs = new Set(['for-you', 'companies', 'videos']);
+  if (!galleryTabs.has(tabId)) return out.slice(0, target);
+  for (const c of companies) {
+    const name = c.name || c.displayName || 'Business';
+    const gallery = Array.isArray(c.gallery) ? c.gallery : c.image ? [c.image] : [];
+    gallery.forEach((img, i) => {
+      if (out.length >= target) return;
+      push({
+        id: `showcase-${c.id}-${i}`,
+        tab: 'for-you',
+        author: name,
+        authorType: 'company',
+        verified: Boolean(c.verified),
+        avatarKey:
+          c.id === 'smilemore-dental' ? 'smilemore' : c.id === 'central-motors' || c.id === 'central-motors-demo' ? 'centralMotors' : null,
+        image: img,
+        imageFallback: c.imageFallback,
+        body: i === 0 ? String(c.categoryLabel || '').slice(0, 120) : '',
+        time: i === 0 ? '2h' : `${i}d`,
+        likes: 56 + i * 19,
+        comments: 3 + i * 2,
+        sponsored: Boolean(c.featured),
+      });
+    });
+  }
+  return out.slice(0, target);
+}
+
+function collectViewerStatusPosts({ tabId = null } = {}) {
+  const uid = getViewerUid();
+  const seen = new Set();
+  const out = [];
+  const take = (post) => {
+    if (!post?.id || seen.has(post.id)) return;
+    if (tabId && !userPostVisibleOnFeedTab(post, tabId)) return;
+    seen.add(post.id);
+    out.push(post);
+  };
+  for (const p of liveStatusPosts || []) {
+    if (p.optimistic && (p.authorType === 'user' || p.authorType === 'creator')) take(p);
+    else if (uid && p.authorUid === uid) take(p);
+  }
+  for (const raw of myConsumerStatusPostsCache || []) {
+    if (raw?.postId) take(mapLiveStatusPost(raw));
+  }
+  if (!statusFeedLiveMode()) {
+    for (const p of getUserCreatedPosts()) take(p);
+  }
+  return out;
+}
+
+function normalizeConsumerPostRawMedia(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const stripPath = (url) => {
+    const full = resolveApiMediaUrl(url);
+    if (!full) return url;
+    try {
+      return new URL(full, window.location.origin).pathname;
+    } catch {
+      return String(url || '').split('?')[0];
+    }
+  };
+  const next = { ...raw };
+  if (next.imageUrl) next.imageUrl = stripPath(next.imageUrl);
+  if (next.videoUrl) next.videoUrl = stripPath(next.videoUrl);
+  return next;
+}
+
+function upsertMyConsumerStatusPostRaw(raw) {
+  if (!raw?.postId) return;
+  const normalized = normalizeConsumerPostRawMedia(raw);
+  const rest = (myConsumerStatusPostsCache || []).filter((p) => p.postId !== raw.postId);
+  myConsumerStatusPostsCache = [normalized, ...rest];
+  persistMyStatusPostsCache();
+}
+
+async function refreshMyConsumerStatusPosts() {
+  if (!statusFeedLiveMode() || !window.SarahLive?.fetchMyConsumerStatusPosts) return;
+  if (!statusFeedHasSession()) return;
+  if (myConsumerStatusPostsPromise) return myConsumerStatusPostsPromise;
+  myConsumerStatusPostsPromise = window.SarahLive.fetchMyConsumerStatusPosts({ limit: 50 })
+    .then((res) => {
+      if (res?.error && res.status === 404) {
+        /* API not deployed yet — profile still uses optimistic + status-feed posts */
+      } else if (!res?.error) {
+        const posts =
+          res.data?.data?.posts ??
+          res.data?.posts ??
+          (Array.isArray(res.data?.data) ? res.data.data : null) ??
+          [];
+        if (Array.isArray(posts)) {
+          myConsumerStatusPostsCache = posts.map((p) => normalizeConsumerPostRawMedia(p));
+          persistMyStatusPostsCache();
+        }
+      }
+      const route = parseLocationHash().route;
+      if (route === 'status') renderStatusPage();
+      else if (route === 'profile') renderProfileStatusPosts();
+    })
+    .finally(() => {
+      myConsumerStatusPostsPromise = null;
+    });
+  return myConsumerStatusPostsPromise;
+}
+
+function buildStatusFeedMerged(tabId) {
+  const feedPool = Array.isArray(MOCK_FEED) ? MOCK_FEED : [];
+  const liveMode = statusFeedLiveMode();
+  const viewerPosts = collectViewerStatusPosts({ tabId });
+  const mockDisplay = liveMode ? [] : statusFeedMockForTab(tabId);
+  const filteredLive = (liveStatusPosts || []).filter((p) => statusPostMatchesTab(p, tabId));
+  const ids = new Set(viewerPosts.map((p) => p.id));
+  let merged = [...viewerPosts];
+  for (const p of filteredLive) {
+    if (!ids.has(p.id)) {
+      ids.add(p.id);
+      merged.push(p);
+    }
+  }
+  merged.push(...mockDisplay.filter((p) => !ids.has(p.id)));
+  if (liveMode) {
+    for (const p of statusFeedShowcasePosts(tabId, { target: STATUS_FEED_SHOWCASE_TARGET })) {
+      if (!ids.has(p.id)) {
+        ids.add(p.id);
+        merged.push(p);
+      }
+    }
+  } else if (merged.length < 10) {
+    for (const p of statusFeedShowcasePosts(tabId)) {
+      if (!ids.has(p.id)) {
+        ids.add(p.id);
+        merged.push(p);
+      }
+    }
+  }
+  if (!merged.length) merged = statusFeedShowcasePosts(tabId, { target: STATUS_FEED_SHOWCASE_TARGET });
+  const seedBucket = `${tabId}:session:${statusFeedShuffleSession}`;
+  const optimisticOnly = (p) =>
+    Boolean(p?.optimistic && (p.authorType === 'user' || p.authorType === 'creator'));
+  if (STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS) {
+    const optimistic = merged.filter(optimisticOnly);
+    const pool = merged.filter((p) => !optimisticOnly(p));
+    merged = [...optimistic, ...seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`)];
+  } else {
+    const viewerUid = getViewerUid();
+    const isOwnViewerPost = (p) =>
+      optimisticOnly(p) || (viewerUid && p?.authorUid && String(p.authorUid) === viewerUid);
+    const pinned = merged.filter(isOwnViewerPost);
+    const pool = merged.filter((p) => !isOwnViewerPost(p));
+    merged = [...pinned, ...seededShuffleFeedPosts(pool, `${tabId}:${seedBucket}`)];
+  }
+  merged = merged.map((p) => ensureFeedPostHasMedia(p));
+  const q = statusFeedQuery.trim().toLowerCase();
+  if (q) {
+    const filtered = merged.filter((p) => feedMatchesQuery(p, q));
+    return filtered;
+  }
+  const pad = seededShuffleFeedPosts(statusFeedShowcasePosts(tabId, { target: 12 }), `${tabId}:pad:${seedBucket}`);
+  const out = merged.length ? merged : pad.length ? pad : feedPool.slice(0, 12);
+  return out.map((p) => ensureFeedPostHasMedia(p));
+}
+
+function seededShuffleFeedPosts(list, seedKey) {
+  const arr = [...(list || [])];
+  let h = 2166136261;
+  const sk = String(seedKey || 'feed');
+  for (let i = 0; i < sk.length; i++) {
+    h ^= sk.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    h ^= i;
+    h = Math.imul(h, 16777619);
+    const j = Math.abs(h) % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function getStatusTimelinePosts(tabId = activeFeedTab) {
+  try {
+    const merged = buildStatusFeedMerged(tabId);
+    if (merged.length) return merged;
+  } catch (err) {
+    console.warn('[Status] build feed failed', err);
+  }
+  const showcase = statusFeedShowcasePosts(tabId, { target: 12 });
+  if (showcase.length) return showcase;
+  return (Array.isArray(MOCK_FEED) ? MOCK_FEED : []).slice(0, 12);
 }
 
 function statusFeedEmptyMarkup({ error = '', loading = false, signedOut = false } = {}) {
@@ -362,12 +1264,62 @@ function statusFeedEmptyMarkup({ error = '', loading = false, signedOut = false 
   return `<p class="feed-empty-search">Nothing here yet. Tap <strong>Share an update on Status…</strong> to post your first update, or open <button type="button" class="link-inline" data-route-jump="discover">Discover</button> to follow businesses.</p>`;
 }
 
+function statusFeedSkeletonMarkup(count = 3) {
+  const card = () => `<article class="feed-card feed-card--ig feed-card--skeleton" aria-hidden="true">
+    <header class="feed-card-head"><span class="status-skel-avatar"></span><span class="status-skel-line status-skel-line--name"></span></header>
+    <div class="status-skel-media"></div>
+    <div class="status-skel-actions"><span></span><span></span><span></span></div>
+    <div class="status-skel-line status-skel-line--caption"></div>
+  </article>`;
+  return Array.from({ length: count }, card).join('');
+}
+
 function statusFeedHasSession() {
   return Boolean(window.SarahLive?.hasLiveSession?.() || window.SarahLive?.isSignedIn?.());
 }
 
-function ensureLiveStatusFeed() {
-  return;
+function patchLiveFeedAuthorAvatars(uid, photoURL) {
+  const id = String(uid || '').trim();
+  const url = String(photoURL || '').trim();
+  if (!id || !url || !liveStatusPosts?.length) return false;
+  const resolved = /^https?:\/\//i.test(url) ? url : resolveApiMediaUrl(url) || url;
+  let touched = false;
+  for (const p of liveStatusPosts) {
+    if (String(p.authorUid || '') !== id) continue;
+    if (p.avatar === resolved && p.authorPhotoUrl === url) continue;
+    p.avatar = resolved;
+    p.authorPhotoUrl = url;
+    touched = true;
+  }
+  return touched;
+}
+
+function hydrateFeedAuthorAvatars(posts) {
+  if (!window.SarahLive?.fetchPublicConsumerProfile || !posts?.length) return;
+  const need = new Set();
+  for (const p of posts) {
+    if (!isPersonFeedPost(p)) continue;
+    const uid = String(p.authorUid || '').trim();
+    if (!uid) continue;
+    const hasPhoto = String(p.avatar || p.authorPhotoUrl || feedAuthorAvatarByUid.get(uid) || '').trim();
+    if (!hasPhoto && !feedAuthorAvatarByUid.has(uid)) need.add(uid);
+  }
+  if (!need.size) return;
+  void Promise.all(
+    [...need].map(async (uid) => {
+      const res = await window.SarahLive.fetchPublicConsumerProfile(uid);
+      const profile = res.data?.profile ?? res.data?.data?.profile ?? null;
+      const fromPost = (profile?.posts || []).find((row) => row?.imageUrl)?.imageUrl;
+      const photoURL = String(profile?.photoURL || fromPost || '').trim();
+      feedAuthorAvatarByUid.set(uid, photoURL);
+      if (!photoURL) return;
+      patchLiveFeedAuthorAvatars(uid, photoURL);
+      patchFeedAuthorAvatarsInDom(uid, photoURL);
+    })
+  );
+}
+
+function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
   if (!window.SarahLive?.isLiveEnabled?.() || !window.SarahLive?.fetchStatusFeed) return;
   if (liveStatusFeedPromise) return;
   if (!statusFeedHasSession()) {
@@ -380,39 +1332,87 @@ function ensureLiveStatusFeed() {
     statusFeedLive.error = '';
     return;
   }
-  statusFeedLive.loading = true;
-  statusFeedLive.error = '';
-  if (parseLocationHash().route === 'status') renderHome();
-  liveStatusFeedPromise = window.SarahLive.fetchStatusFeed({ limit: 40 })
+  if (reset) {
+    liveStatusPosts = null;
+    statusFeedLive.nextOffset = null;
+    statusFeedLive.loaded = false;
+  } else if (!loadMore && liveStatusPosts === null) {
+    applyStatusFeedSessionCacheIfEmpty();
+  }
+  if (loadMore) {
+    if (statusFeedLive.nextOffset == null || statusFeedLive.loadingMore) return;
+    statusFeedLive.loadingMore = true;
+  } else {
+    statusFeedLive.loading = true;
+    statusFeedLive.error = '';
+  }
+  const offset = loadMore ? statusFeedLive.nextOffset || 0 : 0;
+  const fetchPromise = window.SarahLive.fetchStatusFeed({ limit: STATUS_FEED_PAGE_SIZE, offset });
+  liveStatusFeedPromise = fetchPromise
     .then((res) => {
       statusFeedLive.loading = false;
+      statusFeedLive.loadingMore = false;
       statusFeedLive.loaded = true;
       if (res.error) {
-        statusFeedLive.error = res.error || 'Request failed';
+        const hadPosts = Boolean(liveStatusPosts?.length);
+        const transient =
+          res.code === 'TIMEOUT' ||
+          /connection lost|server is slow|timed out|network error|taking longer/i.test(String(res.error || ''));
         if (res.status === 401 || res.code === 'UNAUTHORIZED') {
           resetLiveStatusFeedCache();
+          return;
         }
-        liveStatusPosts = null;
+        if (hadPosts && transient) {
+          statusFeedLive.error = '';
+          return;
+        }
+        statusFeedLive.error = res.error || 'Request failed';
+        if (!loadMore) liveStatusPosts = null;
         return;
       }
-      const posts = res.data?.posts ?? res.data?.data?.posts ?? [];
+      const payload = res.data?.data ?? res.data ?? {};
+      const posts = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.posts)
+          ? payload.posts
+          : Array.isArray(res.data?.posts)
+            ? res.data.posts
+            : [];
+      statusFeedLive.nextOffset =
+        payload.nextOffset != null ? payload.nextOffset : posts.length < STATUS_FEED_PAGE_SIZE ? null : offset + posts.length;
       syncFeedEngagementFromApiPosts(posts);
-      liveStatusPosts = posts.map(mapLiveStatusPost);
+      const mapped = posts.map(mapLiveStatusPost);
+      if (loadMore && liveStatusPosts?.length) {
+        const ids = new Set(liveStatusPosts.map((p) => p.id));
+        liveStatusPosts = [...liveStatusPosts, ...mapped.filter((p) => !ids.has(p.id))];
+      } else if (mapped.length) {
+        liveStatusPosts = mapped;
+      } else if (!liveStatusPosts?.length) {
+        liveStatusPosts = mapped;
+      }
       statusFeedLive.error = '';
+      saveStatusFeedSessionCache();
+      hydrateFeedAuthorAvatars(mapped);
       const route = parseLocationHash().route;
-      if (route === 'status' || route === 'home') renderHome();
-      else if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
+      if (route === 'status') renderStatusPage();
+      else if (route === 'profile') renderProfileStatusPosts();
     })
     .finally(() => {
       liveStatusFeedPromise = null;
       statusFeedLive.loading = false;
+      statusFeedLive.loadingMore = false;
+      const loader = document.getElementById('statusFeedLoadingMore');
+      loader?.classList.toggle('hidden', !statusFeedLive.loadingMore);
     });
 }
 
-function feedEngageButton(iconKey, label, postId, kind, active) {
+function feedEngageButton(iconKey, label, postId, kind, active, { iconOnly = false } = {}) {
   const icon = SARAH_ICONS[iconKey] || '';
   const activeClass = active ? ' is-active' : '';
-  const activeKind = kind === 'like' && active ? ' is-liked' : '';
+  const activeKind = kind === 'like' && active ? ' is-liked' : kind === 'save' && active ? ' is-saved' : '';
+  if (iconOnly) {
+    return `<button type="button" class="feed-engage-btn feed-engage-btn--icon${activeClass}${activeKind}" data-feed-engage="${escapeHtml(kind)}" data-post-id="${escapeHtml(postId)}" aria-label="${escapeHtml(label)}" aria-pressed="${active ? 'true' : 'false'}"><span class="feed-engage-icon" aria-hidden="true">${icon}</span></button>`;
+  }
   return `<button type="button" class="feed-engage-btn${activeClass}${activeKind}" data-feed-engage="${escapeHtml(kind)}" data-post-id="${escapeHtml(postId)}" aria-pressed="${active ? 'true' : 'false'}"><span class="feed-engage-icon" aria-hidden="true">${icon}</span><span class="feed-engage-label">${escapeHtml(label)}</span></button>`;
 }
 
@@ -421,6 +1421,8 @@ function findFeedItemById(postId) {
   if (live) return live;
   const user = getUserCreatedPosts().find((p) => p.id === postId);
   if (user) return user;
+  const mineRaw = (myConsumerStatusPostsCache || []).find((p) => p.postId === postId);
+  if (mineRaw) return mapLiveStatusPost(mineRaw);
   return MOCK_FEED.find((p) => p.id === postId) || null;
 }
 
@@ -433,15 +1435,32 @@ function patchFeedCardEngage(postId) {
     return;
   }
   const counts = feedEngagementCounts(item);
+  const likeLabel = counts.liked ? 'Unlike' : 'Like';
   const stats = card.querySelector('.feed-stats');
   if (stats) stats.outerHTML = renderFeedStatsRow(counts);
   const footer = card.querySelector('.feed-engage');
   if (footer) {
-    const likeLabel = counts.liked ? 'Liked' : 'Like';
-    footer.innerHTML = `${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked)}${feedEngageButton('iconComment', 'Comment', postId, 'comment', false)}${feedEngageButton('iconShare', 'Share', postId, 'share', false)}`;
+    const footerLike = counts.liked ? 'Liked' : 'Like';
+    footer.innerHTML = `${feedEngageButton('iconHeart', footerLike, postId, 'like', counts.liked)}${feedEngageButton('iconComment', 'Comment', postId, 'comment', false)}${feedEngageButton('iconShare', 'Share', postId, 'share', false)}`;
   }
   const commentsWrap = card.querySelector('.feed-comments');
   if (commentsWrap) commentsWrap.outerHTML = renderFeedCommentsSection(item, counts.comments, postId);
+  const igLikes = card.querySelector('.feed-ig-likes');
+  if (igLikes && counts.likes) {
+    igLikes.textContent = `${formatFeedStatCount(counts.likes)} likes`;
+  } else if (igLikes && !counts.likes) {
+    igLikes.remove();
+  }
+  const igViewComments = card.querySelector('.feed-ig-view-comments');
+  if (igViewComments && counts.comments) {
+    igViewComments.textContent = `View all ${formatFeedStatCount(counts.comments)} comments`;
+  }
+  const igFooter = card.querySelector('.feed-engage--ig');
+  if (igFooter) {
+    const commentLabel = counts.comments ? `${counts.comments} comments` : 'Comment';
+    const saveLabel = counts.saved ? 'Unsave' : 'Save';
+    igFooter.innerHTML = `${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked, { iconOnly: true })}${feedEngageButton('iconComment', commentLabel, postId, 'comment', false, { iconOnly: true })}${feedEngageButton('iconBookmark', saveLabel, postId, 'save', counts.saved, { iconOnly: true })}`;
+  }
   wireFeedEngageButtons(card);
 }
 
@@ -538,7 +1557,7 @@ function handleFeedEngageClick(btn) {
   }
   if (kind === 'comment') {
     blurActiveInput();
-    openFeedCommentSheet(postId);
+    void openFeedCommentSheet(postId);
     return;
   }
   if (kind === 'comment-like') {
@@ -547,13 +1566,25 @@ function handleFeedEngageClick(btn) {
     const key = `${postId}:${commentId}`;
     eng.commentLiked[key] = !eng.commentLiked[key];
     persistFeedEngagement();
-    patchFeedCardEngage(postId);
+    if (feedCommentTarget.postId === postId && !document.getElementById('feedCommentSheet')?.classList.contains('hidden')) {
+      renderFeedCommentsSheetList(postId);
+    } else {
+      patchFeedCardEngage(postId);
+    }
     return;
   }
   if (kind === 'comment-reply') {
     const parentId = btn.dataset.commentId;
     if (!parentId) return;
-    openFeedCommentSheet(postId, parentId);
+    const sheetOpen =
+      feedCommentTarget.postId === postId &&
+      !document.getElementById('feedCommentSheet')?.classList.contains('hidden');
+    if (sheetOpen) {
+      setFeedCommentReplyTarget(parentId, findFeedCommentAuthorName(postId, parentId));
+      document.getElementById('feedCommentInput')?.focus();
+    } else {
+      void openFeedCommentSheet(postId, parentId);
+    }
     return;
   }
   if (kind === 'share') {
@@ -573,13 +1604,30 @@ function handleFeedEngageClick(btn) {
     eng.saved[postId] = !eng.saved[postId];
     persistFeedEngagement();
     showProtoToast(eng.saved[postId] ? 'Saved to your list' : 'Removed from saved');
-    refreshFeedEngageSurfaces();
+    patchFeedCardEngage(postId);
   }
 }
 
 function profileImgOnError(fallback) {
-  const safe = escapeHtml(prototypeAsset(fallback || ''));
-  return `onerror="if(this.dataset.fb)return;this.dataset.fb=1;this.src='${safe}'"`;
+  const safe = escapeHtml(prototypeAsset(fallback || SARAH_AVATAR_SRC));
+  return `data-img-fallback="${safe}"`;
+}
+
+function bindProfileImgFallbacks() {
+  if (window.__profileImgFallbackBound) return;
+  window.__profileImgFallbackBound = true;
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      const fb = img.getAttribute('data-img-fallback');
+      if (!fb || img.dataset.fb) return;
+      img.dataset.fb = '1';
+      img.src = fb;
+    },
+    true
+  );
 }
 
 function formatFeedStatCount(n) {
@@ -716,46 +1764,98 @@ function renderFeedCommentsSection(item, totalComments, postId) {
 }
 
 /** Same card markup as Status timeline (`#feedList`). */
-function renderFeedCard(item) {
+function renderFeedCard(item, { instagram = true, feedIndex = 99, priorityLoad = false } = {}) {
   const sponsored = item.sponsored ? '<span class="feed-sponsored">Sponsored</span>' : '';
   const verified = item.verified ? verifiedBadge : '';
-  const avatarFallback =
-    (item.avatarKey && COMPANY_AVATARS?.[item.avatarKey]) ||
-    MOCK_PROFILE.avatarFallback ||
-    'assets/discover/green-haven-fallback.svg';
-  const avatarSrc = escapeHtml(prototypeAsset(resolveItemAvatar(item)));
+  const personPost = isPersonFeedPost(item);
+  const avatarFallback = personPost
+    ? SARAH_AVATAR_SRC
+    : (item.avatarKey && COMPANY_AVATARS?.[item.avatarKey]) ||
+      MOCK_PROFILE.avatarFallback ||
+      'assets/discover/green-haven-fallback.svg';
+  const avatarSrc = escapeHtml(resolveFeedPostAvatarSrc(item));
+  const eagerAvatar = priorityLoad || feedIndex < 48;
+  const avatarLoad = eagerAvatar ? 'eager' : 'lazy';
   const counts = feedEngagementCounts(item);
   const postId = item.id || `post-${escapeHtml(item.author)}-${escapeHtml(item.time)}`;
+  const authorUidAttr = item.authorUid ? ` data-author-uid="${escapeHtml(String(item.authorUid))}"` : '';
+  const moreBtn = `<button type="button" class="feed-card-more" data-feed-more="1" data-post-id="${escapeHtml(postId)}" aria-label="More options" aria-haspopup="dialog">⋯</button>`;
   const mediaSrc = item.video || item.image;
   let media = '';
+  const eagerMedia = priorityLoad || feedIndex < 48;
   if (item.video) {
-    media = `<div class="feed-media feed-media--video"><video src="${escapeHtml(prototypeAsset(item.video))}" controls playsinline preload="metadata"></video></div>`;
+    const videoSrc = escapeHtml(resolveFeedMediaSrc(item.video) || prototypeAsset(item.video));
+    const preload = eagerMedia ? 'auto' : 'metadata';
+    media = `<div class="feed-media feed-media--video"><video src="${videoSrc}" controls playsinline preload="${preload}"></video></div>`;
   } else if (item.image) {
-    media = `<div class="feed-media"><img src="${escapeHtml(prototypeAsset(item.image))}" alt="" loading="lazy" referrerpolicy="no-referrer" ${profileImgOnError(item.imageFallback || '')} /></div>`;
+    const imgSrc = escapeHtml(resolveFeedMediaSrc(item.image) || prototypeAsset(item.image));
+    const loadAttr = eagerMedia ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
+    media = `<div class="feed-media"><img src="${imgSrc}" alt="" ${loadAttr} decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(item.imageFallback || '')} /></div>`;
   }
   const bodyBlock = item.body
     ? `<p class="feed-card-body text-post">${escapeHtml(item.body)}</p>`
     : mediaSrc && !item.body
       ? ''
       : `<p class="feed-card-body text-post">${escapeHtml(item.body || '')}</p>`;
-  const likeLabel = counts.liked ? 'Liked' : 'Like';
-  return `
-      <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}">
+  const likeLabel = counts.liked ? 'Unlike' : 'Like';
+  const commentLabel = counts.comments ? `${counts.comments} comments` : 'Comment';
+  const saveLabel = counts.saved ? 'Unsave' : 'Save';
+  const timeMeta = instagram
+    ? escapeHtml(feedPostTimeUnderName(item))
+    : `${escapeHtml(item.time)}${item.authorType ? ` · ${escapeHtml(item.authorType)}` : ''}`;
+  const captionBlock =
+    item.body && (mediaSrc || instagram)
+      ? `<p class="feed-card-caption text-post"><strong>${escapeHtml(item.author)}</strong> ${escapeHtml(item.body)}</p>`
+      : bodyBlock && !mediaSrc
+        ? `<p class="feed-card-caption text-post"><strong>${escapeHtml(item.author)}</strong> ${escapeHtml(item.body || '')}</p>`
+        : '';
+  const likesLine =
+    instagram && counts.likes
+      ? `<p class="feed-ig-likes">${escapeHtml(formatFeedStatCount(counts.likes))} likes</p>`
+      : '';
+  const commentsLine =
+    instagram && counts.comments
+      ? `<button type="button" class="feed-ig-view-comments" data-feed-engage="comment" data-post-id="${escapeHtml(postId)}">View all ${escapeHtml(formatFeedStatCount(counts.comments))} comments</button>`
+      : '';
+  if (instagram) {
+    return `
+      <article class="feed-card feed-card--ig" data-feed-post-id="${escapeHtml(postId)}"${authorUidAttr}>
         <header class="feed-card-head">
-          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" ${profileImgOnError(avatarFallback)} />
+          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="${avatarLoad}" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
           <div class="feed-card-meta">
             <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
-            <div class="feed-card-time text-timestamp">${escapeHtml(item.time)}${item.authorType ? ` · ${escapeHtml(item.authorType)}` : ''}</div>
+            <div class="feed-card-time text-timestamp feed-card-time--under-name">${timeMeta}</div>
           </div>
-          <button type="button" class="feed-card-more" aria-label="More options">⋯</button>
+          ${moreBtn}
         </header>
-        ${bodyBlock}
+        ${media}
+        <footer class="feed-engage feed-engage--ig text-action">
+          ${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked, { iconOnly: true })}
+          ${feedEngageButton('iconComment', commentLabel, postId, 'comment', false, { iconOnly: true })}
+          ${feedEngageButton('iconBookmark', saveLabel, postId, 'save', counts.saved, { iconOnly: true })}
+        </footer>
+        ${likesLine}
+        ${captionBlock}
+        ${commentsLine}
+      </article>`;
+  }
+  return `
+      <article class="feed-card" data-feed-post-id="${escapeHtml(postId)}"${authorUidAttr}>
+        <header class="feed-card-head">
+          <img class="avatar avatar-sm feed-card-avatar" src="${avatarSrc}" alt="" width="40" height="40" loading="${avatarLoad}" decoding="async" referrerpolicy="no-referrer" ${profileImgOnError(avatarFallback)} />
+          <div class="feed-card-meta">
+            <div class="feed-card-author text-username">${escapeHtml(item.author)} ${verified} ${sponsored}</div>
+            <div class="feed-card-time text-timestamp feed-card-time--under-name">${timeMeta}</div>
+          </div>
+          ${moreBtn}
+        </header>
+        ${bodyBlock && !mediaSrc ? bodyBlock : ''}
         ${media}
         ${renderFeedStatsRow(counts)}
         <footer class="feed-engage text-action">
           ${feedEngageButton('iconHeart', likeLabel, postId, 'like', counts.liked)}
           ${feedEngageButton('iconComment', 'Comment', postId, 'comment', false)}
-          ${feedEngageButton('iconShare', 'Share', postId, 'share', false)}
+          ${feedEngageButton('iconBookmark', saveLabel, postId, 'save', counts.saved)}
         </footer>
         ${renderFeedCommentsSection(item, counts.comments, postId)}
       </article>`;
@@ -806,7 +1906,7 @@ function closeProtoSearchSheet() {
   sheet?.setAttribute('aria-hidden', 'true');
   if (activeSearchMode === 'feed') {
     statusFeedQuery = '';
-    if (parseLocationHash().route === 'status') renderHome();
+    if (parseLocationHash().route === 'status') renderStatusPage();
   }
 }
 
@@ -817,6 +1917,39 @@ function renderProtoSearchResults(query) {
 
   if (activeSearchMode === 'feed') {
     statusFeedQuery = q;
+    if (q.length >= 2 && window.SarahLive?.searchConsumers) {
+      void window.SarahLive.searchConsumers(q).then((res) => {
+        const users = res.data?.users ?? res.data?.data?.users ?? [];
+        const userBlock = users.length
+          ? `<div class="proto-search-users"><p class="proto-search-meta">People</p>${users
+              .map(
+                (u) => `<button type="button" class="proto-search-user" data-open-profile-uid="${escapeHtml(u.uid)}">
+              <span class="proto-search-chat-name">${escapeHtml(u.displayName || 'Member')}${u.platformVerified ? ` ${verifiedBadge}` : ''}</span>
+              <span class="proto-search-chat-preview">${escapeHtml(String(u.followerCount ?? 0))} followers</span>
+            </button>`
+              )
+              .join('')}</div>`
+          : '';
+        const hostNow = document.getElementById('protoSearchResults');
+        if (hostNow && activeSearchMode === 'feed') {
+          const postsHost = hostNow.querySelector('.proto-search-posts');
+          if (postsHost && userBlock) {
+            const existing = hostNow.querySelector('.proto-search-users');
+            if (existing) existing.remove();
+            hostNow.insertAdjacentHTML('afterbegin', userBlock);
+            hostNow.querySelectorAll('[data-open-profile-uid]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const uid = btn.getAttribute('data-open-profile-uid');
+                if (!uid) return;
+                closeProtoSearchSheet();
+                location.hash = `profile/u/${encodeURIComponent(uid)}`;
+                setRoute('profile');
+              });
+            });
+          }
+        }
+      });
+    }
     const userOnTab = getUserCreatedPosts().filter((p) => userPostVisibleOnFeedTab(p, activeFeedTab));
     const mockItems = MOCK_FEED.filter((p) => {
       if (activeFeedTab === 'for-you') return p.tab === 'for-you';
@@ -830,15 +1963,15 @@ function renderProtoSearchResults(query) {
     const all = [...userOnTab, ...display].filter((p) => feedMatchesQuery(p, q));
     if (!q) {
       host.innerHTML = '<p class="proto-search-hint">Type to filter your Status timeline.</p>';
-      if (parseLocationHash().route === 'status') renderHome();
+      if (parseLocationHash().route === 'status') renderStatusPage();
       return;
     }
     host.innerHTML = all.length
-      ? `<p class="proto-search-meta">${all.length} result${all.length === 1 ? '' : 's'}</p><div class="feed-list proto-search-feed">${all.map((p) => renderFeedCard(p)).join('')}</div>`
+      ? `<div class="proto-search-posts"><p class="proto-search-meta">${all.length} post result${all.length === 1 ? '' : 's'}</p><div class="feed-list proto-search-feed">${all.map((p) => renderFeedCard(p)).join('')}</div></div>`
       : '<p class="proto-search-empty">No posts match that search.</p>';
     const searchFeed = host.querySelector('.proto-search-feed');
     if (searchFeed) wireFeedEngageButtons(searchFeed);
-    if (parseLocationHash().route === 'status') renderHome();
+    if (parseLocationHash().route === 'status') renderStatusPage();
     return;
   }
 
@@ -934,6 +2067,10 @@ function scanNewLiveNotifications(items) {
     known.add(id);
     if (!announce || n.read) continue;
     const row = mapLiveNotifToRow(n);
+    if (row.kind === 'task') {
+      void tryOsPushAlert(row.title, row.body);
+      continue;
+    }
     void attentionForSubscriberNotif(row.kind, {
       id: row.id,
       title: row.title,
@@ -1115,6 +2252,7 @@ function classifyLiveNotif(n) {
   const ch = String(n.channel || '').toLowerCase();
   const type = String(n.type || '').toLowerCase();
   if (ch === 'announcements' || type.includes('announcement')) return 'announcement';
+  if (type.includes('task') || ch === 'tasks' || type === 'task_update') return 'task';
   if (type.includes('work') || ch === 'sarah_work') return 'work';
   if (type.includes('reminder') || ch === 'reminders' || ch === 'sarah_reminders') return 'reminder';
   if (type.includes('usage') || ch === 'sarah_usage' || type === 'usage_alert') return 'usage';
@@ -1158,9 +2296,23 @@ function handlePushPayload(payload = {}) {
   if (deepLink.startsWith('news') && typeof globalThis.setRoute === 'function') {
     globalThis.setRoute('news');
   }
+  if (deepLink.startsWith('tasks/')) {
+    const taskId = decodeURIComponent(deepLink.slice('tasks/'.length).split('/')[0] || '').trim();
+    if (taskId) void openSarahTaskFromDeepLink(taskId);
+  }
+  if (deepLink.startsWith('discover/')) {
+    const companyId = decodeURIComponent(deepLink.slice('discover/'.length).split('/')[0] || '').trim();
+    if (companyId) openDiscoverCompany(companyId);
+  }
+  const workSessionId = String(data.workSessionId || data.sessionId || '').trim();
+  if (workSessionId && typeof globalThis.setRoute === 'function') {
+    globalThis.setRoute(`chat-thread/${workSessionId}`);
+  }
   const kind =
     rawType === 'sarah_reminder' || rawType === 'reminders' || rawType.includes('reminder') || channel === 'reminders'
       ? 'reminder'
+      : rawType === 'sarah_task' || channel === 'tasks' || rawType.includes('task')
+        ? 'task'
       : rawType.includes('announcement') || channel === 'announcements'
         ? 'announcement'
         : rawType === 'sarah_usage' || rawType.includes('usage')
@@ -1168,7 +2320,9 @@ function handlePushPayload(payload = {}) {
           : 'notification';
   const prefs = { ...defaultSnaGlobalPrefs(), ...(loadSnaGlobalPrefs() || {}) };
   const org = data.orgName || data.organisationName || '';
-  if (kind === 'reminder' && prefs.reminders !== false) {
+  if (kind === 'task') {
+    void tryOsPushAlert(title, body);
+  } else if (kind === 'reminder' && prefs.reminders !== false) {
     void attentionForSubscriberNotif('reminder', { id, title, body: body || title, org });
   } else if (kind === 'announcement' && prefs.announcements !== false) {
     void attentionForSubscriberNotif('announcement', { id, title, body: body || title, org });
@@ -1199,10 +2353,13 @@ function mapLiveNotifToRow(n) {
   const org = n.organisation?.displayName || 'Organisation';
   const kind = classifyLiveNotif(n);
   const id = n.notificationId;
+  const logoUrl =
+    n.organisation?.logoUrl || n.organisation?.avatarUrl || n.organisation?.imageUrl || null;
   return {
     id,
     kind,
     org,
+    logoUrl,
     title: n.title || 'Update',
     body: n.body || '',
     createdAt: Date.parse(n.createdAt) || Date.now(),
@@ -1211,14 +2368,18 @@ function mapLiveNotifToRow(n) {
     live: true,
     viaPush: isPushStarred(id),
     actionLabel:
-      kind === 'work'
-        ? 'View report'
-        : kind === 'reminder'
-          ? 'Open reminder'
-          : kind === 'usage'
-            ? 'View plan'
-            : 'View details',
+      kind === 'task'
+        ? 'Open task'
+        : kind === 'work'
+          ? 'View report'
+          : kind === 'reminder'
+            ? 'Open reminder'
+            : kind === 'usage'
+              ? 'View plan'
+              : 'View details',
     threadId: n.workSessionId || null,
+    taskId: n.taskId || null,
+    deepLink: n.deepLink || null,
   };
 }
 
@@ -1275,6 +2436,29 @@ function inboxOrgInitial(org) {
   return t ? t.charAt(0).toUpperCase() : '?';
 }
 
+function inboxUsesSarahAvatar(n) {
+  const kind = String(n?.kind || '');
+  if (kind === 'work' || kind === 'reminder' || kind === 'usage') return true;
+  const org = String(n?.org || '').toLowerCase();
+  if (/personal sarah|^sarah\b|sarah work|sarah reminders|sarah news/i.test(org)) return true;
+  return false;
+}
+
+function inboxRowAvatarHtml(n) {
+  if (inboxUsesSarahAvatar(n)) {
+    return `<img class="sna-row-avatar sna-row-avatar--img sarah-brand-img" src="${escapeHtml(
+      prototypeAsset(SARAH_AVATAR_SRC)
+    )}" alt="" width="40" height="40" decoding="async" />`;
+  }
+  const logo = n.logoUrl || n.thumb;
+  if (logo) {
+    return `<img class="sna-row-avatar sna-row-avatar--img" src="${escapeHtml(
+      prototypeAsset(resolveListingMediaUrl(logo))
+    )}" alt="" width="40" height="40" ${profileImgOnError(MOCK_PROFILE.avatarFallback)} />`;
+  }
+  return `<span class="sna-row-avatar" aria-hidden="true">${escapeHtml(inboxOrgInitial(n.org))}</span>`;
+}
+
 function renderMyNotificationsPanel() {
   const host = document.getElementById('snaNotifList');
   if (!host) return;
@@ -1302,7 +2486,7 @@ function renderMyNotificationsPanel() {
       const badge = rowKindBadge(n);
       return `${groupHtml}
     <button type="button" class="sna-row ${n.unread ? 'is-unread' : ''}" data-sna-id="${escapeHtml(n.id)}" data-sna-kind="${escapeHtml(n.kind)}">
-      <span class="sna-row-avatar" aria-hidden="true">${escapeHtml(inboxOrgInitial(n.org))}</span>
+      ${inboxRowAvatarHtml(n)}
       <span class="sna-row-body">
         <span class="sna-row-org">${escapeHtml(n.org || '')}</span>
         <span class="sna-row-title">${escapeHtml(n.title || '')}</span>
@@ -1350,6 +2534,19 @@ function showNotificationDetail(row) {
     actionBtn.textContent = label;
     actionBtn.classList.toggle('hidden', false);
     actionBtn.onclick = async () => {
+      if (row.kind === 'task') {
+        const taskId =
+          row.taskId ||
+          (String(row.deepLink || '').toLowerCase().startsWith('tasks/')
+            ? row.deepLink.slice('tasks/'.length).split('/')[0]
+            : '');
+        if (taskId) {
+          hideNotificationDetail();
+          closeMsDrawer();
+          await openSarahTaskFromDeepLink(taskId);
+        }
+        return;
+      }
       if (isWork) {
         const sessionId = row.threadId || row.workSessionId;
         if (sessionId) await openWorkReport(sessionId);
@@ -1393,15 +2590,6 @@ async function openWorkReport(sessionId) {
     }
     let body = res.report?.markdown || res.report?.summary || 'Report ready.';
     const b = res.report?.budget;
-    if (b && typeof b === 'object') {
-      const est =
-        b.estimateMin != null && b.estimateMax != null
-          ? `${formatSarahCredits(b.estimateMin)}–${formatSarahCredits(b.estimateMax)}`
-          : '—';
-      const cap = b.capCredits != null ? formatSarahCredits(b.capCredits) : '—';
-      const used = formatSarahCredits(b.actualCredits ?? b.usedCredits ?? 0);
-      body += `\n\n---\n**Credits ·** estimate ${est} · fair-share cap ${cap} · used ${used}`;
-    }
     if (bodyEl) bodyEl.textContent = body;
     sheet?.classList.remove('hidden');
     sheet?.setAttribute('aria-hidden', 'false');
@@ -1424,6 +2612,16 @@ async function openInboxNotification(id, kind) {
     if (!res?.error && typeof res.unread === 'number') liveNotifs.unread = res.unread;
   }
   syncNotificationBadge();
+  if (row?.kind === 'task') {
+    const taskId =
+      row.taskId ||
+      (String(row.deepLink || '').toLowerCase().startsWith('tasks/') ? row.deepLink.slice('tasks/'.length).split('/')[0] : '');
+    if (taskId) {
+      closeMsDrawer();
+      void openSarahTaskFromDeepLink(taskId);
+      return;
+    }
+  }
   if (row) {
     if (row.live && kind === 'work') {
       const liveRow = liveNotifs.items.find((n) => n.notificationId === id);
@@ -1494,10 +2692,17 @@ async function syncSnaPrefsToServer(prefs) {
   }
 }
 
+let snaPrefsEndpointMissing = false;
+
 async function pullSnaPrefsFromServer() {
+  if (snaPrefsEndpointMissing) return;
   if (!personalSarahLiveActive() || !window.SarahLive?.fetchMyNotificationPreferences) return;
   try {
     const res = await window.SarahLive.fetchMyNotificationPreferences();
+    if (res.status === 404 || res.code === 'NOT_FOUND') {
+      snaPrefsEndpointMissing = true;
+      return;
+    }
     if (res.error || !res.prefs) return;
     const merged = { ...defaultSnaGlobalPrefs(), ...res.prefs };
     try {
@@ -1564,6 +2769,44 @@ function closeSnaPrefsSheet() {
   document.getElementById('snaPrefsSheet')?.setAttribute('aria-hidden', 'true');
 }
 
+function closeProfileAccountDetailSheet() {
+  const sheet = document.getElementById('profileAccountDetailSheet');
+  sheet?.classList.add('hidden');
+  sheet?.setAttribute('aria-hidden', 'true');
+  const primary = document.getElementById('profileAccountDetailPrimary');
+  if (primary) {
+    primary.classList.add('hidden');
+    primary.onclick = null;
+  }
+}
+
+/** Opens a lightweight settings detail sheet (profile account rows). */
+function openProfileAccountDetailSheet(title, bodyHtml, { primaryLabel, onPrimary } = {}) {
+  const sheet = document.getElementById('profileAccountDetailSheet');
+  const titleEl = document.getElementById('profileAccountDetailTitle');
+  const bodyEl = document.getElementById('profileAccountDetailBody');
+  const primary = document.getElementById('profileAccountDetailPrimary');
+  if (!sheet || !titleEl || !bodyEl) {
+    showProtoToast(String(title || 'Settings'));
+    return;
+  }
+  titleEl.textContent = title || 'Settings';
+  bodyEl.innerHTML = bodyHtml || '<p>Details for this section.</p>';
+  if (primary && primaryLabel && typeof onPrimary === 'function') {
+    primary.textContent = primaryLabel;
+    primary.classList.remove('hidden');
+    primary.onclick = () => {
+      onPrimary();
+      closeProfileAccountDetailSheet();
+    };
+  } else if (primary) {
+    primary.classList.add('hidden');
+    primary.onclick = null;
+  }
+  sheet.classList.remove('hidden');
+  sheet.setAttribute('aria-hidden', 'false');
+}
+
 function bindSnaPrefsUi() {
   if (window.__snaPrefsBound) return;
   window.__snaPrefsBound = true;
@@ -1572,6 +2815,9 @@ function bindSnaPrefsUi() {
       saveSnaGlobalPrefs(readSnaPrefsForm());
       closeSnaPrefsSheet();
     });
+  });
+  document.querySelectorAll('[data-proto-sheet-close="profile-account"]').forEach((el) => {
+    el.addEventListener('click', () => closeProfileAccountDetailSheet());
   });
   ['snaPrefOrgNotif', 'snaPrefAnnounce', 'snaPrefWork', 'snaPrefReminders', 'snaPrefUsage', 'snaPrefQuiet'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => saveSnaGlobalPrefs(readSnaPrefsForm()));
@@ -1592,15 +2838,27 @@ function bindSnaPrefsUi() {
   });
 }
 
-function tryOsPushAlert(title, body) {
+async function tryOsPushAlert(title, body) {
   const prefs = { ...defaultSnaGlobalPrefs(), ...(loadSnaGlobalPrefs() || {}) };
   if (prefs.quietHours) {
     const h = new Date().getHours();
     if (h >= 22 || h < 7) return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const payload = { body, tag: `sarah-${Date.now()}`, icon: '/assets/sarah-avatar.svg', badge: '/assets/sarah-avatar.svg' };
   try {
-    new Notification(title, { body, tag: `sarah-${Date.now()}` });
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg?.showNotification) {
+        await reg.showNotification(title, payload);
+        return;
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+  try {
+    new Notification(title, payload);
   } catch {
     /* ignore */
   }
@@ -1655,15 +2913,23 @@ function renderLiveNotifications(host) {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.liveNotifId;
       const item = liveNotifs.items.find((n) => n.notificationId === id);
-      if (!item || item.read) return;
-      item.read = true;
-      liveNotifs.unread = Math.max(0, liveNotifs.unread - 1);
-      btn.classList.remove('is-unread');
-      syncNotificationBadge();
-      const res = await window.SarahLive.markNotificationsRead({ ids: [id] });
-      if (!res.error && typeof res.unread === 'number') {
-        liveNotifs.unread = res.unread;
+      if (!item) return;
+      if (!item.read) {
+        item.read = true;
+        liveNotifs.unread = Math.max(0, liveNotifs.unread - 1);
+        btn.classList.remove('is-unread');
         syncNotificationBadge();
+        const res = await window.SarahLive.markNotificationsRead({ ids: [id] });
+        if (!res.error && typeof res.unread === 'number') {
+          liveNotifs.unread = res.unread;
+          syncNotificationBadge();
+        }
+      }
+      const dl = String(item.deepLink || '').toLowerCase();
+      const taskId = item.taskId || (dl.startsWith('tasks/') ? dl.slice('tasks/'.length).split('/')[0] : '');
+      if (taskId) {
+        closeProtoNotifSheet();
+        void openSarahTaskFromDeepLink(taskId);
       }
     });
   });
@@ -1733,6 +2999,9 @@ function bindProtoSearchAndNotif() {
     renderProtoSearchResults(e.target.value.trim().toLowerCase());
   });
 
+  bindChatsPanelTabsOnce();
+  initDiscoverHeroCarousel();
+
   const chatsTabSearchEl = document.getElementById('chatsTabSearchInput');
   chatsTabSearchEl?.addEventListener('input', () => {
     if (chatsTabSearchDebounceTimer) clearTimeout(chatsTabSearchDebounceTimer);
@@ -1772,6 +3041,7 @@ function bindProtoSearchAndNotif() {
         document.getElementById('workReportSheet')?.classList.add('hidden');
         document.getElementById('workReportSheet')?.setAttribute('aria-hidden', 'true');
       }
+      if (which === 'profile-account') closeProfileAccountDetailSheet();
     });
   });
 
@@ -1791,6 +3061,21 @@ function wireFeedEngageButtons(root) {
         console.warn('[Status] engage', err);
         showProtoToast('Could not complete that action. Try again.', { ms: 4000 });
       }
+    });
+  });
+  wireFeedMoreButtons(root);
+}
+
+function wireFeedMoreButtons(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-feed-more]').forEach((btn) => {
+    if (btn.dataset.moreWired === '1') return;
+    btn.dataset.moreWired = '1';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const postId = btn.dataset.postId || btn.closest('[data-feed-post-id]')?.dataset.feedPostId;
+      if (postId) openFeedPostMoreSheet(postId);
     });
   });
 }
@@ -1890,9 +3175,117 @@ const liveDiscover = {
   query: null,
   category: null,
   place: '',
+  savedScrollY: 0,
+  /** Scroll grid back to this card after closing company profile */
+  savedAnchorCompanyId: '',
   /** every live card seen this session, keyed by companyId (detail pages / chat headers survive new searches) */
   byId: new Map(),
 };
+
+const DISCOVER_LIST_CACHE_KEY = 'sarah.discover.listCache.v4';
+/** Bust immutable CDN cache when national-brand cover JPGs change. */
+const DISCOVER_BRAND_COVER_CACHE_BUST = '20251223-spencer-banners';
+const DISCOVER_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function getDiscoverScrollElement() {
+  return document.scrollingElement || document.documentElement;
+}
+
+function saveDiscoverListScrollState(companyId) {
+  liveDiscover.savedScrollY = getDiscoverScrollElement().scrollTop || 0;
+  liveDiscover.savedAnchorCompanyId = String(companyId || '').trim();
+}
+
+function restoreDiscoverListScrollState(gridHost) {
+  const anchorId = liveDiscover.savedAnchorCompanyId;
+  const scrollY = Number(liveDiscover.savedScrollY) || 0;
+  if (!anchorId && scrollY <= 0) return;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (anchorId && gridHost) {
+        const card = gridHost.querySelector(
+          `.discover-card[data-company-id="${CSS.escape(anchorId)}"]`
+        );
+        if (card) {
+          const top = card.getBoundingClientRect().top + getDiscoverScrollElement().scrollTop - 96;
+          getDiscoverScrollElement().scrollTop = Math.max(0, top);
+          liveDiscover.savedAnchorCompanyId = '';
+          liveDiscover.savedScrollY = 0;
+          return;
+        }
+      }
+      if (scrollY > 0) {
+        getDiscoverScrollElement().scrollTop = scrollY;
+      }
+      liveDiscover.savedAnchorCompanyId = '';
+      liveDiscover.savedScrollY = 0;
+    });
+  });
+}
+
+function readDiscoverListCache() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(DISCOVER_LIST_CACHE_KEY) || 'null');
+    if (!raw?.savedAt || Date.now() - raw.savedAt > DISCOVER_LIST_CACHE_TTL_MS) return null;
+    if (!Array.isArray(raw.companies) || !raw.companies.length) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function writeDiscoverListCache(companies, facets) {
+  try {
+    sessionStorage.setItem(
+      DISCOVER_LIST_CACHE_KEY,
+      JSON.stringify({
+        savedAt: Date.now(),
+        companies: (companies || []).slice(0, 80).map((c) => ({
+          id: c.id,
+          companyId: c.companyId,
+          snId: c.snId,
+          name: c.name,
+          image: c.image,
+          coverUrl: c.coverUrl,
+          gallery: c.gallery,
+          products: c.products,
+          rating: c.rating,
+          reviewCount: c.reviewCount,
+          followerCount: c.followerCount,
+          verified: c.verified,
+          categories: c.categories,
+          tags: c.tags,
+          categoryLabel: c.categoryLabel,
+          featured: c.featured,
+          live: c.live,
+        })),
+        facets: facets || [],
+      })
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+function hydrateDiscoverFromSessionCache() {
+  if (!discoverLiveActive() || liveDiscover.companies.length) return false;
+  const cached = readDiscoverListCache();
+  if (!cached) return false;
+  const cards = cached.companies.map((c) => {
+    const mapped = {
+      ...c,
+      id: c.id || c.companyId,
+      live: true,
+    };
+    mapped.image = pickDiscoverHeroImage(mapped);
+    return mapped;
+  });
+  liveDiscover.companies = cards;
+  liveDiscover.facets = cached.facets || [];
+  liveDiscover.loaded = true;
+  cards.forEach((c) => liveDiscover.byId.set(c.id, c));
+  return true;
+}
 let activeProfileSocialTab = 'photos';
 /** BP-01: 'posts' | 'about' for Business Profile public tab */
 let activeProfileBusinessSocialTab = 'posts';
@@ -1916,14 +3309,33 @@ const VIEWS = [
   'home',
   'news',
   'discover',
+  'status',
   'discover-company',
   'chats',
   'chat-thread',
   'profile',
 ];
-const NAV_ROUTES = ['home', 'news', 'discover', 'chats', 'profile'];
-const MY_SARAH_PANELS = ['home', 'tasks', 'knowledge', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
+const NAV_ROUTES = ['home', 'news', 'discover', 'status', 'chats', 'profile'];
+const MY_SARAH_PANELS = ['home', 'learning', 'tasks', 'knowledge', 'documents', 'organisations', 'wallet', 'pay', 'billing', 'notifications'];
 const SARAH_ROUTE_RESTORE_KEY = 'sarah.bootstrap-route.v1';
+const SARAH_HAD_SESSION_KEY = 'sarah.consumer.hadSession';
+const MK_LOCAL_REV_PREFIX = 'mk.localRev.';
+const MK_LOCKED_PREFIX = 'mk.locked.';
+const PSI_TTS_CACHE_MAX = 32;
+const psiTtsCache = new Map();
+const psiTtsInflight = new Map();
+let psiNarrationBound = false;
+let psiNarrationObjectUrl = '';
+/** Cancels in-flight chunked TTS when the user closes or starts another Listen. */
+let psiNarrationSession = 0;
+let psiNarrationSegmentUrls = [];
+let psiNarrationUrls = [];
+let psiNarrationUrlIndex = 0;
+let psiNarrationLastPlainText = '';
+let voxPronunciationBound = false;
+/** @type {Promise<{ audioBase64?: string, mimeType?: string, error?: string }>|null} */
+let psiNarrationPendingRest = null;
+const SARAH_PENDING_TASK_DEEPLINK_KEY = 'sarah.pending-task-deeplink.v1';
 
 const MW01_DEMO_STORAGE_KEY = 'sarah.prototype.myWallet.demo.v1';
 const SYP01_DEMO_STORAGE_KEY = 'sarah.prototype.sarahPay.demo.v1';
@@ -2147,8 +3559,14 @@ function loadSub01SubscribedIds() {
 function sub01RefreshSurfaces() {
   const { route, msPanel } = parseLocationHash();
   if (route === 'discover') renderDiscover();
-  const companyId = route === 'discover-company' ? parseLocationHash().companyId : null;
-  if (route === 'discover-company' && companyId) renderCompanyDetail(companyId);
+  if (route === 'discover-company') {
+    const { companyId, companySub, reviewId, productId } = parseLocationHash();
+    if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
+    else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
+    else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+    else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
+    else if (companyId) void renderCompanyDetail(companyId);
+  }
   if (route === 'home' && msPanel === 'organisations') renderMyOrganisationsPanel();
   if (route === 'home' && msPanel === 'wallet') renderMyWalletPanel();
   if (route === 'home' && msPanel === 'pay') renderSarahPayPanel();
@@ -2342,6 +3760,17 @@ function parseHomeSubRoute(raw) {
   if (legacy === 'knowledge' || legacy === 'home/knowledge') {
     return { route: 'home', msPanel: 'knowledge', knowledgeCategory: null };
   }
+  if (legacy.startsWith('home/tasks/open/')) {
+    const taskId = decodeURIComponent(legacy.slice('home/tasks/open/'.length).split('/')[0] || '').trim();
+    if (taskId) {
+      try {
+        sessionStorage.setItem(SARAH_PENDING_TASK_DEEPLINK_KEY, taskId);
+      } catch {
+        /* ignore */
+      }
+    }
+    return { route: 'home', msPanel: 'tasks' };
+  }
   if (legacy === 'home/tasks' || legacy === 'home/work' || legacy === 'my-sarah/tasks' || legacy === 'my-sarah/work') {
     return { route: 'home', msPanel: 'tasks' };
   }
@@ -2360,7 +3789,6 @@ function parseHomeSubRoute(raw) {
 
 function parseLocationHash() {
   let raw = (location.hash || '#welcome').replace(/^#/, '') || 'welcome';
-  if (raw === 'status' || raw.startsWith('status/')) raw = 'home';
   const homeRoute = parseHomeSubRoute(raw);
   if (homeRoute) return homeRoute;
   if (raw === 'knowledge') {
@@ -2370,9 +3798,30 @@ function parseLocationHash() {
     return { route: 'home', msPanel: 'notifications' };
   }
   if (raw.startsWith('discover/')) {
-    const companyId = raw.slice('discover/'.length);
+    const parts = raw.slice('discover/'.length).split('/').filter(Boolean);
+    const companyId = parts[0] ? decodeURIComponent(parts[0]) : '';
     if (companyId) {
-      return { route: 'discover-company', msPanel: 'home', companyId };
+      const sub = parts[1] || '';
+      let companySub = 'profile';
+      let reviewId = null;
+      let productId = null;
+      if (sub === 'reviews') {
+        companySub = parts[2] ? 'review' : 'reviews';
+        reviewId = parts[2] ? decodeURIComponent(parts[2]) : null;
+      } else if (sub === 'gallery') {
+        companySub = 'gallery';
+      } else if (sub === 'product' && parts[2]) {
+        companySub = 'product';
+        productId = decodeURIComponent(parts[2]);
+      }
+      return {
+        route: 'discover-company',
+        msPanel: 'home',
+        companyId,
+        companySub,
+        reviewId,
+        productId: productId || null,
+      };
     }
   }
   if (raw === 'profile/account') {
@@ -2388,10 +3837,50 @@ function parseLocationHash() {
     return { route: 'profile', msPanel: 'home', companyId: null, profileKind: 'business', profilePanel };
   }
   if (raw === 'profile') {
-    return { route: 'profile', msPanel: 'home', companyId: null, profileKind: loadStoredProfileKind(), profilePanel: 'public' };
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: loadStoredProfileKind(),
+      profilePanel: 'public',
+      profileViewUid: null,
+    };
+  }
+  if (raw.startsWith('profile/h/')) {
+    const profileViewHandle = decodeURIComponent(raw.slice('profile/h/'.length).split('/')[0] || '')
+      .trim()
+      .toLowerCase();
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: 'persona',
+      profilePanel: 'public',
+      profileViewUid: null,
+      profileViewHandle: profileViewHandle || null,
+    };
+  }
+  if (raw.startsWith('profile/u/')) {
+    const profileViewUid = decodeURIComponent(raw.slice('profile/u/'.length).split('/')[0] || '').trim();
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: 'persona',
+      profilePanel: 'public',
+      profileViewUid: profileViewUid || null,
+      profileViewHandle: null,
+    };
   }
   if (raw.startsWith('profile/') && !raw.startsWith('profile/business')) {
-    return { route: 'profile', msPanel: 'home', companyId: null, profileKind: 'persona', profilePanel: 'public' };
+    return {
+      route: 'profile',
+      msPanel: 'home',
+      companyId: null,
+      profileKind: 'persona',
+      profilePanel: 'public',
+      profileViewUid: null,
+    };
   }
   if (raw.startsWith('chat-thread/')) {
     const personalThreadId = decodeURIComponent(raw.slice('chat-thread/'.length)).trim();
@@ -2423,6 +3912,550 @@ function escapeHtml(s) {
     .replace(/>/g, '&gt;');
 }
 
+const PSI_TTS_SPEAK_MAX_CHARS = 2200;
+/** Only split long replies — shorter text uses one round-trip. */
+const PSI_TTS_CHUNK_WHEN_LONGER = 280;
+/** Prefer ending the lead on a sentence break after at least this many chars. */
+const PSI_TTS_LEAD_MIN_CHARS = 72;
+/** Smaller lead = faster first audio (second chunk covers the rest). */
+const PSI_TTS_LEAD_MAX_CHARS = 360;
+
+function psiTtsSpeakText(text) {
+  return String(text || '').trim().slice(0, PSI_TTS_SPEAK_MAX_CHARS);
+}
+
+function psiTtsCacheKey(text) {
+  return psiTtsSpeakText(text).slice(0, 512);
+}
+
+/**
+ * First chunk is sized for a fast TTS response; remainder plays when ready (queued).
+ * @returns {string[]}
+ */
+function psiTtsSplitChunks(text) {
+  const clean = psiTtsSpeakText(text);
+  if (clean.length <= PSI_TTS_CHUNK_WHEN_LONGER) return [clean];
+
+  const breakpoints = [];
+  const re = /[.!?…]["')\]]*\s+|\n{2,}/g;
+  let m;
+  while ((m = re.exec(clean)) !== null) {
+    const end = m.index + m[0].length;
+    if (end >= PSI_TTS_LEAD_MIN_CHARS) breakpoints.push(end);
+    if (end >= PSI_TTS_LEAD_MAX_CHARS) break;
+  }
+
+  let splitAt = -1;
+  for (const bp of breakpoints) {
+    if (bp <= PSI_TTS_LEAD_MAX_CHARS) splitAt = bp;
+    else break;
+  }
+  if (splitAt < 0) {
+    const slice = clean.slice(0, PSI_TTS_LEAD_MAX_CHARS);
+    const lastSpace = slice.lastIndexOf(' ');
+    splitAt =
+      lastSpace >= PSI_TTS_LEAD_MIN_CHARS ? lastSpace + 1 : Math.min(PSI_TTS_LEAD_MAX_CHARS, clean.length);
+  }
+
+  const lead = clean.slice(0, splitAt).trim();
+  const rest = clean.slice(splitAt).trim();
+  if (!rest || lead.length < 40) return [clean];
+  return [lead, rest];
+}
+
+function rememberPsiTtsCache(key, payload) {
+  if (!key || !payload?.audioBase64) return;
+  if (psiTtsCache.size >= PSI_TTS_CACHE_MAX) {
+    const first = psiTtsCache.keys().next().value;
+    psiTtsCache.delete(first);
+  }
+  psiTtsCache.set(key, payload);
+}
+
+async function fetchPersonalSarahSpeech(text, { useCache = true } = {}) {
+  const clean = psiTtsSpeakText(text);
+  if (!clean || !window.SarahLive?.speakPersonalSarahText) {
+    return { error: 'Sign in to use Listen.' };
+  }
+  const key = psiTtsCacheKey(clean);
+  if (useCache && psiTtsCache.has(key)) {
+    return { ...psiTtsCache.get(key), cached: true };
+  }
+  if (useCache && psiTtsInflight.has(key)) {
+    return psiTtsInflight.get(key);
+  }
+  const run = (async () => {
+    const res = await window.SarahLive.speakPersonalSarahText(clean);
+    if (!res.error && res.audioBase64) rememberPsiTtsCache(key, res);
+    return res;
+  })();
+  psiTtsInflight.set(key, run);
+  try {
+    return await run;
+  } finally {
+    psiTtsInflight.delete(key);
+  }
+}
+
+function psiTtsAudioObjectUrl(res) {
+  if (!res?.audioBase64) return '';
+  const mime = res.mimeType || 'audio/mpeg';
+  const bin = atob(res.audioBase64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
+function psiNarrationReleaseAudioUrls() {
+  for (const url of psiNarrationSegmentUrls) URL.revokeObjectURL(url);
+  psiNarrationSegmentUrls = [];
+  psiNarrationUrls = [];
+  psiNarrationUrlIndex = 0;
+  psiNarrationPendingRest = null;
+  if (psiNarrationObjectUrl) {
+    URL.revokeObjectURL(psiNarrationObjectUrl);
+    psiNarrationObjectUrl = '';
+  }
+}
+
+function psiNarrationHideOverlay() {
+  const overlay = document.getElementById('psiNarrationOverlay');
+  const audio = document.getElementById('psiNarrationAudio');
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute('src');
+  }
+  psiNarrationReleaseAudioUrls();
+  overlay?.classList.remove('is-speaking');
+  document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
+  setPsiNarrationPreparing(false);
+  overlay?.classList.add('hidden');
+  overlay?.setAttribute('aria-hidden', 'true');
+  document.getElementById('psiNarrationLoading')?.classList.add('hidden');
+}
+
+function psiNarrationAbort() {
+  psiNarrationSession += 1;
+  psiNarrationPendingRest = null;
+  psiNarrationHideOverlay();
+}
+
+function psiNarrationPlaySegmentAt(index) {
+  const audio = document.getElementById('psiNarrationAudio');
+  if (!audio) return Promise.resolve();
+  const url = psiNarrationUrls[index];
+  if (!url) return Promise.resolve();
+  psiNarrationUrlIndex = index;
+  if (index === 0) {
+    const fill = document.getElementById('psiNarrationProgress');
+    const elapsedEl = document.getElementById('psiNarrationElapsed');
+    if (fill) fill.style.width = '0%';
+    if (elapsedEl) elapsedEl.textContent = '0:00';
+  }
+  audio.src = url;
+  audio.load();
+  return audio.play();
+}
+
+async function psiNarrationAdvanceOrWait(sessionId) {
+  if (sessionId !== psiNarrationSession) return;
+  const next = psiNarrationUrlIndex + 1;
+  if (next < psiNarrationUrls.length) {
+    try {
+      await psiNarrationPlaySegmentAt(next);
+    } catch {
+      showProtoToast('Tap play to continue listening.');
+    }
+    return;
+  }
+  if (psiNarrationPendingRest) {
+    setPsiNarrationPreparing(true);
+    const restRes = await psiNarrationPendingRest;
+    setPsiNarrationPreparing(false);
+    if (sessionId !== psiNarrationSession) return;
+    if (restRes?.audioBase64) {
+      const restUrl = psiTtsAudioObjectUrl(restRes);
+      psiNarrationSegmentUrls.push(restUrl);
+      psiNarrationUrls.push(restUrl);
+      psiNarrationPendingRest = null;
+      try {
+        await psiNarrationPlaySegmentAt(next);
+      } catch {
+        showProtoToast('Tap play to continue listening.');
+      }
+      return;
+    }
+  }
+  psiNarrationHideOverlay();
+}
+
+function beginPsiNarrationPlayback(urls) {
+  psiNarrationReleaseAudioUrls();
+  psiNarrationUrls = urls.filter(Boolean);
+  psiNarrationSegmentUrls = [...psiNarrationUrls];
+  psiNarrationUrlIndex = 0;
+  document.getElementById('psiNarrationLoading')?.classList.add('hidden');
+  setPsiNarrationPreparing(false);
+  return psiNarrationPlaySegmentAt(0);
+}
+
+function applyPsiNarrationAudioPayload(res) {
+  const audio = document.getElementById('psiNarrationAudio');
+  if (!audio || !res?.audioBase64) return false;
+  psiNarrationReleaseAudioUrls();
+  const url = psiTtsAudioObjectUrl(res);
+  psiNarrationObjectUrl = url;
+  psiNarrationSegmentUrls.push(url);
+  psiNarrationUrls = [url];
+  psiNarrationUrlIndex = 0;
+  audio.src = url;
+  audio.load();
+  return true;
+}
+
+function psiFormatAudioTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function setPsiNarrationPreparing(preparing) {
+  const on = Boolean(preparing);
+  document.getElementById('psiNarrationOverlay')?.classList.toggle('is-preparing', on);
+  document.getElementById('psiNarrationAvatarStage')?.classList.toggle('is-preparing', on);
+}
+
+function closeVoxPronunciationSheet() {
+  const sheet = document.getElementById('voxPronunciationSheet');
+  if (!sheet) return;
+  sheet.classList.add('hidden');
+  sheet.setAttribute('aria-hidden', 'true');
+}
+
+function guessVoxWordFromText(text) {
+  const m = String(text || '').match(/\b[A-Z][a-z]{3,}\b/);
+  return m ? m[0] : '';
+}
+
+async function openVoxPronunciationSheet(contextText = '') {
+  bindVoxPronunciationSheetOnce();
+  const sheet = document.getElementById('voxPronunciationSheet');
+  const wordEl = document.getElementById('voxPronunciationWord');
+  const speakEl = document.getElementById('voxPronunciationSpeak');
+  if (!sheet || !wordEl || !speakEl) return;
+  const guess = guessVoxWordFromText(contextText || psiNarrationLastPlainText);
+  if (guess && !wordEl.value.trim()) wordEl.value = guess;
+  sheet.classList.remove('hidden');
+  sheet.setAttribute('aria-hidden', 'false');
+  if (window.VoxPronunciation?.loadPrefs) {
+    await window.VoxPronunciation.loadPrefs();
+  }
+}
+
+function bindVoxPronunciationSheetOnce() {
+  if (voxPronunciationBound) return;
+  voxPronunciationBound = true;
+  document.getElementById('voxPronunciationClose')?.addEventListener('click', closeVoxPronunciationSheet);
+  document.getElementById('voxPronunciationBackdrop')?.addEventListener('click', closeVoxPronunciationSheet);
+  document.getElementById('voxPronunciationSave')?.addEventListener('click', async () => {
+    const word = document.getElementById('voxPronunciationWord')?.value?.trim();
+    const speakForm = document.getElementById('voxPronunciationSpeak')?.value?.trim();
+    if (!word || !speakForm) {
+      showProtoToast('Enter the word and how to say it.');
+      return;
+    }
+    const save = window.VoxPronunciation?.saveOverride
+      ? () => window.VoxPronunciation.saveOverride(word, speakForm)
+      : () => window.SarahLive?.saveVoxPronunciationOverride?.({ word, speakForm });
+    const res = await save();
+    if (res?.error) {
+      showProtoToast(res.error);
+      return;
+    }
+    psiTtsCache.clear();
+    window.VoxPronunciation?.invalidateCache?.();
+    showProtoToast('Saved — tap Listen again to hear it.');
+    closeVoxPronunciationSheet();
+  });
+  const preview = async () => {
+    const text = document.getElementById('voxPronunciationWord')?.value?.trim();
+    const el = document.getElementById('voxPronunciationPreview');
+    if (!text || !el || !window.SarahLive?.previewVoxSpeechText) return;
+    const res = await window.SarahLive.previewVoxSpeechText(`Hello ${text}.`);
+    if (res?.prepared?.speak) {
+      el.hidden = false;
+      el.textContent = res.prepared.speak;
+    }
+  };
+  document.getElementById('voxPronunciationWord')?.addEventListener('blur', () => void preview());
+}
+
+function bindPsiNarrationOverlayOnce() {
+  if (psiNarrationBound) return;
+  psiNarrationBound = true;
+  const overlay = document.getElementById('psiNarrationOverlay');
+  const audio = document.getElementById('psiNarrationAudio');
+  const closeBtn = document.getElementById('psiNarrationClose');
+  const playBtn = document.getElementById('psiNarrationPlayPause');
+  const fill = document.getElementById('psiNarrationProgress');
+  const elapsedEl = document.getElementById('psiNarrationElapsed');
+  const durationEl = document.getElementById('psiNarrationDuration');
+  const loadingEl = document.getElementById('psiNarrationLoading');
+  closeBtn?.addEventListener('click', () => psiNarrationAbort());
+  overlay?.addEventListener('click', (e) => {
+    if (e.target === overlay) psiNarrationAbort();
+  });
+  playBtn?.addEventListener('click', () => {
+    if (!audio?.src) return;
+    if (audio.paused) void audio.play();
+    else audio.pause();
+  });
+  audio?.addEventListener('play', () => {
+    if (playBtn) playBtn.textContent = '❚❚';
+    overlay?.classList.add('is-speaking');
+    document.getElementById('psiNarrationAvatarStage')?.classList.add('is-speaking');
+  });
+  audio?.addEventListener('pause', () => {
+    if (playBtn) playBtn.textContent = '▶';
+    overlay?.classList.remove('is-speaking');
+    document.getElementById('psiNarrationAvatarStage')?.classList.remove('is-speaking');
+  });
+  audio?.addEventListener('timeupdate', () => {
+    if (fill && audio.duration) {
+      fill.style.width = `${Math.min(100, (audio.currentTime / audio.duration) * 100)}%`;
+    }
+    if (elapsedEl) elapsedEl.textContent = psiFormatAudioTime(audio.currentTime);
+  });
+  audio?.addEventListener('loadedmetadata', () => {
+    if (durationEl) durationEl.textContent = psiFormatAudioTime(audio.duration);
+    loadingEl?.classList.add('hidden');
+    setPsiNarrationPreparing(false);
+  });
+  audio?.addEventListener('ended', () => {
+    void psiNarrationAdvanceOrWait(psiNarrationSession);
+  });
+  document.getElementById('psiNarrationFixPronunciation')?.addEventListener('click', () => {
+    void openVoxPronunciationSheet(psiNarrationLastPlainText);
+  });
+}
+
+async function openPsiNarrationPlayer(text, { prefetchOnly = false } = {}) {
+  bindPsiNarrationOverlayOnce();
+  psiNarrationLastPlainText = String(text || '').trim();
+  const overlay = document.getElementById('psiNarrationOverlay');
+  const audio = document.getElementById('psiNarrationAudio');
+  const loadingEl = document.getElementById('psiNarrationLoading');
+  const fill = document.getElementById('psiNarrationProgress');
+  const playBtn = document.getElementById('psiNarrationPlayPause');
+  const durationEl = document.getElementById('psiNarrationDuration');
+  const elapsedEl = document.getElementById('psiNarrationElapsed');
+  if (!overlay || !audio) return { error: 'Player unavailable' };
+
+  const clean = psiTtsSpeakText(text);
+  const fullKey = psiTtsCacheKey(clean);
+  const chunks = psiTtsSplitChunks(text);
+  const chunksCached =
+    chunks.length > 1 && chunks.every((c) => psiTtsCache.has(psiTtsCacheKey(c)));
+
+  const showPlayer = () => {
+    overlay.classList.remove('hidden');
+    overlay.setAttribute('aria-hidden', 'false');
+    if (fill) fill.style.width = '0%';
+    if (elapsedEl) elapsedEl.textContent = '0:00';
+    if (durationEl) durationEl.textContent = '0:00';
+    if (playBtn) playBtn.textContent = '▶';
+  };
+
+  const playOrToast = async () => {
+    try {
+      await audio.play();
+    } catch {
+      showProtoToast('Tap play to start listening.');
+    }
+  };
+
+  let res = psiTtsCache.get(fullKey);
+
+  if (!prefetchOnly) {
+    psiNarrationSession += 1;
+    const sessionId = psiNarrationSession;
+    showPlayer();
+
+    if (res?.audioBase64) {
+      loadingEl?.classList.add('hidden');
+      setPsiNarrationPreparing(false);
+      applyPsiNarrationAudioPayload(res);
+      await playOrToast();
+      return res;
+    }
+
+    if (chunksCached) {
+      const urls = chunks.map((c) => psiTtsAudioObjectUrl(psiTtsCache.get(psiTtsCacheKey(c))));
+      try {
+        await beginPsiNarrationPlayback(urls);
+      } catch {
+        showProtoToast('Tap play to start listening.');
+      }
+      return { chunked: true, cached: true };
+    }
+
+    if (chunks.length > 1) {
+      loadingEl?.classList.remove('hidden');
+      setPsiNarrationPreparing(true);
+
+      const leadRes = await fetchPersonalSarahSpeech(chunks[0]);
+      if (sessionId !== psiNarrationSession) return leadRes;
+      if (leadRes.error) {
+        setPsiNarrationPreparing(false);
+        overlay.classList.add('hidden');
+        showProtoToast(leadRes.error);
+        return leadRes;
+      }
+
+      const restFetch = fetchPersonalSarahSpeech(chunks[1]);
+      psiNarrationPendingRest = restFetch;
+      void restFetch.then((restRes) => {
+        if (sessionId !== psiNarrationSession) return;
+        if (restRes?.audioBase64 && psiNarrationUrls.length === 1) {
+          const restUrl = psiTtsAudioObjectUrl(restRes);
+          psiNarrationSegmentUrls.push(restUrl);
+          psiNarrationUrls.push(restUrl);
+        }
+        if (psiNarrationPendingRest === restFetch) psiNarrationPendingRest = null;
+      });
+
+      const leadUrl = psiTtsAudioObjectUrl(leadRes);
+      psiNarrationReleaseAudioUrls();
+      psiNarrationUrls = [leadUrl];
+      psiNarrationSegmentUrls = [leadUrl];
+      psiNarrationUrlIndex = 0;
+      audio.src = leadUrl;
+      audio.load();
+      loadingEl?.classList.add('hidden');
+      setPsiNarrationPreparing(false);
+      await playOrToast();
+      return leadRes;
+    }
+
+    loadingEl?.classList.remove('hidden');
+    setPsiNarrationPreparing(true);
+  } else if (chunks.length > 1) {
+    void fetchPersonalSarahSpeech(chunks[0], { useCache: true });
+    void fetchPersonalSarahSpeech(chunks[1], { useCache: true });
+    return { prefetch: true, chunked: true };
+  }
+
+  res = await fetchPersonalSarahSpeech(text);
+  if (res.error) {
+    if (!prefetchOnly) {
+      setPsiNarrationPreparing(false);
+      overlay.classList.add('hidden');
+      showProtoToast(res.error);
+    }
+    return res;
+  }
+  applyPsiNarrationAudioPayload(res);
+  if (!prefetchOnly) {
+    loadingEl?.classList.add('hidden');
+    setPsiNarrationPreparing(false);
+    await playOrToast();
+  }
+  return res;
+}
+
+function prefetchPersonalSarahSpeech(text) {
+  void openPsiNarrationPlayer(text, { prefetchOnly: true });
+}
+
+function flagLatestAssistantVoiceDelivery(messages) {
+  const list = Array.isArray(messages) ? [...messages] : [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const m = list[i];
+    if (m.role !== 'assistant' || m.thinking) continue;
+    if (m.authorKind === 'human' || m.source === 'human') break;
+    const md = String(m.markdown ?? m.content ?? '').trim();
+    if (md.length < 12 || m.retryable || /^\*\*(Could not reach Sarah|Daily chat limit|AI credits)/i.test(md)) {
+      break;
+    }
+    if (!m.deliveryMode) {
+      list[i] = { ...m, deliveryChoice: true };
+      prefetchPersonalSarahSpeech(md);
+    }
+    break;
+  }
+  return list;
+}
+
+function userMessageHasAudioAttachment(attachments) {
+  return (
+    Array.isArray(attachments) &&
+    attachments.some((a) => {
+      const mime = String(a?.mimeType || a?.type || '').toLowerCase();
+      const kind = String(a?.kind || '').toLowerCase();
+      const url = String(a?.url || a?.src || '').toLowerCase();
+      const name = String(a?.name || a?.fileName || '').toLowerCase();
+      if (mime.startsWith('audio/') || kind === 'audio') return true;
+      return /\.(webm|ogg|m4a|mp3|wav|opus)(\?|$)/.test(url) || /\.(webm|ogg|m4a|mp3|wav)(\?|$)/.test(name);
+    })
+  );
+}
+
+function isVoiceNoteTranscriptContent(content) {
+  return /^\[Voice note\]/i.test(String(content || '').trim());
+}
+
+function sanitizeUserMessageContentForDisplay(content, attachments) {
+  if (userMessageHasAudioAttachment(attachments)) return '';
+  if (isVoiceNoteTranscriptContent(content)) return '';
+  return content;
+}
+
+function applyCompanySarahSendResult(companyId, res) {
+  const rt = getSarahRuntime();
+  const thread = rt.threads[companyId];
+  if (!thread) return;
+  const payload = res?.data || {};
+  if (payload.messages?.length) {
+    thread.messages = flagLatestAssistantVoiceDelivery(mapApiMessagesToThread(payload.messages));
+    const last = thread.messages[thread.messages.length - 1];
+    if (last?.role === 'assistant') {
+      const md = String(last.markdown ?? last.content ?? '').trim();
+      if (md.length > 12) prefetchPersonalSarahSpeech(md);
+    }
+    return;
+  }
+  if (payload.reply) {
+    thread.messages = flagLatestAssistantVoiceDelivery([
+      ...thread.messages,
+      {
+        role: 'assistant',
+        markdown: payload.reply,
+        content: payload.reply,
+      },
+    ]);
+    return;
+  }
+  if (payload.humanActive) {
+    thread.messages.push({
+      role: 'assistant',
+      markdown:
+        '**A team member will take over** — Sarah has paused auto-replies while your school staff respond.',
+      deliveryMode: 'read',
+      deliveryChoice: false,
+    });
+  }
+}
+
+function setPersonalMessageDeliveryMode(threadId, messageIndex, mode) {
+  const rt = getSarahRuntime();
+  const thread = rt.threads[threadId];
+  const msg = thread?.messages?.[messageIndex];
+  if (!msg) return;
+  msg.deliveryMode = mode;
+  if (mode === 'listen') void openPsiNarrationPlayer(msg.markdown || msg.content || '');
+}
+
 function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
   const fmt = window.SARAH_THREAD_FORMAT;
   if (message.thinking) {
@@ -2437,29 +4470,63 @@ function renderThreadMessageMarkup(message, isPersonal, ctx = null) {
     </article>`;
   }
   if (message.role === 'user') {
+    const displayUser = {
+      ...message,
+      content: sanitizeUserMessageContentForDisplay(message.content, message.attachments),
+    };
     const userHtml = fmt?.formatUserMessage
-      ? fmt.formatUserMessage(message)
-      : escapeHtml(message.content || '');
+      ? fmt.formatUserMessage(displayUser)
+      : escapeHtml(displayUser.content || '');
     return `<article class="thread-turn thread-turn--user">
       <div class="thread-msg thread-msg--user">${userHtml}</div>
     </article>`;
   }
   const proseKind = isPersonal ? 'thread-prose--personal' : 'thread-prose--company';
-  const body = fmt ? fmt.renderAssistantContent(message) : escapeHtml(message.content || message.markdown || '');
+  const rawMarkdown = message.markdown != null ? message.markdown : message.content || '';
+  const companySarahLive = !isPersonal && ctx?.kind === 'company' && Boolean(ctx?.api);
+  const voiceReplyUx = isPersonal || companySarahLive;
+  const needsDeliveryChoice =
+    voiceReplyUx &&
+    message.deliveryChoice &&
+    !message.deliveryMode &&
+    !message.retryable &&
+    String(rawMarkdown).trim().length > 12;
+  let body = '';
+  if (!needsDeliveryChoice || message.deliveryMode === 'read') {
+    body = fmt ? fmt.renderAssistantContent(message) : escapeHtml(rawMarkdown);
+  }
   let retry = '';
   if (message.retryable && message.retryText) {
     retry = `<button type="button" class="thread-retry-btn" data-retry-send="${escapeHtml(message.retryText)}">Retry</button>`;
   }
-  const creditNote =
-    isPersonal && Number.isFinite(Number(message.creditsUsed))
-      ? `<p class="thread-credit-footnote" title="Credits metered for this Sarah reply">−${escapeHtml(formatSarahCredits(message.creditsUsed))} credits</p>`
-      : '';
   const recPanel = isPersonal && message.recommendationsUi ? renderRecommendationsUiMarkup(message.recommendationsUi) : '';
+  const sdpPanel =
+    isPersonal && message.documentDeliverables
+      ? renderDocumentDeliverablesMarkup(message.documentDeliverables)
+      : '';
+  let deliveryUi = '';
+  const msgIndex = ctx?.messageIndex;
+  if (needsDeliveryChoice) {
+    prefetchPersonalSarahSpeech(rawMarkdown);
+    deliveryUi = `<div class="thread-delivery-row" data-delivery-choice="${msgIndex ?? ''}">
+      <button type="button" class="thread-delivery-btn thread-delivery-btn--listen" data-delivery-pick="listen" data-msg-index="${msgIndex ?? ''}">Listen</button>
+      <button type="button" class="thread-delivery-btn thread-delivery-btn--read" data-delivery-pick="read" data-msg-index="${msgIndex ?? ''}">Read</button>
+    </div>`;
+  } else if (voiceReplyUx && message.deliveryMode === 'read' && !message.retryable) {
+    const plain = String(rawMarkdown)
+      .replace(/<[^>]+>/g, '')
+      .trim()
+      .slice(0, 3800);
+    if (plain.length > 12) {
+      deliveryUi = `<button type="button" class="thread-listen-btn" data-psi-listen="${encodeURIComponent(plain)}">Listen</button>`;
+    }
+  }
   return `<article class="thread-turn thread-turn--assistant">
     <div class="thread-msg thread-msg--assistant">
-      <div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>
+      ${body ? `<div class="thread-prose thread-prose--rich ${proseKind}">${body}</div>` : ''}
+      ${deliveryUi}
       ${recPanel}
-      ${creditNote}
+      ${sdpPanel}
       ${retry}
     </div>
   </article>`;
@@ -2490,13 +4557,13 @@ async function waitForSarahAuthReady({ timeoutMs = 14_000 } = {}) {
   }
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    if (window.SarahLive.isAuthReady?.()) {
-      const signedIn = Boolean(window.SarahLive.isSignedIn?.());
-      let profile = window.SarahLive.getConsumerProfile?.() || null;
-      if (signedIn) {
-        await window.SarahLive.refreshConsumerProfile?.();
-        profile = window.SarahLive.getConsumerProfile?.() || profile;
-      }
+    if (!window.SarahLive.isAuthReady?.()) {
+      await new Promise((r) => setTimeout(r, 40));
+      continue;
+    }
+    const signedIn = Boolean(window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.());
+    const profile = window.SarahLive.getConsumerProfile?.() || null;
+    if (!signedIn || profile) {
       return { signedIn, profile };
     }
     await new Promise((r) => setTimeout(r, 40));
@@ -2507,17 +4574,56 @@ async function waitForSarahAuthReady({ timeoutMs = 14_000 } = {}) {
   };
 }
 
+function sarahConsumerLiveApiEnabled() {
+  return Boolean(window.SarahLive?.isLiveEnabled?.());
+}
+
+/** Live Sarah app: splash → home only; never welcome/auth sign-in screens. */
+function consumerSkipAuthMarketingScreens() {
+  return sarahConsumerLiveApiEnabled();
+}
+
+function consumerDefaultAppRoute(profile) {
+  const p = profile ?? window.SarahLive?.getConsumerProfile?.();
+  if (window.SarahLive?.isSignedIn?.() && p && !consumerRegistrationComplete(p)) {
+    return 'register-details';
+  }
+  return 'home';
+}
+
+function ensureConsumerNotOnAuthMarketingRoute() {
+  if (!consumerSkipAuthMarketingScreens()) return;
+  const { route } = parseLocationHash();
+  if (route !== 'welcome' && route !== 'auth') return;
+  const dest = consumerDefaultAppRoute();
+  if (location.hash.replace(/^#/, '') !== dest) {
+    location.hash = dest;
+  }
+}
+
 async function resolveInitialRouteForBoot() {
-  if (!personalSarahLiveActive()) {
+  if (!sarahConsumerLiveApiEnabled()) {
     if (!location.hash) location.hash = 'welcome';
     return;
   }
-  const { signedIn, profile } = await waitForSarahAuthReady();
-  const { route } = parseLocationHash();
+  const hadSession = localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1';
+  let { signedIn, profile } = await waitForSarahAuthReady({ timeoutMs: hadSession ? 25_000 : 14_000 });
+  if (!signedIn && hadSession && window.SarahLive?.hasLiveSession?.()) {
+    signedIn = true;
+    profile = window.SarahLive.getConsumerProfile?.() || profile;
+  }
   if (signedIn) {
-    const landingOnAuthGate = !location.hash || route === 'welcome' || route === 'auth';
-    if (landingOnAuthGate) {
-      let dest = 'home';
+    try {
+      localStorage.setItem(SARAH_HAD_SESSION_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }
+  ensureConsumerNotOnAuthMarketingRoute();
+  const { route } = parseLocationHash();
+  if (signedIn && (route === 'home' || route === 'register-details' || route === 'welcome' || route === 'auth')) {
+    let dest = consumerDefaultAppRoute(profile);
+    if (route === 'home' || route === 'register-details') {
       try {
         const saved = sessionStorage.getItem(SARAH_ROUTE_RESTORE_KEY);
         if (saved && saved !== 'welcome' && saved !== 'auth') dest = saved;
@@ -2525,12 +4631,15 @@ async function resolveInitialRouteForBoot() {
         /* ignore */
       }
       if (!consumerRegistrationComplete(profile)) dest = 'register-details';
-      location.hash = dest.replace(/^#/, '');
-      await syncPersonalSarahSessionsFromServer({ force: true, silent: true });
     }
-    return;
+    if (location.hash.replace(/^#/, '') !== dest) {
+      location.hash = dest.replace(/^#/, '');
+    }
+    await Promise.race([
+      syncPersonalSarahSessionsFromServer({ force: true, silent: true }),
+      new Promise((resolve) => setTimeout(resolve, 8000)),
+    ]);
   }
-  if (!location.hash) location.hash = 'welcome';
 }
 
 function syncThreadComposeStackHeight() {
@@ -2573,8 +4682,10 @@ function setRoute(route) {
     setMySarahPanel('knowledge');
     return;
   }
-  if (route === 'status') route = 'home';
-  if (!VIEWS.includes(route)) route = 'welcome';
+  if (consumerSkipAuthMarketingScreens() && (route === 'welcome' || route === 'auth')) {
+    route = consumerDefaultAppRoute();
+  }
+  if (!VIEWS.includes(route)) route = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
   rememberSignedInRoute(route);
   const prev = parseLocationHash();
   if (route === 'chat-thread' && prev.route !== 'chat-thread') {
@@ -2586,6 +4697,7 @@ function setRoute(route) {
             prev.route === 'news' ||
             prev.route === 'chats' ||
             prev.route === 'discover' ||
+            prev.route === 'status' ||
             prev.route === 'profile'
           ? prev.route
           : 'chats';
@@ -2614,6 +4726,7 @@ function clearLivePersonalSarahState() {
   rt.threads = keep;
   rt.personalThreadOrder = (rt.personalThreadOrder || []).filter((id) => keep[id]);
   rt.personalThreadsSeeded = false;
+  resetChatsListForAuthChange();
   try {
     localStorage.removeItem('sarah.app.personalSarah.sessionId');
     localStorage.removeItem('sarah.prototype.personalSarah.sessionId');
@@ -2624,6 +4737,7 @@ function clearLivePersonalSarahState() {
 
 function mySarahHashForPanel(panel, opts = {}) {
   if (panel === 'home') return 'home';
+  if (panel === 'learning') return 'home/learning';
   if (panel === 'tasks') return 'home/work';
   if (panel === 'knowledge') {
     const cat = String(opts.knowledgeCategory || '').trim();
@@ -2718,13 +4832,15 @@ function closeMyKnowledgeCategory() {
   closeMkAreaPickerModal();
 }
 
-const MS_SUBMODULE_PANELS = new Set(['knowledge', 'wallet', 'pay', 'organisations', 'tasks', 'billing', 'notifications']);
+const MS_SUBMODULE_PANELS = new Set(['learning', 'knowledge', 'documents', 'wallet', 'pay', 'organisations', 'tasks', 'billing', 'notifications']);
 const MS_PANEL_DISPLAY_TITLES = {
+  learning: 'Sarah Learning',
   knowledge: 'Knowledge',
+  documents: 'My Documents',
   wallet: 'Wallet',
   pay: 'Pay',
   organisations: 'Organisations',
-  tasks: 'Work',
+  tasks: 'Sarah Tasks',
   billing: 'Billing',
   notifications: 'My Notifications',
 };
@@ -2745,10 +4861,12 @@ function applyMySarahPanel(panel, prompt) {
     el.hidden = !active;
   });
 
+  const composeStack = document.getElementById('personalComposeStack');
   const compose = document.getElementById('personalChatForm');
   const composeInput = document.getElementById('personalChatInput');
   const showCompose =
-    panel === 'home' || panel === 'tasks' || panel === 'organisations' || panel === 'wallet' || panel === 'pay';
+    panel === 'home' || panel === 'organisations' || panel === 'wallet' || panel === 'pay';
+  composeStack?.classList.toggle('hidden', !showCompose);
   compose?.classList.toggle('hidden', !showCompose);
   if (composeInput) {
     if (panel === 'tasks') composeInput.placeholder = 'Tell Sarah what to do…';
@@ -2764,6 +4882,9 @@ function applyMySarahPanel(panel, prompt) {
     const { knowledgeCategory } = parseLocationHash();
     renderKnowledge(knowledgeCategory || null);
   }
+  if (panel === 'documents') {
+    void renderMyDocumentsPanel();
+  }
   if (panel === 'organisations') renderMyOrganisationsPanel();
   if (panel === 'wallet') renderMyWalletPanel();
   if (panel === 'pay') renderSarahPayPanel();
@@ -2775,11 +4896,11 @@ function applyMySarahPanel(panel, prompt) {
   } else {
     hideNotificationDetail();
   }
+  if (panel === 'learning') {
+    void initSarahLearningPanel();
+  }
   if (panel === 'tasks') {
-    void refreshWorkQuotaState().then(() => {
-      renderWorkQuotaBanner();
-      void renderSarahWorkHomeDashboard();
-    });
+    syncSarahTasksViewUi();
   }
   if (panel === 'home' || panel === 'tasks') renderMsDrawerRecents();
 
@@ -2801,12 +4922,67 @@ function getRoute() {
 
 function goToMySarahHome(prompt) {
   snaActiveTab = 'all';
+  setMsHomeCardMode('chat');
+  try {
+    sessionStorage.setItem(MS_LAST_PANEL_KEY, 'home');
+  } catch {
+    /* ignore */
+  }
   setMySarahPanel('home', prompt || '');
 }
 
 const MS_LAST_PANEL_KEY = 'sarah.home.lastMsPanel';
+const SARAH_TASKS_VIEW_KEY = 'sarah.tasks.view.v1';
+
+/** @returns {'chooser'|'work'|'study'} */
+function getSarahTasksView() {
+  try {
+    const v = sessionStorage.getItem(SARAH_TASKS_VIEW_KEY);
+    if (v === 'work' || v === 'study' || v === 'chooser') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'work';
+}
+
+function setSarahTasksView(view) {
+  const next = view === 'work' ? 'work' : 'work';
+  try {
+    sessionStorage.setItem(SARAH_TASKS_VIEW_KEY, next);
+  } catch {
+    /* ignore */
+  }
+  syncSarahTasksViewUi();
+}
+
+function syncSarahTasksViewUi() {
+  const work = document.getElementById('stWorkSurface');
+  const quota = document.getElementById('msWorkQuota');
+  work?.classList.remove('hidden');
+  if (work) work.hidden = false;
+  quota?.classList.add('hidden');
+  if (quota) quota.hidden = true;
+  void initSarahWorkTasksPanel();
+  void refreshWorkQuotaState().then(() => renderWorkQuotaBanner());
+}
+
+function openSarahTasksFromHome(surface) {
+  if (surface === 'study' || surface === 'learning') {
+    setMySarahPanel('learning');
+    return;
+  }
+  setSarahTasksView('work');
+  showWorkTasksHub();
+}
+
+function openSarahTasksChooser() {
+  setSarahTasksView('chooser');
+  showWorkTasksHub();
+}
 
 function showWorkTasksHub(prompt = '') {
+  void loadSarahTasksModule();
+  setSarahTasksView('work');
   try {
     sessionStorage.setItem(MS_LAST_PANEL_KEY, 'tasks');
   } catch {
@@ -2819,8 +4995,36 @@ function showWorkTasksHub(prompt = '') {
   applyMySarahPanel('tasks', prompt || '');
 }
 
+async function openSarahTaskFromDeepLink(taskId) {
+  const id = String(taskId || '').trim();
+  if (!id) return;
+  const { signedIn } = await waitForSarahAuthReady();
+  if (!signedIn) {
+    showProtoToast('Sign in to open this task.');
+    setRoute('auth');
+    return;
+  }
+  if (window.SarahLive?.fetchPersonalSarahTaskWorkspace) {
+    const probe = await window.SarahLive.fetchPersonalSarahTaskWorkspace(id);
+    if (probe?.error || !probe?.task) {
+      showProtoToast(probe?.error || 'Task not found or not available on your account.');
+      return;
+    }
+  }
+  if (getRoute() !== 'home') setRoute('home');
+  setMySarahPanel('learning');
+  const mod = await loadSarahLearningModule();
+  mod.openSarahLearningView?.('study');
+  const study = await loadSarahStudyModule();
+  study.openSarahStudyWorkspace?.(id);
+}
+
 function goToMySarahWork(prompt) {
-  showWorkTasksHub(prompt || '');
+  openSarahTasksFromHome('work');
+  if (prompt) {
+    const input = document.getElementById('personalChatInput');
+    if (input) input.value = prompt;
+  }
 }
 
 function showNav(show) {
@@ -2858,12 +5062,7 @@ function getViewerUid() {
 }
 
 function getMyLiveStatusPostsForProfile() {
-  const posts = liveStatusPosts || [];
-  const uid = getViewerUid();
-  if (uid) {
-    return posts.filter((p) => p.authorUid === uid || (p.optimistic && p.authorType === 'user'));
-  }
-  return posts.filter((p) => p.optimistic && p.authorType === 'user');
+  return collectViewerStatusPosts();
 }
 
 function countProfilePosts() {
@@ -2873,7 +5072,9 @@ function countProfilePosts() {
 
 function refreshHomeAndProfileAfterPost() {
   const route = parseLocationHash().route;
+  if (route === 'status') renderStatusPage();
   if (route === 'profile') renderProfile(activeProfilePanel, activeProfileKind);
+  renderProfileStatusPosts();
 }
 
 function buildUserFeedPost(body, media) {
@@ -2882,9 +5083,10 @@ function buildUserFeedPost(body, media) {
     tab: 'for-you',
     author: MOCK_USER.name,
     authorType: 'creator',
-    verified: MOCK_PROFILE?.verified,
+    verified: viewerConsumerPlatformVerified(),
     avatar: getEffectiveUserAvatar(),
     time: 'Just now',
+    publishedAt: new Date().toISOString(),
     body: body || '',
     image: media?.type === 'image' ? media.dataUrl : null,
     video: media?.type === 'video' ? media.dataUrl : null,
@@ -2896,8 +5098,8 @@ function buildUserFeedPost(body, media) {
 
 function userPostVisibleOnFeedTab(post, tabId) {
   if (tabId === 'for-you' || tabId === 'following') return true;
-  if (tabId === 'creators') return post.authorType === 'creator';
-  if (tabId === 'companies') return false;
+  if (tabId === 'creators') return post.authorType === 'creator' || post.authorType === 'user';
+  if (tabId === 'companies') return post.authorType === 'company';
   if (tabId === 'videos') return Boolean(post.video || post.image);
   return true;
 }
@@ -2949,6 +5151,44 @@ function saveCachedProfilePhotoUrl(url) {
   }
 }
 
+let localAvatarServerSyncStarted = false;
+
+async function maybeSyncLocalProfileAvatarToServer() {
+  if (localAvatarServerSyncStarted || !isLiveEnabled() || !window.SarahLive?.uploadProfilePhoto) return;
+  localAvatarServerSyncStarted = true;
+  const session = await window.SarahLive.waitForLiveSession?.(20_000);
+  if (session?.error) {
+    localAvatarServerSyncStarted = false;
+    return;
+  }
+  const ready = await window.SarahLive.ensureConsumerReady?.();
+  if (ready?.error) {
+    localAvatarServerSyncStarted = false;
+    return;
+  }
+  const remote = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
+  if (remote) return;
+  const dataUrl = loadStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY);
+  if (!dataUrl?.startsWith('data:image/')) return;
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File([blob], 'profile-avatar.jpg', { type: blob.type || 'image/jpeg' });
+    const up = await window.SarahLive.uploadProfilePhoto(file);
+    if (up?.error) return;
+    await window.SarahLive.refreshConsumerProfile?.();
+    const next = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
+    if (!next) return;
+    saveCachedProfilePhotoUrl(next);
+    saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
+    syncUserAvatars();
+    const viewer = getViewerUid();
+    if (viewer) feedAuthorAvatarByUid.set(viewer, next);
+    if (parseLocationHash().route === 'status') renderStatusPage();
+  } catch {
+    /* ignore background sync */
+  }
+}
+
 function getEffectiveUserAvatar() {
   const photoURL = String(window.SarahLive?.getConsumerProfile?.()?.photoURL || '').trim();
   if (photoURL) {
@@ -2959,7 +5199,7 @@ function getEffectiveUserAvatar() {
   if (cached) return cached;
   const local = loadStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY);
   if (local) return local;
-  return MOCK_USER.avatar;
+  return SARAH_AVATAR_SRC;
 }
 
 function getEffectiveProfileCover() {
@@ -2972,25 +5212,32 @@ function getEffectiveProfileCover() {
 
 let createPostBusy = false;
 
-function setCreatePostBusy(busy, label = 'Post') {
-  createPostBusy = Boolean(busy);
+function isCreatePostSubmittable() {
+  const text = document.getElementById('createPostInput')?.value.trim() || '';
+  const hasMedia = Boolean(createPostPendingMedia?.file || createPostPendingMedia?.dataUrl);
+  return Boolean(text || hasMedia);
+}
+
+function syncCreatePostSubmitUi({ label } = {}) {
   const submit = document.getElementById('createPostSubmit');
   if (!submit) return;
-  submit.disabled = busy || (!document.getElementById('createPostInput')?.value.trim() && !createPostPendingMedia);
-  submit.textContent = label;
-  submit.setAttribute('aria-busy', busy ? 'true' : 'false');
+  const canSubmit = isCreatePostSubmittable() && !createPostBusy && !createPostSubmitLock;
+  submit.disabled = false;
+  submit.setAttribute('aria-disabled', canSubmit ? 'false' : 'true');
+  submit.classList.toggle('is-disabled', !canSubmit);
+  if (label != null) submit.textContent = label;
+  else if (!createPostBusy) submit.textContent = 'Post';
+  submit.setAttribute('aria-busy', createPostBusy ? 'true' : 'false');
+}
+
+function setCreatePostBusy(busy, label = 'Post') {
+  createPostBusy = Boolean(busy);
+  syncCreatePostSubmitUi({ label: createPostBusy ? label : 'Post' });
 }
 
 function updateCreatePostSubmitState() {
   if (createPostBusy) return;
-  const input = document.getElementById('createPostInput');
-  const submit = document.getElementById('createPostSubmit');
-  const text = input?.value.trim() || '';
-  const hasMedia = Boolean(createPostPendingMedia?.file || createPostPendingMedia?.dataUrl);
-  if (submit) {
-    submit.disabled = !text && !hasMedia;
-    submit.textContent = 'Post';
-  }
+  syncCreatePostSubmitUi();
 }
 
 async function compressImageForStatusUpload(file, { maxEdge = 1600, quality = 0.82 } = {}) {
@@ -3032,7 +5279,7 @@ function prependOptimisticStatusPost({ text, media }) {
     id,
     authorUid: getViewerUid() || null,
     author: consumerDisplayFirstName(prof) || MOCK_USER.name,
-    authorType: 'user',
+    authorType: 'creator',
     body: text || '',
     image: media?.type === 'image' ? media.dataUrl : null,
     video: media?.type === 'video' ? media.dataUrl : null,
@@ -3040,6 +5287,7 @@ function prependOptimisticStatusPost({ text, media }) {
     likes: 0,
     comments: 0,
     time: 'Just now',
+    publishedAt: new Date().toISOString(),
     tab: 'for-you',
     sponsored: false,
     verified: false,
@@ -3166,12 +5414,60 @@ async function saveProfileImageFile(file, kind) {
   if (kind === 'avatar') setProfileAvatarUploading(false);
 }
 
+function setImgSrcIfChanged(img, nextSrc) {
+  if (!img) return;
+  const resolved = String(nextSrc || '').trim();
+  if (!resolved) return;
+  const normalized = prototypeAsset(resolved);
+  if (String(img.getAttribute('src') || '') === normalized) return;
+  img.removeAttribute('data-fb');
+  img.src = normalized;
+}
+
+function patchPublicProfilePersonaHeader(pub) {
+  if (!pub) return;
+  const displayName = pub.displayName || 'Member';
+  document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
+    if (el.textContent !== displayName) el.textContent = displayName;
+  });
+  const isVerified = Boolean(pub.platformVerified);
+  const verifiedHost = document.getElementById('profilePersonaVerifiedBadge');
+  if (verifiedHost) {
+    const wantVerified = isVerified ? verifiedBadge : '';
+    if (verifiedHost.innerHTML !== wantVerified) verifiedHost.innerHTML = wantVerified;
+    verifiedHost.hidden = !isVerified;
+  }
+  const followerEl = document.getElementById('profileFollowerCount');
+  if (followerEl) {
+    const n = Number(pub.followerCount || 0);
+    const label = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+    if (followerEl.textContent !== label) followerEl.textContent = label;
+  }
+  if (pub.photoURL) {
+    const av = resolveApiMediaUrl(pub.photoURL) || pub.photoURL;
+    document.querySelectorAll('[data-profile-avatar][data-profile-kind="persona"]').forEach((img) => {
+      setImgSrcIfChanged(img, av);
+    });
+  }
+  if (pub.coverURL) {
+    const cover = document.getElementById('profileCover');
+    const coverSrc = resolveApiMediaUrl(pub.coverURL) || pub.coverURL;
+    setImgSrcIfChanged(cover, coverSrc);
+  }
+  const followBtn = document.getElementById('profileFollowBtn');
+  if (followBtn && activeProfileViewUid) {
+    const following = Boolean(pub.viewerFollows);
+    followBtn.textContent = following ? 'Following' : 'Follow';
+    followBtn.classList.toggle('is-following', following);
+  }
+  renderProfileStatusPosts();
+}
+
 function applyStoredProfileMedia() {
   const cover = document.getElementById('profileCover');
   const coverSrc = getEffectiveProfileCover();
   if (cover) {
-    cover.removeAttribute('data-fb');
-    cover.src = prototypeAsset(coverSrc);
+    setImgSrcIfChanged(cover, coverSrc);
     if (!/^data:/i.test(coverSrc)) {
       cover.onerror = function onCoverErr() {
         if (this.dataset.fb) return;
@@ -3184,12 +5480,11 @@ function applyStoredProfileMedia() {
     .querySelectorAll('[data-profile-avatar][data-profile-kind="persona"], .profile-avatar[data-profile-kind="persona"]')
     .forEach((img) => {
       const av = getEffectiveUserAvatar();
-      img.removeAttribute('data-fb');
-      img.src = prototypeAsset(av);
+      setImgSrcIfChanged(img, av);
       img.onerror = function onAvatarErr() {
         if (this.dataset.fb) return;
         this.dataset.fb = '1';
-        this.src = prototypeAsset(MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg');
+        this.src = prototypeAsset(SARAH_AVATAR_SRC);
       };
     });
 }
@@ -3198,11 +5493,12 @@ function setProfileAvatarUploading(uploading) {
   document.getElementById('profileAvatarPick')?.classList.toggle('is-uploading', Boolean(uploading));
 }
 
-function openCreatePostSheet() {
+function openCreatePostSheet({ mode = 'create', body = '' } = {}) {
   const sheet = document.getElementById('createPostSheet');
   if (!sheet) return;
+  if (mode === 'create') createPostEditPostId = '';
   syncUserAvatars();
-  createPostSubmitLock = false;
+  if (!createPostBusy) createPostSubmitLock = false;
   setCreatePostBusy(false);
   setCreatePostStatus('');
   clearCreatePostMedia();
@@ -3210,9 +5506,13 @@ function openCreatePostSheet() {
   sheet.classList.remove('hidden');
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('is-create-post-open');
+  const title = document.getElementById('createPostTitle');
+  const submit = document.getElementById('createPostSubmit');
+  if (title) title.textContent = mode === 'edit' ? 'Edit post' : 'New status';
+  if (submit) submit.textContent = mode === 'edit' ? 'Save' : 'Post';
   const input = document.getElementById('createPostInput');
   if (input) {
-    input.value = '';
+    input.value = mode === 'edit' ? String(body || '') : '';
     input.removeAttribute('readonly');
     if (!shouldDeferSheetAutofocus()) {
       requestAnimationFrame(() => input.focus({ preventScroll: true }));
@@ -3229,18 +5529,71 @@ function closeCreatePostSheet() {
   document.body.classList.remove('is-create-post-open');
   document.getElementById('createPostInput')?.blur();
   clearCreatePostMedia();
+  createPostEditPostId = '';
+  const title = document.getElementById('createPostTitle');
+  const submit = document.getElementById('createPostSubmit');
+  if (title) title.textContent = 'New status';
+  if (submit) submit.textContent = 'Post';
 }
 
 function prependLiveStatusPostFromApi(res) {
   const raw = res?.data?.post ?? res?.data?.data?.post;
   if (!raw?.postId) return false;
   const mapped = mapLiveStatusPost(raw);
+  upsertMyConsumerStatusPostRaw(raw);
   const existing = liveStatusPosts || [];
   liveStatusPosts = [mapped, ...existing.filter((p) => p.id !== mapped.id)];
   return true;
 }
 
 let createPostSubmitLock = false;
+let createPostEditPostId = '';
+
+function openCreatePostSheetForEdit(postId) {
+  const item = findFeedItemById(postId);
+  if (!item) {
+    showProtoToast('Could not load that post to edit.');
+    return;
+  }
+  createPostEditPostId = postId;
+  openCreatePostSheet({ mode: 'edit', body: item.body || '' });
+}
+
+async function applyFeedPostEdit(postId, text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) {
+    showProtoToast('Write something to save your edit.');
+    return false;
+  }
+  if (postId.startsWith('csp_') && isLiveEnabled() && window.SarahLive?.updateConsumerStatusPost) {
+    const res = await window.SarahLive.updateConsumerStatusPost(postId, { body: trimmed });
+    if (res?.error) {
+      showProtoToast(window.SarahLive.formatSarahApiError?.(res.error) || res.error || 'Could not save edit', {
+        ms: 5000,
+      });
+      return false;
+    }
+    const raw = res.data?.post ?? res.data?.data?.post;
+    if (raw?.postId) {
+      upsertMyConsumerStatusPostRaw(raw);
+      if (liveStatusPosts) {
+        const mapped = mapLiveStatusPost(raw);
+        liveStatusPosts = liveStatusPosts.map((p) => (p.id === mapped.id ? { ...p, ...mapped, body: mapped.body } : p));
+      }
+    } else if (liveStatusPosts) {
+      liveStatusPosts = liveStatusPosts.map((p) => (p.id === postId ? { ...p, body: trimmed } : p));
+    }
+    return true;
+  }
+  const rt = getSarahRuntime();
+  if (Array.isArray(rt.userPosts)) {
+    rt.userPosts = rt.userPosts.map((p) => (p.id === postId ? { ...p, body: trimmed } : p));
+  }
+  if (liveStatusPosts) {
+    liveStatusPosts = liveStatusPosts.map((p) => (p.id === postId ? { ...p, body: trimmed } : p));
+  }
+  return true;
+}
 
 async function submitCreatePost() {
   if (createPostSubmitLock) {
@@ -3255,6 +5608,22 @@ async function submitCreatePost() {
     return;
   }
 
+  if (createPostEditPostId) {
+    createPostSubmitLock = true;
+    setCreatePostBusy(true, 'Saving…');
+    const edited = await applyFeedPostEdit(createPostEditPostId, text);
+    createPostSubmitLock = false;
+    setCreatePostBusy(false);
+    if (!edited) return;
+    const editedId = createPostEditPostId;
+    createPostEditPostId = '';
+    closeCreatePostSheet();
+    patchFeedCardEngage(editedId);
+    refreshHomeAndProfileAfterPost();
+    showProtoToast('Post updated');
+    return;
+  }
+
   if (isLiveEnabled()) {
     if (!window.SarahLive?.createConsumerStatusPost) {
       showProtoToast('Still connecting… wait a moment and try again.');
@@ -3263,102 +5632,116 @@ async function submitCreatePost() {
     createPostSubmitLock = true;
     setCreatePostBusy(true, 'Posting…');
     setCreatePostStatus('Connecting…');
-    showProtoToast('Posting…', { ms: 5000 });
     let imageUrl = null;
     let videoUrl = null;
-    let optimisticId = '';
-    const work = async () => {
-      setCreatePostStatus('Checking sign-in…');
-      const session = await window.SarahLive.waitForLiveSession?.(12000);
-      if (session?.error) {
-        const msg = window.SarahLive.formatSarahApiError?.(session.error) || session.error;
-        setCreatePostStatus(msg);
-        showProtoToast(msg, { ms: 6000 });
-        if (session.code === 'AUTH_REQUIRED') setRoute('auth');
-        return;
-      }
-      setCreatePostStatus('Refreshing session…');
-      const tokenRefresh = await window.SarahLive.ensureFreshAuthToken?.();
-      if (tokenRefresh?.error) {
-        const msg = window.SarahLive.formatSarahApiError?.(tokenRefresh.error) || tokenRefresh.error;
-        setCreatePostStatus(msg);
-        showProtoToast(msg, { ms: 6000 });
-        if (tokenRefresh.code === 'AUTH_REQUIRED') setRoute('auth');
-        return;
-      }
-      setCreatePostStatus('Preparing your profile…');
-      const ready = await window.SarahLive.ensureConsumerReady?.();
-      if (ready?.error) {
-        const msg = window.SarahLive.formatSarahApiError?.(ready.error) || ready.error;
-        setCreatePostStatus(msg);
-        showProtoToast(msg || 'Sign in and complete your Sarah profile first.', { ms: 6000 });
-        if (ready.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
-        return;
-      }
-      setCreatePostStatus('');
-      const mediaSnapshot = createPostPendingMedia
-        ? { type: createPostPendingMedia.type, dataUrl: createPostPendingMedia.dataUrl, file: createPostPendingMedia.file }
-        : null;
-      optimisticId = prependOptimisticStatusPost({ text, media: mediaSnapshot });
-      closeCreatePostSheet();
-      refreshHomeAndProfileAfterPost();
-      showProtoToast('Posting…');
-      let mediaFile = mediaSnapshot?.file;
-      if (mediaFile && mediaSnapshot?.type === 'image') {
-        try {
-          mediaFile = await compressImageForStatusUpload(mediaFile);
-        } catch {
-          mediaFile = mediaSnapshot.file;
-        }
-      }
-      if (mediaFile && window.SarahLive.uploadChatMedia) {
-        const up = await window.SarahLive.uploadChatMedia(mediaFile);
-        if (up.error) {
-          removeOptimisticStatusPost(optimisticId);
-          renderHome();
-          showProtoToast(window.SarahLive.formatSarahApiError?.(up.error) || up.error);
-          return;
-        }
-        const url = up.attachment?.url || '';
-        const kind = up.attachment?.kind || mediaSnapshot?.type;
-        if (kind === 'video') videoUrl = url;
-        else imageUrl = url;
-      }
-      const res = await window.SarahLive.createConsumerStatusPost({ body: text, imageUrl, videoUrl });
-      if (res.error) {
-        removeOptimisticStatusPost(optimisticId);
-        renderHome();
-        const msg = window.SarahLive.formatSarahApiError?.(res.error) || res.error;
-        showProtoToast(msg || 'Could not post');
-        if (res.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
-        return;
-      }
-      removeOptimisticStatusPost(optimisticId);
-      if (!prependLiveStatusPostFromApi(res)) {
-        liveStatusFeedPromise = null;
-        ensureLiveStatusFeed();
-      }
-      refreshHomeAndProfileAfterPost();
-      showProtoToast('Posted to Status and your profile.');
-    };
+  let optimisticId = '';
+  let composerClosedEarly = false;
 
-    const timeout = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Posting timed out. Check connection and try again.')), 45000)
-    );
+  const finishPostUi = () => {
+    createPostSubmitLock = false;
+    setCreatePostBusy(false);
+    setCreatePostStatus('');
+    updateCreatePostSubmitState();
+  };
 
-    try {
-      await Promise.race([work(), timeout]);
-    } catch (err) {
-      removeOptimisticStatusPost(optimisticId);
-      renderHome();
-      const msg = err?.message || 'Could not post. Check your connection.';
+  try {
+    setCreatePostStatus('Checking sign-in…');
+    const session = await window.SarahLive.waitForLiveSession?.(20_000);
+    if (session?.error) {
+      const msg = window.SarahLive.formatSarahApiError?.(session.error) || session.error;
       setCreatePostStatus(msg);
       showProtoToast(msg, { ms: 6000 });
-    } finally {
-      createPostSubmitLock = false;
-      setCreatePostBusy(false);
-      updateCreatePostSubmitState();
+      if (session.code === 'AUTH_REQUIRED') setRoute('auth');
+      return;
     }
+    setCreatePostStatus('Refreshing session…');
+    const tokenRefresh = await window.SarahLive.ensureFreshAuthToken?.();
+    if (tokenRefresh?.error) {
+      const msg = window.SarahLive.formatSarahApiError?.(tokenRefresh.error) || tokenRefresh.error;
+      setCreatePostStatus(msg);
+      showProtoToast(msg, { ms: 6000 });
+      if (tokenRefresh.code === 'AUTH_REQUIRED') setRoute('auth');
+      return;
+    }
+    setCreatePostStatus('Preparing your profile…');
+    const ready = await window.SarahLive.ensureConsumerReady?.();
+    if (ready?.error) {
+      const msg = window.SarahLive.formatSarahApiError?.(ready.error) || ready.error;
+      setCreatePostStatus(msg);
+      showProtoToast(msg || 'Sign in and complete your Sarah profile first.', { ms: 6000 });
+      if (ready.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
+      return;
+    }
+
+    const mediaSnapshot = createPostPendingMedia
+      ? { type: createPostPendingMedia.type, dataUrl: createPostPendingMedia.dataUrl, file: createPostPendingMedia.file }
+      : null;
+    optimisticId = prependOptimisticStatusPost({ text, media: mediaSnapshot });
+    refreshHomeAndProfileAfterPost();
+    const inputEl = document.getElementById('createPostInput');
+    if (inputEl) inputEl.value = '';
+    clearCreatePostMedia();
+    closeCreatePostSheet();
+    composerClosedEarly = true;
+    setCreatePostBusy(false);
+    showProtoToast('Posting in the background…', { ms: 4000 });
+
+    let mediaFile = mediaSnapshot?.file;
+    if (mediaFile && mediaSnapshot?.type === 'image') {
+      try {
+        mediaFile = await compressImageForStatusUpload(mediaFile);
+      } catch {
+        mediaFile = mediaSnapshot.file;
+      }
+    }
+    if (mediaFile && window.SarahLive.uploadChatMedia) {
+      const up = await window.SarahLive.uploadChatMedia(mediaFile, { timeoutMs: 180_000 });
+      if (up.error) {
+        removeOptimisticStatusPost(optimisticId);
+        renderStatusPage();
+        const upMsg = window.SarahLive.formatSarahApiError?.(up.error) || up.error;
+        showProtoToast(upMsg, { ms: 7000 });
+        return;
+      }
+      const url = up.attachment?.url || '';
+      const kind = up.attachment?.kind || mediaSnapshot?.type;
+      if (kind === 'video') videoUrl = url;
+      else imageUrl = url;
+    }
+    const res = await window.SarahLive.createConsumerStatusPost(
+      { body: text, imageUrl, videoUrl },
+      { skipReady: true, timeoutMs: 120_000 }
+    );
+    if (res.error) {
+      removeOptimisticStatusPost(optimisticId);
+      renderStatusPage();
+      const msg = window.SarahLive.formatSarahApiError?.(res.error) || res.error;
+      showProtoToast(msg || 'Could not post', { ms: 7000 });
+      if (res.code === 'CONSUMER_PROFILE_REQUIRED') setRoute('register-details');
+      return;
+    }
+    removeOptimisticStatusPost(optimisticId);
+    const createdRaw = res?.data?.post ?? res?.data?.data?.post;
+    if (createdRaw?.postId) upsertMyConsumerStatusPostRaw(createdRaw);
+    if (!prependLiveStatusPostFromApi(res)) {
+      liveStatusFeedPromise = null;
+      ensureLiveStatusFeed();
+    }
+    void refreshMyConsumerStatusPosts();
+    syncUserAvatars();
+    refreshHomeAndProfileAfterPost();
+    showProtoToast('Posted to Status and your profile.');
+  } catch (err) {
+    if (optimisticId) {
+      removeOptimisticStatusPost(optimisticId);
+      renderStatusPage();
+    }
+    const msg = err?.message || 'Could not post. Check your connection.';
+    showProtoToast(msg, { ms: 6000 });
+    if (!composerClosedEarly) setCreatePostStatus(msg);
+  } finally {
+    finishPostUi();
+  }
     return;
   }
 
@@ -3380,11 +5763,25 @@ function bindCreatePostUi() {
   document.querySelectorAll('[data-feed-comment-close]').forEach((el) => {
     el.addEventListener('click', closeFeedCommentSheet);
   });
+
+  document.querySelectorAll('[data-feed-post-more-close]').forEach((el) => {
+    el.addEventListener('click', closeFeedPostMoreSheet);
+  });
+  document.getElementById('feedPostMoreActions')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-feed-post-more-action]');
+    if (!btn) return;
+    handleFeedPostMoreAction(btn.dataset.feedPostMoreAction || '');
+  });
+  document.getElementById('feedCommentInput')?.addEventListener('input', () => updateFeedCommentSubmitState());
   document.getElementById('feedCommentInput')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submitFeedCommentFromSheet();
     }
+  });
+  document.getElementById('feedCommentReplyCancel')?.addEventListener('click', () => {
+    setFeedCommentReplyTarget();
+    document.getElementById('feedCommentInput')?.focus();
   });
   document.getElementById('createPostInput')?.addEventListener('input', () => updateCreatePostSubmitState());
   document.getElementById('createPostInput')?.addEventListener('keydown', (e) => {
@@ -3395,25 +5792,43 @@ function bindCreatePostUi() {
   });
 
   const submitBtn = document.getElementById('createPostSubmit');
-  bindAppPrimaryTap(submitBtn, () => {
-    if (createPostSubmitLock || createPostBusy) return;
-    if (submitBtn.disabled) {
-      updateCreatePostSubmitState();
-      setCreatePostStatus('Add text or a photo, then tap Post.');
-      showProtoToast('Add text or a photo to post.', { ms: 4000 });
-      return;
-    }
-    void submitCreatePost();
-  });
+  if (submitBtn && submitBtn.dataset.submitWired !== '1') {
+    submitBtn.dataset.submitWired = '1';
+    submitBtn.type = 'button';
+    const onPostTap = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (createPostSubmitLock || createPostBusy) {
+        showProtoToast('Still posting…', { ms: 3000 });
+        return;
+      }
+      if (!isCreatePostSubmittable()) {
+        updateCreatePostSubmitState();
+        setCreatePostStatus('Add text or a photo, then tap Post.');
+        showProtoToast('Add text or a photo to post.', { ms: 4000 });
+        return;
+      }
+      void submitCreatePost();
+    };
+    submitBtn.addEventListener('click', onPostTap);
+  }
 
   bindAppPrimaryTap(document.getElementById('feedCommentSubmit'), () => {
     void submitFeedCommentFromSheet();
   });
 
+  document.getElementById('createPostPickGallery')?.addEventListener('click', () => {
+    const input = document.getElementById('createPostMediaInput');
+    if (!input) return;
+    input.removeAttribute('capture');
+    input.accept = 'image/*,video/*';
+    input.click();
+  });
   document.getElementById('createPostPickImage')?.addEventListener('click', () => {
     createPostMediaPick = 'image';
     const input = document.getElementById('createPostMediaInput');
     if (!input) return;
+    input.removeAttribute('capture');
     input.accept = 'image/*';
     input.click();
   });
@@ -3421,6 +5836,7 @@ function bindCreatePostUi() {
     createPostMediaPick = 'video';
     const input = document.getElementById('createPostMediaInput');
     if (!input) return;
+    input.removeAttribute('capture');
     input.accept = 'video/*';
     input.click();
   });
@@ -3471,10 +5887,16 @@ function bindStatusSheetKeyboardPin() {
 function bindMsComposeViewportPin() {
   if (window.__msComposeViewportBound || !window.visualViewport) return;
   window.__msComposeViewportBound = true;
-  const composeEls = () =>
-    [...document.querySelectorAll('.ms-compose, .thread-compose')].filter(
-      (el) => el instanceof HTMLElement
-    );
+  const composePinRoots = () => {
+    const roots = [];
+    const homeStack = document.getElementById('personalComposeStack');
+    if (homeStack instanceof HTMLElement) roots.push(homeStack);
+    const threadZone = document.getElementById('threadComposeZone');
+    if (threadZone instanceof HTMLElement && parseLocationHash().route === 'chat-thread') {
+      roots.push(threadZone);
+    }
+    return roots;
+  };
   const composeBaseBottom = () => {
     const onThread = parseLocationHash().route === 'chat-thread';
     return onThread
@@ -3488,8 +5910,11 @@ function bindMsComposeViewportPin() {
     const baseBottom = composeBaseBottom();
     const bottom =
       keyboardOffset > 0 ? `calc(${baseBottom} + ${Math.round(keyboardOffset)}px)` : baseBottom;
-    composeEls().forEach((el) => {
+    composePinRoots().forEach((el) => {
       el.style.bottom = bottom;
+    });
+    document.querySelectorAll('.ms-compose, .thread-compose').forEach((el) => {
+      el.style.bottom = '';
     });
   };
   window.visualViewport.addEventListener('resize', update);
@@ -3506,7 +5931,13 @@ function bindProfileMediaUiOnce() {
   document.getElementById('profileCoverPick')?.addEventListener('click', () => {
     document.getElementById('profileCoverInput')?.click();
   });
+  document.getElementById('profileCoverUploadBtn')?.addEventListener('click', () => {
+    document.getElementById('profileCoverInput')?.click();
+  });
   document.getElementById('profileAvatarPick')?.addEventListener('click', () => {
+    document.getElementById('profileAvatarInput')?.click();
+  });
+  document.getElementById('profileAvatarUploadBtn')?.addEventListener('click', () => {
     document.getElementById('profileAvatarInput')?.click();
   });
   document.getElementById('profileCoverInput')?.addEventListener('change', (e) => {
@@ -3659,12 +6090,14 @@ function mapApiMessagesToThread(messages) {
         authorKind: m.source === 'human' ? 'human' : 'sarah',
         source: m.source || null,
         attachments: Array.isArray(m.attachments) ? m.attachments : [],
+        documentDeliverables: Array.isArray(m.deliverables) ? m.deliverables : undefined,
       };
     }
+    const attachments = Array.isArray(m.attachments) ? m.attachments : [];
     return {
       role: 'user',
-      content: m.content,
-      attachments: m.attachments || [],
+      content: sanitizeUserMessageContentForDisplay(m.content, attachments),
+      attachments,
     };
   });
 }
@@ -3688,13 +6121,17 @@ function upsertPersonalThreadFromSession(session, { partial = false } = {}) {
   if (!messages.length && !partial && personalSarahUsesMockThreads()) {
     messages.push({ role: 'assistant', markdown: SARAH_CHAT_GREETING });
   }
-  const isWork =
+  const mode =
     session.mode != null
-      ? String(session.mode).toLowerCase() === 'work'
-      : Boolean(existing?.work);
+      ? String(session.mode).toLowerCase()
+      : String(existing?.mode || 'chat').toLowerCase();
+  const isWork = mode === 'work';
+  const isTask = mode === 'task';
   rt.threads[session.id] = {
     kind: 'personal',
+    mode,
     work: isWork,
+    task: isTask,
     workSubmitted: mergeWorkThreadField(session, existing, 'workSubmitted', 'workSubmittedAt', { asBool: true }),
     workSubmittedAt: mergeWorkThreadField(session, existing, 'workSubmittedAt'),
     workCompleted: mergeWorkThreadField(session, existing, 'workCompleted', 'workCompletedAt', { asBool: true }),
@@ -3746,12 +6183,16 @@ function getPersonalThreadPreview(thread) {
   const msgs = thread?.messages || [];
   for (let i = msgs.length - 1; i >= 0; i -= 1) {
     const m = msgs[i];
-    if (m.role === 'assistant' || m.role === 'user') return m.content || m.markdown || '';
+    if (m.role === 'assistant' || m.role === 'user') {
+      return chatPreviewPlainText(m.content || m.markdown || '', 140);
+    }
   }
   return 'Start a conversation with Personal Sarah';
 }
 
-function listPersonalThreads() {
+function listPersonalThreads(opts = {}) {
+  const chatOnly = Boolean(opts.chatOnly);
+  const workOnly = Boolean(opts.workOnly);
   if (personalSarahUsesMockThreads()) ensurePersonalThreadsSeeded();
   const rt = getSarahRuntime();
   const ids = personalSarahUsesMockThreads()
@@ -3761,12 +6202,16 @@ function listPersonalThreads() {
     .map((id) => {
       const thread = rt.threads[id];
       if (!thread || thread.kind !== 'personal') return null;
+      if (chatOnly && (thread.work || thread.task)) return null;
+      if (workOnly && !thread.work) return null;
       return {
         id,
         title: getPersonalThreadHeadline(thread),
         time: thread.timeLabel || formatPersonalThreadTime(thread.lastMessageAt) || '',
         preview: getPersonalThreadPreview(thread),
         lastMessageAt: thread.lastMessageAt || 0,
+        work: Boolean(thread.work),
+        task: Boolean(thread.task),
       };
     })
     .filter(Boolean);
@@ -3799,7 +6244,30 @@ function assistantReplyForThread(work, userText) {
 let personalSarahSending = false;
 const threadComposePending = { items: [] };
 const personalComposePending = { items: [] };
+const learningComposePending = { items: [] };
 let threadVoiceRecorder = null;
+/** Bumps when a capture is cancelled — ignores stale getUserMedia / onstop handlers. */
+let voiceCaptureGeneration = 0;
+
+function stopVoiceMediaRecorder(rec, { discard = false } = {}) {
+  if (!rec) return;
+  if (discard) rec.discardOnStop = true;
+  const mr = rec.recorder;
+  if (mr && mr.state !== 'inactive') {
+    try {
+      if (typeof mr.requestData === 'function') mr.requestData();
+    } catch {
+      /* ignore */
+    }
+    try {
+      mr.stop();
+    } catch {
+      /* ignore */
+    }
+  } else if (rec.stream) {
+    rec.stream.getTracks().forEach((t) => t.stop());
+  }
+}
 let personalSarahSessionsLoading = false;
 let personalSarahSessionsSyncGen = 0;
 let personalSarahSessionsLastSyncAt = 0;
@@ -3862,24 +6330,35 @@ function mapFederatedConversationToChatRow(c) {
     .trim()
     .replace(/\s+/g, '_');
   const isBusiness = kind === 'person_to_business';
+  const label = c.displayLabel || c.companyName || c.title || '';
+  const isPersonalSarah =
+    !isBusiness &&
+    (kind.includes('personal') || /personal\s+sarah|^my\s+sarah/i.test(String(label || '')));
   const companyId = c.companyId || '';
   const convId = c.id || '';
   const id = isBusiness ? companyId || convId : convId || companyId;
   const rawLogo = c.logoUrl || c.avatarUrl || null;
-  const avatar = rawLogo ? resolveListingMediaUrl(rawLogo) : null;
+  let avatar = isPersonalSarah ? SARAH_AVATAR_SRC : rawLogo ? resolveListingMediaUrl(rawLogo) : null;
+  if (!avatar && isBusiness && companyId) {
+    const co = discoverFind(companyId);
+    if (co?.avatar) avatar = co.avatar;
+    else if (co?.image) avatar = co.image;
+  }
   return {
     id,
     convId,
-    conversationKind: kind,
-    name: c.displayLabel || c.companyName || c.title || id || 'Chat',
-    preview: c.preview || c.lastMessagePreview || 'Tap to open',
+    conversationKind: isPersonalSarah ? 'personal_sarah' : kind,
+    name: label || id || 'Chat',
+    preview: chatPreviewPlainText(c.preview || c.lastMessagePreview || 'Tap to open'),
     time: formatPersonalThreadTime(c.lastMessageAt) || '',
     online: false,
     avatarKey: avatar ? null : isBusiness ? guessCompanyAvatarKey(companyId, c.displayLabel) : null,
     avatar,
+    sarahPersonal: isPersonalSarah,
     company: isBusiness,
     snId: c.snId || null,
     api: true,
+    lastMessageAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) || 0 : 0,
   };
 }
 
@@ -3941,7 +6420,7 @@ async function loadCompanyThreadFromApiIfNeeded() {
       return false;
     }
     const payload = res.data || {};
-    const messages = mapApiMessagesToThread(payload.messages);
+    const messages = flagLatestAssistantVoiceDelivery(mapApiMessagesToThread(payload.messages));
     const name =
       payload.conversation?.companyName || chat?.name || discoverCo?.name || companyId;
     rt.threads[companyId] = {
@@ -3970,15 +6449,91 @@ let chatsListLoadGen = 0;
 let chatsListLastFetchAt = 0;
 const CHATS_LIST_FETCH_MIN_MS = 45_000;
 const CHATS_LIST_SESSION_KEY = 'sarah.chats.list.cache.v1';
+const CHATS_HIDDEN_KEY = 'sarah.chats.hidden.v1';
+/** @type {string|null} */
+let chatsListHydratedUid = null;
+/** Last uid we reset the chats list for (token refresh / profile updates skip reset). */
+let chatsListAuthUid = null;
+
+function chatsListCacheStorageKey() {
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  return uid ? `${CHATS_LIST_SESSION_KEY}:${uid}` : CHATS_LIST_SESSION_KEY;
+}
+
+function resetChatsListForAuthChange(uid) {
+  const next = String(uid || '').trim();
+  if (!next) {
+    chatsListAuthUid = null;
+    chatsListLoadGen += 1;
+    chatsListMemoryCache = null;
+    chatsListPanelCache = null;
+    chatsListLastFetchAt = 0;
+    chatsListHydratedUid = null;
+    return;
+  }
+  if (chatsListAuthUid === next) return;
+  chatsListAuthUid = next;
+  chatsListLoadGen += 1;
+  chatsListMemoryCache = null;
+  chatsListPanelCache = null;
+  chatsListLastFetchAt = 0;
+  chatsListHydratedUid = null;
+}
+
+function sarahAppLiveMode() {
+  return Boolean(window.SarahLive?.isLiveEnabled?.());
+}
+
+function chatPreviewPlainText(text, max = 120) {
+  return String(text || '')
+    .replace(/\*\*/g, '')
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+function loadHiddenChatIds() {
+  try {
+    const raw = localStorage.getItem(CHATS_HIDDEN_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenChatId(convId) {
+  const id = String(convId || '').trim();
+  if (!id) return;
+  const set = loadHiddenChatIds();
+  set.add(id);
+  try {
+    localStorage.setItem(CHATS_HIDDEN_KEY, JSON.stringify([...set]));
+  } catch {
+    /* ignore */
+  }
+}
+
+function filterHiddenChatRows(chats) {
+  const hidden = loadHiddenChatIds();
+  if (!hidden.size) return chats;
+  return (chats || []).filter((c) => !hidden.has(String(c.convId || c.id || '')));
+}
 const companyThreadFetchInflight = new Map();
 /** @type {object[]|null} */
 let chatsListMemoryCache = null;
 let chatsTabSearchDebounceTimer = null;
+let activeChatsPanel = 'sarah';
+/** @type {{ businessChats: object[], sarahChatRows: object[], orgSection?: string }|null} */
+let chatsListPanelCache = null;
 
 function loadChatsListSessionCache() {
-  if (chatsListMemoryCache?.length) return chatsListMemoryCache;
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  if (!uid) return [];
+  if (chatsListMemoryCache?.length && chatsListHydratedUid === uid) return chatsListMemoryCache;
   try {
-    const raw = sessionStorage.getItem(CHATS_LIST_SESSION_KEY);
+    const raw = sessionStorage.getItem(chatsListCacheStorageKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -3989,9 +6544,12 @@ function loadChatsListSessionCache() {
 
 function saveChatsListSessionCache(chats) {
   if (!Array.isArray(chats)) return;
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  if (!uid) return;
   chatsListMemoryCache = chats;
+  chatsListHydratedUid = uid;
   try {
-    sessionStorage.setItem(CHATS_LIST_SESSION_KEY, JSON.stringify(chats.slice(0, 80)));
+    sessionStorage.setItem(chatsListCacheStorageKey(), JSON.stringify(chats.slice(0, 80)));
   } catch {
     /* ignore */
   }
@@ -4038,6 +6596,10 @@ async function openChatFromList(chatId, rowEl) {
   const kind = rowEl?.dataset?.kind || '';
   const convId = rowEl?.dataset?.convId || chatId;
   const isCompany = rowEl?.dataset?.company !== '0';
+  if (!isCompany && (kind === 'personal_sarah' || rowEl?.dataset?.personalSarah === '1')) {
+    openPersonalSarahThread(convId || chatId);
+    return;
+  }
   const targetId = isCompany ? chatId || 'smilemore-demo' : convId;
   rt.activeThreadId = targetId;
   if (consumerChatLiveActive()) {
@@ -4160,7 +6722,7 @@ function syncSarahTimeGreetings() {
 function consumerDisplayFirstName(profile) {
   if (!profile) return '';
   return String(
-    profile.preferredName || profile.firstName || profile.displayName || profile.fullName || profile.name || ''
+    profile.firstName || profile.preferredName || profile.displayName || profile.fullName || profile.name || ''
   )
     .trim()
     .split(/\s+/)[0];
@@ -4168,8 +6730,13 @@ function consumerDisplayFirstName(profile) {
 
 function consumerRegistrationComplete(profile) {
   if (!profile) return false;
-  if (profile.onboardingCompletedAt) return true;
-  const required = ['firstName', 'lastName', 'city', 'country'];
+  if (profile.onboardingCompletedAt) {
+    const legacy = ['firstName', 'lastName', 'city', 'country'].every((key) =>
+      String(profile[key] || '').trim()
+    );
+    if (legacy) return true;
+  }
+  const required = ['firstName', 'lastName', 'phone', 'city', 'country', 'countryCode'];
   return required.every((key) => String(profile[key] || '').trim());
 }
 
@@ -4202,16 +6769,28 @@ async function syncConsumerProfileToPersonalKnowledge(profile, extras = {}) {
 
 async function routeAfterConsumerAuth(profile) {
   const p = profile || window.SarahLive?.getConsumerProfile?.();
+  try {
+    localStorage.setItem(SARAH_HAD_SESSION_KEY, '1');
+  } catch {
+    /* ignore */
+  }
   applyConsumerProfileToUi(p);
-  if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
-    await syncPersonalSarahSessionsFromServer({ force: true });
-    if (!consumerRegistrationComplete(p)) {
-      setRoute('register-details');
-      return;
+  if (!consumerRegistrationComplete(p)) {
+    if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
+      await syncPersonalSarahSessionsFromServer({ force: true });
     }
-    await syncConsumerProfileToPersonalKnowledge(p);
+    setRoute('register-details');
+    return;
   }
   setRoute('home');
+  void renderSarahHomeIntelligence();
+  if (personalSarahLiveActive() && window.SarahLive?.isSignedIn?.()) {
+    void (async () => {
+      await syncPersonalSarahSessionsFromServer({ force: true });
+      await syncConsumerProfileToPersonalKnowledge(p);
+      void renderSarahHomeIntelligence();
+    })();
+  }
 }
 
 function populateRegisterDetailsForm(profile) {
@@ -4223,12 +6802,75 @@ function populateRegisterDetailsForm(profile) {
   };
   set('firstName', profile.firstName || profile.preferredName || '');
   set('lastName', profile.lastName || '');
-  set('email', profile.email || window.SarahLive?.getConsumerProfile?.()?.email || '');
-  set('city', profile.city || '');
-  set('country', profile.country || '');
-  const local = loadPersonalIdentity();
-  set('locationNote', local.locationNote || '');
-  set('preferredLanguage', local.preferredLanguage || '');
+  set(
+    'email',
+    profile.email ||
+      window.SarahLive?.getSignedInEmail?.() ||
+      window.SarahLive?.getConsumerProfile?.()?.email ||
+      ''
+  );
+  set('phone', profile.phone || '');
+}
+
+function ensureSignUpGeoPickers() {
+  const form = document.getElementById('signUpPanel');
+  if (!form) return;
+  void window.SarahRegistrationGeo?.bindConsumerRegistrationGeo?.(form, {});
+}
+
+function buildConsumerRegistrationPatch(validated) {
+  return {
+    firstName: validated.firstName,
+    lastName: validated.lastName,
+    preferredName: validated.firstName,
+    fullName: [validated.firstName, validated.lastName].join(' ').trim(),
+    phone: validated.phone,
+    countryCode: validated.countryCode,
+    country: validated.country,
+    regionCode: validated.regionCode || null,
+    region: validated.region || null,
+    city: validated.city,
+    onboardingCompletedAt: new Date().toISOString(),
+    locale: navigator.language || undefined,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
+async function saveConsumerRegistrationFromForm(form, { statusEl } = {}) {
+  const setStatus = (msg) => {
+    if (statusEl) statusEl.textContent = msg || '';
+  };
+  if (!window.SarahLive?.patchConsumerProfile) {
+    setStatus('Live API is required to save your details.');
+    return { error: 'Live API unavailable' };
+  }
+  const validated = window.SarahRegistrationGeo?.validateConsumerRegistrationForm?.(form);
+  if (!validated?.ok) {
+    setStatus(validated?.error || 'Please complete all required fields.');
+    return { error: validated?.error };
+  }
+  setStatus('Saving…');
+  const session = await window.SarahLive.waitForLiveSession?.(12000);
+  if (session?.error) {
+    setStatus(session.error);
+    return { error: session.error };
+  }
+  const ready = await window.SarahLive.ensureConsumerReady?.();
+  if (ready?.error) {
+    setStatus(ready.error);
+    return { error: ready.error };
+  }
+  await window.SarahLive.ensureFreshAuthToken?.();
+  const res = await window.SarahLive.patchConsumerProfile(buildConsumerRegistrationPatch(validated));
+  if (res.error) {
+    setStatus(res.error);
+    return { error: res.error };
+  }
+  const profile = res.data?.profile || window.SarahLive.getConsumerProfile();
+  applyConsumerProfileToUi(profile);
+  await syncConsumerProfileToPersonalKnowledge(profile, { preferredLanguage: navigator.language || '' });
+  setStatus('');
+  return { profile };
 }
 
 function renderRegisterDetails() {
@@ -4242,22 +6884,77 @@ function renderRegisterDetails() {
     return;
   }
   populateRegisterDetailsForm(profile);
+  const regForm = document.getElementById('registerDetailsForm');
+  void window.SarahRegistrationGeo?.bindConsumerRegistrationGeo?.(regForm, {
+    country: profile.country,
+    countryCode: profile.countryCode,
+    regionCode: profile.regionCode,
+    city: profile.city,
+  });
   const statusEl = document.getElementById('registerDetailsStatus');
   if (statusEl) statusEl.textContent = '';
+  if (window.SarahLive?.ensureConsumerReady) {
+    void (async () => {
+      if (statusEl) statusEl.textContent = 'Linking your Sarah account…';
+      const ready = await window.SarahLive.waitForLiveSession?.(10000);
+      if (ready?.error) {
+        if (statusEl) statusEl.textContent = ready.error;
+        return;
+      }
+      const boot = await window.SarahLive.ensureConsumerReady();
+      if (boot.error) {
+        if (statusEl) statusEl.textContent = boot.error;
+        return;
+      }
+      const next = window.SarahLive.getConsumerProfile?.() || {};
+      populateRegisterDetailsForm(next);
+      if (consumerRegistrationComplete(next)) {
+        if (statusEl) statusEl.textContent = '';
+        setRoute('home');
+        return;
+      }
+      if (statusEl) statusEl.textContent = '';
+    })();
+  }
+}
+
+function clearLegacySampleProfileAvatar() {
+  try {
+    const raw = localStorage.getItem(PROFILE_AVATAR_STORAGE_KEY) || '';
+    if (/spencer-avatar|profile\/spencer/i.test(raw)) {
+      localStorage.removeItem(PROFILE_AVATAR_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 function applyConsumerProfileToUi(profile) {
   if (!profile) return;
-  const name = profile.preferredName || profile.firstName || MOCK_USER.name;
-  MOCK_USER.name = name;
+  if (!String(profile.photoURL || '').trim()) clearLegacySampleProfileAvatar();
+  const first = consumerDisplayFirstName(profile) || 'Member';
+  const full =
+    [profile.firstName, profile.lastName].filter(Boolean).join(' ') ||
+    profile.fullName ||
+    profile.preferredName ||
+    first;
+  MOCK_USER.name = first;
   if (profile.email) MOCK_USER.email = profile.email;
-  syncUserAvatars();
-  document.querySelectorAll('[data-profile-name][data-profile-kind="persona"], [data-profile-name]:not([data-profile-kind])').forEach((el) => {
-    el.textContent = name;
+  document.querySelectorAll('[data-profile-name-mode="first"], .ms-drawer-user-name').forEach((el) => {
+    el.textContent = first;
+  });
+  document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
+    el.textContent = full;
+  });
+  document.querySelectorAll('[data-profile-name]:not([data-profile-name-mode="first"])').forEach((el) => {
+    if (el.classList.contains('ms-drawer-user-name')) return;
+    if (el.dataset.profileKind === 'business') return;
+    el.textContent = full;
   });
   syncSarahTimeGreetings();
   syncUserAvatars();
   applyStoredProfileMedia();
+  void syncSarahPlanLabels();
 }
 
 async function syncPersonalSarahSessionsFromServer({ force = false, silent = false } = {}) {
@@ -4307,7 +7004,7 @@ async function syncPersonalSarahSessionsFromServer({ force = false, silent = fal
   renderMsDrawerRecents();
   renderMySarahHistoryFromThreads();
   const msPanel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
-  if (msPanel === 'tasks') void renderSarahWorkHomeDashboard();
+  if (msPanel === 'tasks') void refreshSarahTasksPanelIfOpen();
 }
 
 async function loadPersonalThreadFromServer(threadId) {
@@ -4347,17 +7044,39 @@ function pushPersonalUserMessage(threadId, text) {
   return true;
 }
 
-function pushPersonalAssistantReply(threadId, markdown, creditsMeta, recommendationsUi) {
+function pushPersonalAssistantReply(
+  threadId,
+  markdown,
+  creditsMeta,
+  recommendationsUi,
+  documentDeliverables,
+  usageTurn
+) {
   const rt = getSarahRuntime();
   const thread = rt.threads[threadId];
   if (!thread) return;
-  const msg = { role: 'assistant', markdown: String(markdown || '…') };
+  const md = String(markdown || '…');
+  const msg = { role: 'assistant', markdown: md };
+  const isNotice =
+    /^\*\*(Daily chat limit|AI credits|Could not reach Sarah)/i.test(md.trim()) || md.trim().length < 20;
+  if (!isNotice && md.trim().length > 12) {
+    msg.deliveryChoice = true;
+    prefetchPersonalSarahSpeech(md);
+  }
   if (creditsMeta && Number.isFinite(Number(creditsMeta.credits))) {
     msg.creditsUsed = Number(creditsMeta.credits);
     msg.creditArchetype = creditsMeta.archetype || null;
   }
+  if (usageTurn && typeof usageTurn === 'object') {
+    msg.usageTurn = usageTurn;
+    const detail = formatSarahCreditUsageDetail({}, usageTurn);
+    if (detail) msg.creditUsageDetail = detail;
+  }
   if (recommendationsUi && typeof recommendationsUi === 'object') {
     msg.recommendationsUi = recommendationsUi;
+  }
+  if (Array.isArray(documentDeliverables) && documentDeliverables.length) {
+    msg.documentDeliverables = documentDeliverables;
   }
   thread.messages.push(msg);
 }
@@ -4367,6 +7086,185 @@ function discoverHashFromProfileUrl(url) {
   if (!raw) return null;
   const m = raw.match(/\/discover\/([^/?#]+)/i) || raw.match(/^discover\/([^/?#]+)/i);
   return m ? m[1] : null;
+}
+
+function sdpDeliverableMetaLine(d) {
+  const parts = [
+    d.templateLabel,
+    d.sourcesLabel,
+    d.pagesLabel,
+    d.fileSizeLabel,
+    d.version > 1 ? `v${Number(d.version)}` : null,
+    d.createdAtDisplay,
+  ].filter(Boolean);
+  return parts.join(' · ');
+}
+
+let sdpWritingModulePromise = null;
+
+function loadSdpWritingModule() {
+  if (!sdpWritingModulePromise) sdpWritingModulePromise = import('./sdp-writing-card.mjs');
+  return sdpWritingModulePromise;
+}
+
+function openReviseDocumentDeliverable(deliverableId, title, docType) {
+  const id = String(deliverableId || '').trim();
+  const safeTitle = String(title || 'document').slice(0, 120);
+  const type = String(docType || 'report').trim() || 'report';
+  const prompt =
+    `Please update my document "${safeTitle}" (same file, not a new topic). ` +
+    `Use produceDocumentPdf with parentDeliverableId "${id}" and docType "${type}". ` +
+    `Apply these edits and show the updated document in chat:\n\n`;
+  goToMySarahHome(prompt);
+}
+
+function renderDocumentDeliverablesMarkup(deliverables) {
+  if (!Array.isArray(deliverables) || !deliverables.length) return '';
+  const mod = window.__sdpWritingRender;
+  if (mod?.renderDocumentWritingCardsMarkup) {
+    return mod.renderDocumentWritingCardsMarkup(deliverables);
+  }
+  void loadSdpWritingModule().then((m) => {
+    window.__sdpWritingRender = m;
+  });
+  const title = escapeHtml(deliverables[0]?.title || 'Document');
+  return `<div class="thread-sdp-deliverables"><p class="thread-sdp-deliverable-meta">Preparing document: ${title}…</p></div>`;
+}
+
+async function ensureSdpWritingUiLoaded() {
+  const mod = await loadSdpWritingModule();
+  window.__sdpWritingRender = mod;
+  return mod;
+}
+
+function bindDocumentDeliverableHandlers(log) {
+  void ensureSdpWritingUiLoaded().then((mod) => {
+    mod.bindDocumentWritingCards(log, {
+      onEdit: openReviseDocumentDeliverable,
+      onDownloadPdf: (id, fileName) => downloadPersonalSarahDocumentPdf(id, fileName),
+      onDownloadWord: (id, title) => downloadPersonalSarahDocumentWord(id, title),
+    });
+  });
+  log.querySelectorAll('.thread-sdp-hub-btn[data-ms-drawer-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setMySarahPanel(btn.getAttribute('data-ms-drawer-panel') || 'documents');
+    });
+  });
+}
+
+async function renderMyDocumentsPanel() {
+  const list = document.getElementById('sdpDocsList');
+  const empty = document.getElementById('sdpDocsEmpty');
+  const hint = document.getElementById('sdpDocsHint');
+  if (!list) return;
+  list.innerHTML = '';
+  empty?.classList.add('hidden');
+  hint?.classList.add('hidden');
+
+  if (!personalSarahLiveActive()) {
+    hint?.classList.remove('hidden');
+    return;
+  }
+  list.innerHTML = '<li class="sdp-docs-loading">Loading your documents…</li>';
+  const res = await window.SarahLive?.fetchPersonalDocumentDeliverables?.({ limit: 48 });
+  if (res?.error) {
+    list.innerHTML = `<li class="sdp-docs-error">${escapeHtml(res.error)}</li>`;
+    return;
+  }
+  const rows = Array.isArray(res?.deliverables) ? res.deliverables : [];
+  list.innerHTML = '';
+  if (!rows.length) {
+    empty?.classList.remove('hidden');
+    return;
+  }
+  empty?.classList.add('hidden');
+  list.innerHTML = rows
+    .map((d) => {
+      const id = escapeHtml(d.deliverableId || '');
+      const title = escapeHtml(d.title || 'Document');
+      const titleAttr = escapeHtml(d.title || 'document');
+      const fileName = escapeHtml(d.fileName || 'document.pdf');
+      const docType = escapeHtml(d.docType || 'report');
+      const meta = escapeHtml(sdpDeliverableMetaLine(d));
+      const summary = d.summary
+        ? `<p class="sdp-docs-item-summary">${escapeHtml(d.summary)}</p>`
+        : '';
+      return `<li class="sdp-docs-item">
+        <div class="sdp-docs-item-icon" aria-hidden="true">PDF</div>
+        <div class="sdp-docs-item-body">
+          <h3 class="sdp-docs-item-title">${title}</h3>
+          <p class="sdp-docs-item-meta">${meta}</p>
+          ${summary}
+          <div class="sdp-docs-item-actions">
+            <button type="button" class="thread-sdp-download-btn" data-sdp-download="${id}" data-sdp-filename="${fileName}">Download</button>
+            <button type="button" class="thread-sdp-revise-btn" data-sdp-revise="${id}" data-sdp-doctype="${docType}" data-sdp-title="${titleAttr}">Revise in chat</button>
+          </div>
+        </div>
+      </li>`;
+    })
+    .join('');
+
+  list.querySelectorAll('[data-sdp-download]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const delId = btn.getAttribute('data-sdp-download') || '';
+      const fn = btn.getAttribute('data-sdp-filename') || 'document.pdf';
+      btn.disabled = true;
+      void downloadPersonalSarahDocumentPdf(delId, fn).finally(() => {
+        btn.disabled = false;
+      });
+    });
+  });
+  list.querySelectorAll('[data-sdp-revise]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openReviseDocumentDeliverable(
+        btn.getAttribute('data-sdp-revise'),
+        btn.getAttribute('data-sdp-title'),
+        btn.getAttribute('data-sdp-doctype')
+      );
+    });
+  });
+}
+
+async function downloadPersonalSarahDocumentWord(deliverableId, title) {
+  if (!window.SarahLive?.fetchPersonalDocumentWord) {
+    showProtoToast('Word download needs a sign-in and latest app version.');
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalDocumentWord(deliverableId);
+  if (res?.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  const blob = res.blob;
+  const name = res.fileName || `${String(title || 'document').replace(/\s+/g, '-').toLowerCase()}.doc`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function downloadPersonalSarahDocumentPdf(deliverableId, fileName) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalDocumentPdf) {
+    showProtoToast('Sign in to download this document.');
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalDocumentPdf(deliverableId);
+  if (res.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  const name = fileName || res.fileName || 'document.pdf';
+  const url = URL.createObjectURL(res.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 function renderRecommendationsUiMarkup(ui) {
@@ -4429,7 +7327,9 @@ function pushThinkingToThread(threadId) {
 }
 
 function composePendingBucket(kind) {
-  return kind === 'personal' ? personalComposePending : threadComposePending;
+  if (kind === 'personal') return personalComposePending;
+  if (kind === 'learning') return learningComposePending;
+  return threadComposePending;
 }
 
 function renderComposePendingStrip(bucket, hostId) {
@@ -4442,18 +7342,34 @@ function renderComposePendingStrip(bucket, hostId) {
   }
   host.classList.remove('hidden');
   host.innerHTML = bucket.items
-    .map(
-      (item, index) => `
+    .map((item, index) => {
+      if (item.kind === 'audio' && item.file) {
+        if (!item.previewUrl) item.previewUrl = URL.createObjectURL(item.file);
+        const wavePlayer =
+          window.SARAH_THREAD_FORMAT?.renderVoiceNotePlayer?.({
+            src: item.previewUrl,
+            seed: index + 1,
+            timeLabel: '0:00',
+          }) ||
+          `<div class="thread-voice-note" data-voice-note><audio class="thread-voice-note-audio" src="${escapeHtml(item.previewUrl)}" preload="metadata"></audio></div>`;
+        return `
+    <div class="thread-compose-pending-voice-row${item.error ? ' is-error' : ''}${item.uploading ? ' is-uploading' : ''}" data-pending-index="${index}">
+      ${wavePlayer}
+      <button type="button" class="thread-compose-chip-remove" data-remove-pending="${index}" aria-label="Remove">×</button>
+    </div>`;
+      }
+      return `
     <div class="thread-compose-chip${item.error ? ' is-error' : ''}${item.uploading ? ' is-uploading' : ''}" data-pending-index="${index}">
       ${
-        item.previewUrl
+        item.previewUrl && item.kind === 'image'
           ? `<img src="${escapeHtml(item.previewUrl)}" alt="" class="thread-compose-chip-thumb" />`
           : `<span class="thread-compose-chip-icon" aria-hidden="true">${item.kind === 'audio' ? '🎙' : '📎'}</span>`
       }
       <button type="button" class="thread-compose-chip-remove" data-remove-pending="${index}" aria-label="Remove">×</button>
-    </div>`
-    )
+    </div>`;
+    })
     .join('');
+  bindVoiceNotePlayers(host);
   host.querySelectorAll('[data-remove-pending]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const i = Number(btn.getAttribute('data-remove-pending'));
@@ -4464,27 +7380,121 @@ function renderComposePendingStrip(bucket, hostId) {
   });
 }
 
-async function uploadComposePending(bucket) {
-  if (!window.SarahLive?.uploadChatMedia) return bucket.items.filter((i) => i.attachment).map((i) => i.attachment);
+function startVoiceNoteTranscribe(item) {
+  if (!item || item.kind !== 'audio' || !item.file || item.clientTranscript || item.transcribePromise) {
+    return item?.transcribePromise || Promise.resolve(null);
+  }
+  if (!window.SarahLive?.transcribePersonalSarahAudioFile) return Promise.resolve(null);
+  item.transcribePromise = window.SarahLive.transcribePersonalSarahAudioFile(item.file)
+    .then((res) => {
+      if (res?.text) item.clientTranscript = String(res.text).trim();
+      return res;
+    })
+    .catch(() => null);
+  return item.transcribePromise;
+}
+
+function composeOutboundAttachment(item) {
+  if (!item?.attachment) return null;
+  const out = { ...item.attachment };
+  const transcript = String(item.clientTranscript || '').trim();
+  if (transcript) out.transcript = transcript;
+  return out;
+}
+
+function optimisticUserAttachmentsFromPendingItems(items) {
+  return (items || [])
+    .filter((item) => item && !item.error)
+    .map((item) => {
+      if (item.attachment) return { ...item.attachment };
+      const mime = item.file?.type || 'application/octet-stream';
+      const name = item.file?.name || 'attachment';
+      if (item.previewUrl) {
+        return {
+          url: item.previewUrl,
+          mimeType: mime,
+          name,
+          kind: item.kind || 'file',
+          optimistic: true,
+        };
+      }
+      return { mimeType: mime, name, kind: item.kind || 'file', optimistic: true };
+    });
+}
+
+async function uploadComposePendingItems(items, { silent = false } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!window.SarahLive?.uploadChatMedia) {
+    return list.filter((i) => i.attachment).map((i) => composeOutboundAttachment(i)).filter(Boolean);
+  }
   const out = [];
-  for (const item of bucket.items) {
+  for (const item of list) {
     if (item.attachment) {
-      out.push(item.attachment);
+      await item.transcribePromise?.catch(() => null);
+      const payload = composeOutboundAttachment(item);
+      if (payload) out.push(payload);
       continue;
     }
     if (!item.file || item.error) continue;
-    item.uploading = true;
-    const res = await window.SarahLive.uploadChatMedia(item.file);
-    item.uploading = false;
-    if (res.error || !res.attachment) {
-      item.error = res.error || 'Upload failed';
-      showProtoToast(item.error);
-      continue;
+    if (!item.uploadPromise) {
+      item.uploading = true;
+      const transcribeP = item.kind === 'audio' ? startVoiceNoteTranscribe(item) : Promise.resolve();
+      item.uploadPromise = Promise.all([
+        window.SarahLive.uploadChatMedia(item.file),
+        transcribeP,
+      ])
+        .then(([res]) => {
+          item.uploading = false;
+          if (res.error || !res.attachment) {
+            item.error = res.error || 'Upload failed';
+            if (!silent) showProtoToast(item.error);
+            return res;
+          }
+          item.attachment = res.attachment;
+          return res;
+        })
+        .catch((err) => {
+          item.uploading = false;
+          item.error = err?.message || 'Upload failed';
+          if (!silent) showProtoToast(item.error);
+          return { error: item.error };
+        });
     }
-    item.attachment = res.attachment;
-    out.push(res.attachment);
+    const res = await item.uploadPromise;
+    if (res?.attachment) {
+      const payload = composeOutboundAttachment(item);
+      if (payload) out.push(payload);
+    }
   }
   return out;
+}
+
+async function uploadComposePending(bucket, options = {}) {
+  return uploadComposePendingItems(bucket.items, options);
+}
+
+async function preuploadComposePendingItem(item) {
+  if (!item?.file || item.attachment || item.error) return;
+  if (!window.SarahLive?.uploadChatMedia) return;
+  if (item.uploadPromise) return item.uploadPromise;
+  item.uploading = true;
+  const transcribeP = item.kind === 'audio' ? startVoiceNoteTranscribe(item) : Promise.resolve();
+  item.uploadPromise = Promise.all([window.SarahLive.uploadChatMedia(item.file), transcribeP])
+    .then(([res]) => {
+      item.uploading = false;
+      if (res.error || !res.attachment) {
+        item.error = res.error || 'Upload failed';
+        return res;
+      }
+      item.attachment = res.attachment;
+      return res;
+    })
+    .catch((err) => {
+      item.uploading = false;
+      item.error = err?.message || 'Upload failed';
+      return { error: item.error };
+    });
+  return item.uploadPromise;
 }
 
 function addFilesToComposePending(files, bucket, hostId) {
@@ -4497,10 +7507,13 @@ function addFilesToComposePending(files, bucket, hostId) {
         : file.type.startsWith('image/')
           ? 'image'
           : 'file';
-    const previewUrl = kind === 'image' ? URL.createObjectURL(file) : '';
+    const previewUrl = kind === 'image' || kind === 'audio' ? URL.createObjectURL(file) : '';
     bucket.items.push({ file, kind, previewUrl, attachment: null, uploading: false, error: '' });
   });
   renderComposePendingStrip(bucket, hostId);
+  bucket.items.forEach((item) => {
+    if (item.kind === 'audio' || item.kind === 'image') void preuploadComposePendingItem(item);
+  });
 }
 
 function clearComposePending(bucket, hostId) {
@@ -4537,45 +7550,341 @@ function bindThreadComposeMedia() {
   personalVoice?.addEventListener('click', () => void toggleThreadVoiceRecording('personal'));
 }
 
+function voiceDraftBarId(scope) {
+  if (scope === 'personal') return 'personalVoiceDraftBar';
+  if (scope === 'learning') return 'slTutorVoiceDraftBar';
+  return 'threadVoiceDraftBar';
+}
+
+function composePendingHostId(scope) {
+  if (scope === 'personal') return 'personalComposePending';
+  if (scope === 'learning') return 'slComposePending';
+  return 'threadComposePending';
+}
+
+function voiceWaveBarsHtml(seed = 0) {
+  const n = Number(seed) || 0;
+  let html = '';
+  for (let i = 0; i < 28; i += 1) {
+    const h = 6 + ((n + i * 17) % 18);
+    html += `<span style="height:${h}px"></span>`;
+  }
+  return html;
+}
+
+function bindVoiceNotePlayers(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-voice-note]').forEach((note) => {
+    if (note.dataset.voiceBound === '1') return;
+    note.dataset.voiceBound = '1';
+    const audio = note.querySelector('.thread-voice-note-audio');
+    const playBtn = note.querySelector('[data-voice-note-play]');
+    const timeEl = note.querySelector('[data-voice-note-time]');
+    const wave = note.querySelector('.thread-voice-note-wave');
+    if (!audio || !playBtn) return;
+    playBtn.addEventListener('click', () => {
+      if (audio.paused) {
+        void audio.play();
+        playBtn.textContent = '❚❚';
+        wave?.classList.add('is-playing');
+      } else {
+        audio.pause();
+        playBtn.textContent = '▶';
+        wave?.classList.remove('is-playing');
+      }
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (timeEl) timeEl.textContent = psiFormatAudioTime(audio.currentTime);
+    });
+    audio.addEventListener('loadedmetadata', () => {
+      if (timeEl && Number.isFinite(audio.duration) && audio.duration > 0) {
+        timeEl.textContent = psiFormatAudioTime(audio.duration);
+      }
+    });
+    audio.addEventListener('durationchange', () => {
+      if (timeEl && Number.isFinite(audio.duration) && audio.duration > 0 && audio.paused) {
+        timeEl.textContent = psiFormatAudioTime(audio.duration);
+      }
+    });
+    audio.addEventListener('ended', () => {
+      playBtn.textContent = '▶';
+      wave?.classList.remove('is-playing');
+      if (timeEl && audio.duration) timeEl.textContent = psiFormatAudioTime(audio.duration);
+    });
+  });
+}
+
+function clearThreadVoiceDraft(scope) {
+  voiceCaptureGeneration += 1;
+  const rec = threadVoiceRecorder;
+  if (rec?.previewUrl) URL.revokeObjectURL(rec.previewUrl);
+  if (rec?.previewAudio) {
+    rec.previewAudio.pause();
+    rec.previewAudio = null;
+  }
+  if (rec?.timer) clearInterval(rec.timer);
+  stopVoiceMediaRecorder(rec, { discard: true });
+  threadVoiceRecorder = null;
+  const bar = document.getElementById(voiceDraftBarId(scope));
+  if (bar) {
+    bar.innerHTML = '';
+    bar.classList.add('hidden');
+  }
+  document.getElementById('personalComposeStack')?.classList.remove('is-voice-draft-open');
+  document.getElementById('threadComposeZone')?.classList.remove('is-voice-draft-open');
+  document.getElementById('slTutorComposeStack')?.classList.remove('is-voice-draft-open');
+  const btn =
+    scope === 'personal'
+      ? document.getElementById('personalChatVoiceBtn')
+      : scope === 'learning'
+        ? document.getElementById('slTutorVoice')
+        : document.getElementById('threadComposeVoiceBtn');
+  btn?.classList.remove('is-recording');
+}
+
+function renderThreadVoiceDraftUi(scope) {
+  const bar = document.getElementById(voiceDraftBarId(scope));
+  const rec = threadVoiceRecorder;
+  if (!bar || !rec || rec.scope !== scope) return;
+  bar.classList.remove('hidden');
+  const composeStackId =
+    scope === 'personal' ? 'personalComposeStack' : scope === 'learning' ? 'slTutorComposeStack' : 'threadComposeZone';
+  document.getElementById(composeStackId)?.classList.add('is-voice-draft-open');
+  const waveBars = voiceWaveBarsHtml(rec.mode === 'preview' ? 42 : 7);
+  const mode = rec.mode || 'recording';
+  const canPause = typeof rec.recorder?.pause === 'function';
+  const waveCls =
+    mode === 'recording' && !rec.paused
+      ? ' is-live'
+      : rec.previewAudio && !rec.previewAudio.paused
+        ? ' is-playing'
+        : '';
+  const statusLine =
+    rec.awaitingMic && mode === 'recording'
+      ? '<p class="thread-voice-draft-status">Starting microphone…</p>'
+      : '';
+  bar.innerHTML = `<div class="thread-voice-draft" data-voice-draft>
+    ${statusLine}
+    <div class="thread-voice-draft-row">
+      <button type="button" class="thread-voice-draft-play" data-voice-draft-play aria-label="Play preview" ${mode !== 'preview' ? 'disabled' : ''}>${
+        rec.previewAudio && !rec.previewAudio.paused ? '❚❚' : '▶'
+      }</button>
+      <div class="thread-voice-draft-wave${waveCls}" aria-hidden="true">${waveBars}</div>
+      <span class="thread-voice-draft-time" data-voice-draft-time>0:00</span>
+    </div>
+    <div class="thread-voice-draft-actions">
+      ${mode === 'recording' && canPause ? `<button type="button" class="thread-voice-draft-pause" data-voice-draft-pause>${rec.paused ? 'Resume' : 'Pause'}</button>` : ''}
+      ${mode === 'recording' ? `<button type="button" class="thread-voice-draft-send" data-voice-draft-stop>Done</button>` : ''}
+      ${mode === 'preview' ? `<button type="button" class="thread-voice-draft-send" data-voice-draft-commit>Send</button>` : ''}
+      <button type="button" class="thread-voice-draft-delete" data-voice-draft-delete>Delete</button>
+    </div>
+  </div>`;
+  bar.querySelector('[data-voice-draft-play]')?.addEventListener('click', () => {
+    if (rec.mode !== 'preview' || !rec.previewUrl) return;
+    if (!rec.previewAudio) rec.previewAudio = new Audio(rec.previewUrl);
+    const a = rec.previewAudio;
+    const playBtn = bar.querySelector('[data-voice-draft-play]');
+    const wave = bar.querySelector('.thread-voice-draft-wave');
+    if (a.paused) {
+      void a.play();
+      if (playBtn) playBtn.textContent = '❚❚';
+      wave?.classList.add('is-playing');
+    } else {
+      a.pause();
+      if (playBtn) playBtn.textContent = '▶';
+      wave?.classList.remove('is-playing');
+    }
+    a.onended = () => {
+      if (playBtn) playBtn.textContent = '▶';
+      wave?.classList.remove('is-playing');
+    };
+  });
+  bar.querySelector('[data-voice-draft-pause]')?.addEventListener('click', () => {
+    if (!rec.recorder) return;
+    if (rec.recorder.state === 'recording') {
+      rec.recorder.pause();
+      rec.paused = true;
+    } else if (rec.recorder.state === 'paused') {
+      rec.recorder.resume();
+      rec.paused = false;
+    }
+    renderThreadVoiceDraftUi(scope);
+  });
+  bar.querySelector('[data-voice-draft-stop]')?.addEventListener('click', () => {
+    stopVoiceMediaRecorder(rec);
+  });
+  bar.querySelector('[data-voice-draft-delete]')?.addEventListener('click', () => {
+    stopVoiceMediaRecorder(rec, { discard: true });
+    clearThreadVoiceDraft(scope);
+  });
+  bar.querySelector('[data-voice-draft-commit]')?.addEventListener('click', () => {
+    if (!rec.previewBlob) return;
+    const bucket = composePendingBucket(scope);
+    const file = new File([rec.previewBlob], `voice-${Date.now()}.webm`, {
+      type: rec.previewBlob.type || 'audio/webm',
+    });
+    addFilesToComposePending([file], bucket, composePendingHostId(scope));
+    const pendingItem = bucket.items[bucket.items.length - 1];
+    if (pendingItem && rec.clientTranscript) {
+      pendingItem.clientTranscript = rec.clientTranscript;
+    }
+    clearThreadVoiceDraft(scope);
+    const form =
+      scope === 'personal'
+        ? document.getElementById('personalChatForm')
+        : scope === 'learning'
+          ? document.getElementById('slTutorForm')
+          : document.getElementById('threadComposeForm');
+    window.requestAnimationFrame(() => form?.requestSubmit());
+  });
+}
+
+function startVoiceDraftTimer(scope) {
+  const rec = threadVoiceRecorder;
+  if (!rec) return;
+  rec.startedAt = Date.now();
+  if (rec.timer) clearInterval(rec.timer);
+  rec.timer = setInterval(() => {
+    if (!threadVoiceRecorder || threadVoiceRecorder.scope !== scope || threadVoiceRecorder.paused) return;
+    const ms = Date.now() - threadVoiceRecorder.startedAt;
+    const el = document.querySelector(`#${voiceDraftBarId(scope)} [data-voice-draft-time]`);
+    if (el) el.textContent = psiFormatAudioTime(ms / 1000);
+  }, 300);
+}
+
 async function toggleThreadVoiceRecording(scope) {
-  const bucket = composePendingBucket(scope);
-  const hostId = scope === 'personal' ? 'personalComposePending' : 'threadComposePending';
-  const btn = scope === 'personal' ? document.getElementById('personalChatVoiceBtn') : document.getElementById('threadComposeVoiceBtn');
-  if (threadVoiceRecorder?.scope === scope && threadVoiceRecorder?.recorder?.state === 'recording') {
-    threadVoiceRecorder.recorder.stop();
-    btn?.classList.remove('is-recording');
+  const btn =
+    scope === 'personal'
+      ? document.getElementById('personalChatVoiceBtn')
+      : scope === 'learning'
+        ? document.getElementById('slTutorVoice')
+        : document.getElementById('threadComposeVoiceBtn');
+  if (
+    threadVoiceRecorder?.scope === scope &&
+    threadVoiceRecorder?.recorder &&
+    (threadVoiceRecorder.recorder.state === 'recording' || threadVoiceRecorder.recorder.state === 'paused')
+  ) {
+    stopVoiceMediaRecorder(threadVoiceRecorder);
+    return;
+  }
+  if (threadVoiceRecorder?.scope === scope && threadVoiceRecorder?.mode === 'preview') {
+    showProtoToast('Send or delete your voice note first.');
+    return;
+  }
+  clearThreadVoiceDraft(scope);
+  if (!window.isSecureContext) {
+    showProtoToast('Microphone needs HTTPS — open Sarah at https://sarah.ziricai.com');
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    showProtoToast('Microphone not available on this device.');
+    showProtoToast('Microphone not available on this device or browser.');
     return;
   }
+  const captureGen = voiceCaptureGeneration;
+  threadVoiceRecorder = {
+    captureGen,
+    scope,
+    mode: 'recording',
+    paused: false,
+    discardOnStop: false,
+    awaitingMic: true,
+    startedAt: Date.now(),
+    chunks: [],
+  };
+  btn?.classList.add('is-recording');
+  renderThreadVoiceDraftUi(scope);
+  startVoiceDraftTimer(scope);
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const recorder = new MediaRecorder(stream);
-    const chunks = [];
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+    if (captureGen !== voiceCaptureGeneration || threadVoiceRecorder?.captureGen !== captureGen) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+  const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    const chunks = threadVoiceRecorder.chunks || [];
     recorder.ondataavailable = (ev) => {
       if (ev.data?.size) chunks.push(ev.data);
     };
     recorder.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-      const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type });
-      addFilesToComposePending([file], bucket, hostId);
+      const rec = threadVoiceRecorder;
+      const discard = rec?.discardOnStop || rec?.captureGen !== captureGen || captureGen !== voiceCaptureGeneration;
       threadVoiceRecorder = null;
+      if (rec?.timer) clearInterval(rec.timer);
+      btn?.classList.remove('is-recording');
+      if (discard) {
+        return;
+      }
+      const chunkList = rec?.chunks?.length ? rec.chunks : chunks;
+      const blobType = recorder.mimeType || mimeType || 'audio/webm';
+      const blob = new Blob(chunkList, { type: blobType });
+      if (!blob.size || blob.size < 48) {
+        showProtoToast('Recording was too short or empty. Hold the mic a little longer, then tap Done.');
+        return;
+      }
+      threadVoiceRecorder = {
+        captureGen,
+        scope,
+        mode: 'preview',
+        previewBlob: blob,
+        previewUrl: URL.createObjectURL(blob),
+        previewAudio: null,
+        clientTranscript: '',
+      };
+      const ext = blobType.includes('mp4') ? 'm4a' : 'webm';
+      const previewFile = new File([blob], `voice-preview-${Date.now()}.${ext}`, {
+        type: blob.type || blobType,
+      });
+      void window.SarahLive?.transcribePersonalSarahAudioFile?.(previewFile)?.then((tr) => {
+        if (threadVoiceRecorder?.scope === scope && threadVoiceRecorder?.captureGen === captureGen && tr?.text) {
+          threadVoiceRecorder.clientTranscript = String(tr.text).trim();
+        }
+      });
+      renderThreadVoiceDraftUi(scope);
     };
-    threadVoiceRecorder = { recorder, scope };
+    Object.assign(threadVoiceRecorder, {
+      recorder,
+      stream,
+      chunks,
+      scope,
+      captureGen,
+      mode: 'recording',
+      paused: false,
+      discardOnStop: false,
+      awaitingMic: false,
+      startedAt: threadVoiceRecorder.startedAt || Date.now(),
+    });
     recorder.start();
-    btn?.classList.add('is-recording');
-    showProtoToast('Recording… tap mic again to stop.');
+    renderThreadVoiceDraftUi(scope);
     setTimeout(() => {
-      if (recorder.state === 'recording') {
-        recorder.stop();
-        btn?.classList.remove('is-recording');
+      if (captureGen !== voiceCaptureGeneration) return;
+      if (recorder.state === 'recording' || recorder.state === 'paused') {
+        stopVoiceMediaRecorder({ recorder, stream, captureGen, discardOnStop: false });
       }
     }, 90_000);
-  } catch {
-    showProtoToast('Could not access the microphone.');
+  } catch (err) {
+    clearThreadVoiceDraft(scope);
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      showProtoToast('Microphone blocked — allow mic for this site in browser settings, then try again.');
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      showProtoToast('No microphone found — check device settings or connect a mic.');
+    } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+      showProtoToast('Microphone is in use by another app — close it and try again.');
+    } else if (name === 'SecurityError') {
+      showProtoToast('Microphone blocked by browser policy — refresh after updating site permissions.');
+    } else {
+      showProtoToast(err?.message || 'Could not access the microphone.');
+    }
   }
 }
 
@@ -4602,8 +7911,8 @@ async function deliverPersonalSarahMessage(text, opts) {
   const trimmed = String(text || '').trim();
   const pendingBucket = opts?.fromHomeCompose ? personalComposePending : threadComposePending;
   const pendingHost = opts?.fromHomeCompose ? 'personalComposePending' : 'threadComposePending';
-  const attachments = await uploadComposePending(pendingBucket);
-  if (!trimmed && !attachments.length) return null;
+  const pendingSnapshot = [...pendingBucket.items];
+  if (!trimmed && !pendingSnapshot.length) return null;
   if (personalSarahSending) return null;
   const work = Boolean(opts && opts.work);
   const isRetry = Boolean(opts && opts.retry);
@@ -4633,8 +7942,13 @@ async function deliverPersonalSarahMessage(text, opts) {
     if (!isRetry) {
       const rt = getSarahRuntime();
       const thread = rt.threads[threadId];
+      const optimisticAttachments = optimisticUserAttachmentsFromPendingItems(pendingSnapshot);
       if (thread) {
-        thread.messages.push({ role: 'user', content: trimmed, attachments: [...attachments] });
+        thread.messages.push({
+          role: 'user',
+          content: trimmed,
+          attachments: optimisticAttachments,
+        });
       } else {
         pushPersonalUserMessage(threadId, trimmed);
       }
@@ -4647,54 +7961,95 @@ async function deliverPersonalSarahMessage(text, opts) {
       renderThread();
     }
     setPersonalSarahComposeBusy(true);
-    const res = await window.SarahLive.sendPersonalMessage(trimmed, { work, sessionId: threadId, attachments });
-    setPersonalSarahComposeBusy(false);
-    removeThinkingBubble(threadId);
-    if (res.error) {
-      const rt = getSarahRuntime();
-      const thread = rt.threads[threadId];
-      if (thread && isRetry) {
-        const msgs = thread.messages;
-        if (msgs.length && msgs[msgs.length - 1]?.role === 'user') msgs.pop();
+    try {
+      const attachments = await uploadComposePendingItems(pendingSnapshot);
+      if (!trimmed && !attachments.length) {
+        removeThinkingBubble(threadId);
+        const uploadErr = pendingSnapshot.find((i) => i?.error)?.error;
+        showProtoToast(uploadErr || 'Voice note could not be uploaded. Try again.');
+        renderThread();
+        return threadId;
       }
-      if (res.code === 'CHAT_QUOTA_EXCEEDED') {
-        const limit = res.quota?.limit ?? 'your plan';
-        const usage = res.quota?.usage ?? '';
-        thread?.messages.push({
-          role: 'assistant',
-          markdown: `**Daily chat limit reached** — ${usage ? `${usage}/` : ''}${limit} Personal Sarah chats today. Try again tomorrow.`,
-        });
-        showProtoToast('Daily Personal Sarah chat limit reached.');
-      } else if (res.code === 'CREDITS_EXHAUSTED') {
-        thread?.messages.push({
-          role: 'assistant',
-          markdown:
-            '**AI credits used up** for this billing period. Open **Profile → Billing** to buy a top-up, or wait until your plan renews. Sarah Work is paused until you have credits again.',
-        });
-        showProtoToast('AI credits exhausted — top up or wait for renewal.');
-        void refreshSarahPlanUsageUi(['profile', 'account', 'billing']);
-        setRoute('home');
-        setMySarahPanel('billing');
+      let outboundText = trimmed;
+      const voiceTranscript = attachments
+        .map((a) => String(a?.transcript || '').trim())
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (voiceTranscript && !outboundText) outboundText = voiceTranscript;
+      const res = await window.SarahLive.sendPersonalMessage(outboundText, { work, sessionId: threadId, attachments });
+      removeThinkingBubble(threadId);
+      if (res.error) {
+        const rt = getSarahRuntime();
+        const thread = rt.threads[threadId];
+        if (thread && isRetry) {
+          const msgs = thread.messages;
+          if (msgs.length && msgs[msgs.length - 1]?.role === 'user') msgs.pop();
+        }
+        if (res.code === 'CHAT_QUOTA_EXCEEDED') {
+          const limit = res.quota?.limit ?? 'your plan';
+          const usage = res.quota?.usage ?? '';
+          thread?.messages.push({
+            role: 'assistant',
+            markdown: `**Daily chat limit reached** — ${usage ? `${usage}/` : ''}${limit} Personal Sarah chats today. Try again tomorrow.`,
+          });
+          showProtoToast('Daily Personal Sarah chat limit reached.');
+        } else if (res.code === 'CREDITS_EXHAUSTED') {
+          thread?.messages.push({
+            role: 'assistant',
+            markdown:
+              '**AI credits used up** for this billing period. Open **Profile → Billing** to buy a top-up, or wait until your plan renews. Sarah Work is paused until you have credits again.',
+          });
+          showProtoToast('AI credits exhausted — top up or wait for renewal.');
+          void refreshSarahPlanUsageUi(['profile', 'account', 'billing']);
+          setRoute('home');
+          setMySarahPanel('billing');
+        } else {
+          thread?.messages.push({
+            role: 'assistant',
+            markdown: `**Could not reach Sarah** — ${res.error}`,
+            retryable: true,
+            retryText: trimmed,
+          });
+          showProtoToast(res.error);
+        }
       } else {
-        thread?.messages.push({
-          role: 'assistant',
-          markdown: `**Could not reach Sarah** — ${res.error}`,
-          retryable: true,
-          retryText: trimmed,
-        });
-        showProtoToast(res.error);
+        pushPersonalAssistantReply(
+          threadId,
+          res.reply,
+          res.creditsLast,
+          res.recommendationsUi,
+          res.documentDeliverables,
+          res.usageTurn
+        );
+        if (res.documentDeliverables?.length) {
+          const activePanel = document.querySelector('.my-sarah-view')?.dataset?.msPanel;
+          if (activePanel === 'documents') void renderMyDocumentsPanel();
+        }
+        const rt = getSarahRuntime();
+        const thread = rt.threads[threadId];
+        if (thread) thread.lastMessageAt = Date.now();
+        if (res.workCompleted) {
+          thread && (thread.workCompleted = true);
+          showProtoToast('Sarah Work task completed — see My Notifications.');
+          void refreshLiveNotifications();
+        }
+        void applyPersonalReminderSideEffects(res.actions, trimmed);
+        void refreshSarahPlanUsageUi();
       }
-    } else {
-      pushPersonalAssistantReply(threadId, res.reply, res.creditsLast, res.recommendationsUi);
+    } catch (err) {
+      removeThinkingBubble(threadId);
       const rt = getSarahRuntime();
       const thread = rt.threads[threadId];
-      if (thread) thread.lastMessageAt = Date.now();
-      if (res.workCompleted) {
-        thread && (thread.workCompleted = true);
-        showProtoToast('Sarah Work task completed — see My Notifications.');
-        void refreshLiveNotifications();
-      }
-      void refreshSarahPlanUsageUi();
+      thread?.messages.push({
+        role: 'assistant',
+        markdown: `**Could not reach Sarah** — ${err?.message || 'Send failed'}`,
+        retryable: true,
+        retryText: trimmed,
+      });
+      showProtoToast(err?.message || 'Send failed');
+    } finally {
+      setPersonalSarahComposeBusy(false);
     }
     renderThread();
     renderMsDrawerRecents();
@@ -4997,6 +8352,324 @@ function buildClientWorkActivity(thread) {
   return acts.slice(-48);
 }
 
+function formatWorkReminderDue(dueAt) {
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return String(dueAt || '');
+  try {
+    const now = Date.now();
+    const sameDay = new Date(ms).toDateString() === new Date(now).toDateString();
+    const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: false });
+    if (sameDay) return `Today · ${timeFmt.format(ms)}`;
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    if (new Date(ms).toDateString() === tomorrow.toDateString()) {
+      return `Tomorrow · ${timeFmt.format(ms)}`;
+    }
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: false,
+    }).format(ms);
+  } catch {
+    return new Date(ms).toLocaleString();
+  }
+}
+
+function workReminderCardHtml(r, { done = false } = {}) {
+  const when = formatWorkReminderDue(r.dueAt);
+  const status = done ? 'Completed' : 'Scheduled';
+  const modifier = done ? 'ms-work-reminder-card--done' : 'ms-work-reminder-card--upcoming';
+  return `<li class="ms-work-reminder-card ${modifier}">
+    <span class="ms-work-reminder-icon" aria-hidden="true">
+      <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>
+    </span>
+    <div class="ms-work-reminder-body">
+      <span class="ms-work-reminder-title">${escapeHtml(r.title || 'Reminder')}</span>
+      <span class="ms-work-reminder-meta">
+        <span class="ms-work-reminder-pill">${status}</span>
+        <time class="ms-work-reminder-when" datetime="${escapeHtml(String(r.dueAt || ''))}">${escapeHtml(when)}</time>
+      </span>
+    </div>
+  </li>`;
+}
+
+function reminderActionSucceeded(actions) {
+  return (actions || []).some((a) => a.tool === 'createPersonalReminder' && a.success && a.data?.taskId);
+}
+
+async function ensureClientReminderFromMessage(userText, actions = []) {
+  if (reminderActionSucceeded(actions)) return null;
+  if (!/\b(remind|reminder|alarm|remember to)\b/i.test(String(userText || ''))) return null;
+  if (!personalSarahLiveActive() || !window.SarahLive?.createPersonalReminder) return null;
+  const title = String(userText || '')
+    .replace(/\b(remind(?: me)?(?: to| as(?: an?)? alarm)?)\b/i, '')
+    .trim()
+    .slice(0, 120);
+  const res = await window.SarahLive.createPersonalReminder({
+    title: title || 'Reminder',
+    dueAt: userText,
+    notes: userText,
+  });
+  if (res.error) return null;
+  return res.reminder || null;
+}
+
+let sarahTasksModulePromise = null;
+let sarahStudyModulePromise = null;
+let sarahLearningModulePromise = null;
+
+function loadSarahTasksModule() {
+  if (!sarahTasksModulePromise) {
+    sarahTasksModulePromise = import('./sarah-tasks.mjs');
+  }
+  return sarahTasksModulePromise;
+}
+
+function loadSarahStudyModule() {
+  if (!sarahStudyModulePromise) {
+    sarahStudyModulePromise = import('./sarah-study.mjs');
+  }
+  return sarahStudyModulePromise;
+}
+
+function loadSarahLearningModule() {
+  if (!sarahLearningModulePromise) {
+    sarahLearningModulePromise = import('./sarah-learning.mjs');
+  }
+  return sarahLearningModulePromise;
+}
+
+function sarahLearningHubOptions() {
+  return {
+    escapeHtml,
+    toast: showProtoToast,
+    fetchProgress: () => window.SarahLive?.fetchLearningProgress?.(),
+    fetchLessons: (opts) => window.SarahLive?.fetchLearningSessions?.(opts),
+    fetchLesson: (id) => window.SarahLive?.fetchLearningSession?.(id),
+    fetchChatSession: (id) => window.SarahLive?.fetchPersonalSession?.(id),
+    searchEducationNodes: (q) => window.SarahLive?.searchEducationNodes?.(q),
+    fetchLearnerProfile: () => window.SarahLive?.fetchLearnerProfile?.(),
+    fetchEducationMarketOptions: (cc) => window.SarahLive?.fetchEducationMarketOptions?.(cc),
+    saveProfile: (body) => window.SarahLive?.saveLearnerProfile?.(body),
+    createLearningSession: (body) => window.SarahLive?.createLearningSession?.(body),
+    sendLearningMessage: (id, msg, opts) => window.SarahLive?.sendLearningSessionMessage?.(id, msg, opts),
+    uploadChatMedia: (file, opts) => window.SarahLive?.uploadChatMedia?.(file, opts),
+    transcribeAudio: (file) => window.SarahLive?.transcribePersonalSarahAudioFile?.(file).then((r) => r?.text || r?.transcript || ''),
+    submitLearningAttempt: (id, answer) => window.SarahLive?.submitLearningAttempt?.(id, answer),
+    studyOptions: () => sarahStudyHubOptions(),
+    snapshotComposePending: () => [...learningComposePending.items],
+    clearComposePending: () => clearComposePending(learningComposePending, 'slComposePending'),
+    refreshComposePending: () => renderComposePendingStrip(learningComposePending, 'slComposePending'),
+    addComposeFiles: (files) => {
+      addFilesToComposePending(files, learningComposePending, 'slComposePending');
+    },
+    uploadComposePendingItems: (items) => uploadComposePendingItems(items, { silent: true }),
+    optimisticUserAttachments: (items) => optimisticUserAttachmentsFromPendingItems(items),
+    toggleVoiceRecording: () => toggleThreadVoiceRecording('learning'),
+    renderThreadTurn: (message, index) => renderThreadMessageMarkup(message, true, { messageIndex: index }),
+    mapSessionMessages: (messages) => flagLatestAssistantVoiceDelivery(mapApiMessagesToThread(messages)),
+    flagLatestAssistantVoice: (messages) => flagLatestAssistantVoiceDelivery(messages),
+    bindVoiceNotePlayers: (root) => bindVoiceNotePlayers(root),
+    openNarration: (text) => openPsiNarrationPlayer(text),
+    formatLessonTime: (ts) => formatPersonalThreadTime(ts),
+  };
+}
+
+let sarahLearningHubReady = false;
+
+async function initSarahLearningPanel() {
+  const mod = await loadSarahLearningModule();
+  const opts = sarahLearningHubOptions();
+  if (!sarahLearningHubReady) {
+    mod.mountSarahLearningHub(opts);
+    sarahLearningHubReady = true;
+    document.getElementById('slStudyBackToLearning')?.addEventListener('click', () => {
+      mod.openSarahLearningHome();
+    });
+  } else {
+    mod.updateSarahLearningHooks?.(opts);
+  }
+  mod.openSarahLearningHome();
+}
+
+function sarahTasksHubOptions() {
+  return {
+    escapeHtml,
+    toast: showProtoToast,
+    fetchReminders: (opts) => window.SarahLive?.fetchPersonalReminders?.(opts),
+    fetchTasks: (opts) => window.SarahLive?.fetchPersonalSarahTasks?.(opts),
+    createReminder: (body) => window.SarahLive?.createPersonalReminder?.(body),
+    createTask: (body) => window.SarahLive?.createPersonalSarahTask?.(body),
+    updateTask: (id, patch) => window.SarahLive?.updatePersonalSarahTask?.(id, patch),
+    fetchTaskWorkspace: (id) => window.SarahLive?.fetchPersonalSarahTaskWorkspace?.(id),
+    sendTaskMessage: (id, message) => window.SarahLive?.sendPersonalSarahTaskMessage?.(id, message),
+    regenerateTaskIntelligence: (id) => window.SarahLive?.regeneratePersonalSarahTaskIntelligence?.(id),
+    fetchTaskPersonalisation: () => window.SarahLive?.fetchTaskPersonalisation?.(),
+    saveTaskTemplate: (id, name) => window.SarahLive?.savePersonalTaskTemplate?.(id, name),
+    downloadTaskDeliverablePdf: (deliverableId, fileName) =>
+      downloadPersonalSarahDocumentPdf(deliverableId, fileName),
+    createTaskFromTemplate: (templateId, body) => window.SarahLive?.createPersonalTaskFromTemplate?.(templateId, body),
+    createTaskFromRoutine: (taskType, body) => window.SarahLive?.createPersonalTaskFromRoutine?.(taskType, body),
+    onReminderCreated: async (rem) => {
+      if (rem?.id) {
+        try {
+          const alarm = await import('./sna-reminders.mjs');
+          alarm.syncServerReminderSchedule({
+            id: rem.id,
+            title: rem.title,
+            body: rem.notes || rem.title,
+            dueAt: rem.dueAt,
+          });
+        } catch {
+          /* ignore */
+        }
+      }
+      void refreshLiveNotifications();
+      syncNotificationBadge();
+    },
+    onDelegate: (payload) => {
+      const prompt = typeof payload === 'string' ? payload : payload?.prompt || '';
+      showProtoToast(prompt ? 'Opening Sarah Work…' : 'Opening Sarah Work chat…');
+      void startNewWorkThread(prompt);
+    },
+  };
+}
+
+let sarahWorkHubReady = false;
+let sarahStudyHubReady = false;
+
+function sarahStudyHubOptions() {
+  return { ...sarahTasksHubOptions() };
+}
+
+async function initSarahWorkTasksPanel() {
+  const mod = await loadSarahTasksModule();
+  mod.setSarahTasksMountRoot?.('stWorkRoot');
+  const opts = sarahTasksHubOptions();
+  if (sarahWorkHubReady) {
+    mod.mountSarahTasksHub(opts, { preserveNavigation: true });
+    mod.refreshSarahTasksHub({ forceReminders: true });
+    return;
+  }
+  mod.mountSarahTasksHub(opts);
+  sarahWorkHubReady = true;
+}
+
+async function initSarahStudyPanel() {
+  const mod = await loadSarahStudyModule();
+  const opts = sarahStudyHubOptions();
+  if (sarahStudyHubReady) {
+    mod.mountSarahStudyHub(opts, { preserveNavigation: true });
+    mod.refreshSarahStudyHub({ forceReminders: true });
+    return;
+  }
+  mod.mountSarahStudyHub(opts);
+  sarahStudyHubReady = true;
+}
+
+/** @deprecated use initSarahWorkTasksPanel / initSarahStudyPanel */
+async function initSarahTasksPanel({ study = false } = {}) {
+  if (study) return initSarahStudyPanel();
+  return initSarahWorkTasksPanel();
+}
+
+async function refreshSarahTasksPanelIfOpen() {
+  if (document.querySelector('.my-sarah-view')?.dataset.msPanel !== 'tasks') return;
+  const tasksView = getSarahTasksView();
+  if (tasksView === 'study') {
+    const mod = await loadSarahStudyModule();
+    mod.mountSarahStudyHub(sarahStudyHubOptions(), { preserveNavigation: true });
+    mod.refreshSarahStudyHub({ forceReminders: true });
+    return;
+  }
+  if (tasksView === 'work') {
+    const mod = await loadSarahTasksModule();
+    mod.setSarahTasksMountRoot?.('stWorkRoot');
+    mod.mountSarahTasksHub(sarahTasksHubOptions(), { preserveNavigation: true });
+    mod.refreshSarahTasksHub({ forceReminders: true });
+  }
+}
+
+async function applyPersonalReminderSideEffects(actions = [], userText = '') {
+  let reminder = (actions || []).find((a) => a.tool === 'createPersonalReminder' && a.success)?.data;
+  if (!reminder?.taskId) {
+    const saved = await ensureClientReminderFromMessage(userText, actions);
+    if (saved) reminder = { taskId: saved.id, dueAt: saved.dueAt, title: saved.title };
+  }
+  if (!reminder?.taskId) return;
+  try {
+    const alarm = await import('./sna-reminders.mjs');
+    alarm.syncServerReminderSchedule({
+      id: reminder.taskId,
+      title: reminder.title,
+      body: reminder.notes || reminder.title || userText,
+      dueAt: reminder.dueAt,
+    });
+  } catch {
+    /* ignore */
+  }
+  void refreshLiveNotifications();
+  void renderWorkRemindersList();
+  void refreshSarahTasksPanelIfOpen();
+  syncNotificationBadge();
+  if (document.querySelector('.my-sarah-view')?.dataset.msPanel === 'tasks') {
+    showProtoToast('Reminder saved — see Sarah Tasks and My Notifications → Reminders.');
+  }
+}
+
+async function renderWorkRemindersList() {
+  const listEl = document.getElementById('msWorkRemindersList');
+  const leadEl = document.getElementById('msWorkRemindersLead');
+  if (!listEl) return;
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalReminders) {
+    listEl.innerHTML = '<li class="ms-work-reminder-empty">Sign in to save and track reminders here.</li>';
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalReminders({ limit: 30 });
+  if (res.error) {
+    listEl.innerHTML = '<li class="ms-work-reminder-empty">Could not load reminders right now.</li>';
+    return;
+  }
+  const now = Date.now();
+  const rows = (res.reminders || []).slice().sort((a, b) => Date.parse(a.dueAt || 0) - Date.parse(b.dueAt || 0));
+  const scheduled = rows.filter((r) => r.status === 'scheduled');
+  const upcoming = scheduled.filter((r) => Date.parse(r.dueAt || 0) >= now - 60_000);
+  const overdue = scheduled.filter((r) => Date.parse(r.dueAt || 0) < now - 60_000);
+  const recent = rows.filter((r) => r.status === 'fired').slice(-4).reverse();
+  const upcomingCount = upcoming.length;
+  if (leadEl) {
+    if (upcomingCount) {
+      leadEl.textContent = `${upcomingCount} upcoming — alarm + push at the due time.`;
+    } else if (scheduled.length) {
+      leadEl.textContent = `${scheduled.length} waiting to fire — open Sarah near the due time or we’ll catch up on the next poll.`;
+    } else {
+      leadEl.textContent = 'Ask Sarah to remind you, or tap Set reminder.';
+    }
+  }
+  if (!scheduled.length && !recent.length) {
+    listEl.innerHTML =
+      '<li class="ms-work-reminder-empty">No reminders yet. Tap <strong>Set reminder</strong> or tell Sarah when to alert you.</li>';
+    return;
+  }
+  const parts = [];
+  if (overdue.length) {
+    parts.push(`<li class="ms-work-reminder-group-label">Needs attention</li>`);
+    parts.push(...overdue.map((r) => workReminderCardHtml(r)));
+  }
+  if (upcoming.length) {
+    parts.push(`<li class="ms-work-reminder-group-label">${overdue.length ? 'Upcoming' : 'Scheduled'}</li>`);
+    parts.push(...upcoming.map((r) => workReminderCardHtml(r)));
+  }
+  if (recent.length) {
+    parts.push(`<li class="ms-work-reminder-group-label">Recently completed</li>`);
+    parts.push(...recent.map((r) => workReminderCardHtml(r, { done: true })));
+  }
+  listEl.innerHTML = parts.join('');
+}
+
 async function renderSarahWorkHomeDashboard() {
   const dashRoot = document.getElementById('msWorkDashboard');
   const summaryEl = document.querySelector('#msWorkDaySummary .sw-home-ai-text');
@@ -5179,33 +8852,9 @@ async function reserveWorkTaskSlot() {
 function renderWorkQuotaBanner() {
   const el = document.getElementById('msWorkQuota');
   if (!el) return;
-  const q = workQuotaState;
-  if (!q.loaded) {
-    el.textContent = 'Loading Sarah Work allowance…';
-    void refreshWorkQuotaState().then(() => renderWorkQuotaBanner());
-    return;
-  }
-  if (q.limit <= 0) {
-    el.textContent = 'Sarah Work is not included on Sarah Free. Upgrade to delegate tasks to Sarah.';
-    return;
-  }
-  const creditsLine =
-    Number.isFinite(q.availableCredits) && q.availableCredits >= 0
-      ? `${formatSarahCredits(q.availableCredits)} AI credits available.`
-      : '';
-  const submitted = q.used > 0 ? `${q.used} task${q.used === 1 ? '' : 's'} submitted this period.` : '';
-  if (q.enforcementMode === 'enforce') {
-    el.textContent =
-      [creditsLine, 'Sarah Work uses credits automatically (submit + run).', submitted].filter(Boolean).join(' ') ||
-      'Sarah Work is included on your plan.';
-    return;
-  }
-  const remaining = Math.max(0, q.limit - q.used);
-  if (q.periodScoped) {
-    el.textContent = `${creditsLine ? `${creditsLine} ` : ''}Tasks: ${q.used} / ${q.limit} this billing period · ${remaining} remaining.`;
-  } else {
-    el.textContent = `${creditsLine ? `${creditsLine} ` : ''}Tasks: ${q.used} / ${q.limit} today · ${remaining} remaining.`;
-  }
+  el.hidden = true;
+  el.classList.add('hidden');
+  el.textContent = '';
 }
 
 function applyWorkEstimateToBar(plan) {
@@ -5216,16 +8865,10 @@ function applyWorkEstimateToBar(plan) {
   const min = plan.estimateRange?.min ?? plan.estimateMin;
   const max = plan.estimateRange?.max ?? plan.estimateMax;
   const cap = plan.capCredits;
-  lead.textContent = `${band}: typical ${formatSarahCredits(min)}–${formatSarahCredits(max)} credits. Fair-share cap ${formatSarahCredits(cap)}.`;
+  lead.textContent = `${band}: Sarah will prepare your assignment when you submit.`;
   if (meta) {
-    const rem = plan.remainingCredits;
-    if (rem != null && Number.isFinite(Number(rem))) {
-      meta.textContent = `${formatSarahCredits(rem)} credits on your account. Submit deducts a small starter cost, then Sarah runs within the cap.`;
-      meta.hidden = false;
-    } else {
-      meta.textContent = '';
-      meta.hidden = true;
-    }
+    meta.textContent = '';
+    meta.hidden = true;
   }
 }
 
@@ -5237,17 +8880,17 @@ async function loadWorkSubmitEstimate(threadId) {
     applyWorkEstimateToBar(cached.plan);
     return;
   }
-  lead.textContent = 'Estimating credits for this assignment…';
+  lead.textContent = 'Preparing your assignment summary…';
   if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalWorkEstimate) {
     const res = await window.SarahLive.fetchPersonalWorkEstimate(threadId);
     if (res.error) {
-      lead.textContent = 'Submit when ready — Sarah manages credits from your balance.';
+      lead.textContent = 'Submit when ready — Sarah takes it from here.';
       return;
     }
     workEstimateByThread.set(threadId, { at: Date.now(), plan: res.workBudget });
     applyWorkEstimateToBar(res.workBudget);
   } else {
-    lead.textContent = 'Submit your task — credits are managed automatically within your plan.';
+    lead.textContent = 'Submit your task when you are happy with the brief.';
   }
 }
 
@@ -5477,8 +9120,42 @@ function buildClientWorkWorkspace(thread) {
 
 function getThreadWorkWorkspace(thread) {
   const ws = thread?.workWorkspace;
-  if (ws && typeof ws === 'object' && (ws.milestones?.length || ws.objective || ws.capability)) return ws;
-  return buildClientWorkWorkspace(thread || {});
+  let base;
+  if (ws && typeof ws === 'object' && (ws.milestones?.length || ws.objective || ws.capability)) {
+    base = { ...ws };
+  } else {
+    base = buildClientWorkWorkspace(thread || {});
+  }
+  if (
+    !base.deliverables?.length &&
+    (thread?.workCompleted || thread?.workCompletedAt || thread?.workReport?.markdown)
+  ) {
+    base = { ...base, deliverables: buildClientWorkDeliverables(thread) };
+  }
+  return base;
+}
+
+async function hydrateWorkDeliverablesForThread(threadId) {
+  const rt = getSarahRuntime();
+  const thread = rt.threads[threadId];
+  if (!thread?.work) return null;
+  let ws = getThreadWorkWorkspace(thread);
+  if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalWorkDeliverables) {
+    const res = await window.SarahLive.fetchPersonalWorkDeliverables(threadId);
+    if (!res.error) {
+      if (Array.isArray(res.deliverables) && res.deliverables.length) {
+        ws = { ...ws, deliverables: res.deliverables };
+      }
+      if (Array.isArray(res.files) && res.files.length) {
+        ws = { ...ws, files: res.files };
+      }
+    }
+  }
+  if (!ws.deliverables?.length) {
+    ws = { ...ws, deliverables: buildClientWorkDeliverables(thread) };
+  }
+  thread.workWorkspace = ws;
+  return ws;
 }
 
 function getWorkWorkspaceTab(threadId) {
@@ -5543,11 +9220,7 @@ function renderWorkWorkspacePanelMarkup(ws, tab, threadId) {
   }
   if (tab === 'overview') {
     const st = WORK_ASSIGNMENT_STATUS_LABEL[ws.assignmentStatus] || ws.assignmentStatus;
-    const budget = ws.budget
-      ? `<p class="work-ws-meta">Credits · cap ${escapeHtml(formatSarahCredits(ws.budget.capCredits))}${
-          ws.budget.usedCredits != null ? ` · used ${escapeHtml(formatSarahCredits(ws.budget.usedCredits))}` : ''
-        }</p>`
-      : '';
+    const budget = '';
     return `
       <article class="work-ws-card">
         <header class="work-ws-card-head">
@@ -5618,10 +9291,7 @@ function renderWorkWorkspacePanelMarkup(ws, tab, threadId) {
         const kind = a.kind || 'message';
         const kindLabel = a.kindLabel || WORK_ACTIVITY_KIND_LABELS_CLIENT[kind] || 'Update';
         const detail = a.detail ? `<span class="work-ws-act-detail">${escapeHtml(a.detail)}</span>` : '';
-        const credits =
-          a.credits != null && Number(a.credits) > 0
-            ? `<span class="work-ws-act-credits">${escapeHtml(formatSarahCredits(a.credits))} credits</span>`
-            : '';
+        const credits = '';
         return `<li class="work-ws-act work-ws-act--${escapeHtml(kind.replace(/[^a-z0-9_-]/g, ''))}">
         <span class="work-ws-act-head">
           <span class="work-ws-act-kind ${workActivityKindClass(kind)}">${escapeHtml(kindLabel)}</span>
@@ -5707,6 +9377,11 @@ function syncWorkWorkspaceUi(ctx) {
   panelEl.classList.toggle('hidden', isConversation);
   if (!isConversation) {
     panelEl.innerHTML = renderWorkWorkspacePanelMarkup(ws, tab, ctx.id);
+    if (tab === 'deliverables' && personalSarahLiveActive() && !(ws.deliverables?.length)) {
+      void hydrateWorkDeliverablesForThread(ctx.id).then((next) => {
+        if (next?.deliverables?.length) syncWorkWorkspaceUi(getActiveThreadContext());
+      });
+    }
     panelEl.querySelector('[data-work-open-report]')?.addEventListener('click', (e) => {
       const sid = e.currentTarget.getAttribute('data-work-open-report');
       if (sid) void openWorkReport(sid);
@@ -5765,6 +9440,10 @@ if (!window.__workWsTabsBound) {
     if (!id || !tab) return;
     setWorkWorkspaceTab(id, tab);
     const ctx = getActiveThreadContext();
+    if (tab === 'deliverables') {
+      void hydrateWorkDeliverablesForThread(id).then(() => syncWorkWorkspaceUi(getActiveThreadContext()));
+      return;
+    }
     syncWorkWorkspaceUi(ctx);
     if (tab === 'conversation') renderThread();
   });
@@ -5791,6 +9470,7 @@ async function pollWorkSessionUntilSettled(threadId, { maxMs = 600_000 } = {}) {
       renderThread();
       if (s.workCompletedAt) {
         setWorkWorkspaceTab(threadId, 'deliverables');
+        await hydrateWorkDeliverablesForThread(threadId);
         showProtoToast('Sarah Work task completed — open Deliverables for your report.');
         void refreshLiveNotifications();
       } else if (s.workPausedAt) {
@@ -5917,8 +9597,9 @@ async function cancelWorkTaskForThread(threadId) {
   return true;
 }
 
-async function startNewWorkThread() {
+async function startNewWorkThread(prompt = '') {
   goToMySarahWork('');
+  const text = String(prompt || '').trim();
   if (personalSarahLiveActive()) {
     const res = await window.SarahLive.createPersonalSession({ title: 'New work item', mode: 'work' });
     if (res.error) {
@@ -5927,10 +9608,12 @@ async function startNewWorkThread() {
     }
     const id = upsertPersonalThreadFromSession(res.session, { partial: false });
     await openPersonalSarahThread(id);
+    if (text) await deliverPersonalSarahMessage(text, { threadId: id, work: true });
     return;
   }
   const id = createPersonalThread('', { work: true });
-  openPersonalSarahThread(id);
+  await openPersonalSarahThread(id);
+  if (text) await deliverPersonalSarahMessage(text, { threadId: id, work: true });
 }
 
 function schedulePrototypeWorkCompletion(threadId) {
@@ -5965,22 +9648,60 @@ function finalizePrototypeWorkTask(threadId) {
   appendSarahWorkInboxNotification({ threadId, taskTitle, reportLines: report });
 }
 
-const GALLERY_SIZE = 6;
+const GALLERY_PREVIEW_SIZE = 6;
+
+function normalizeCompanyGalleryItem(g, fallbackImage) {
+  if (typeof g === 'string') {
+    const imageUrl = String(g || '').trim() || fallbackImage || '';
+    return imageUrl ? { imageUrl, caption: null, id: null } : null;
+  }
+  if (g && typeof g === 'object') {
+    const imageUrl = String(g.imageUrl || g.src || '').trim() || fallbackImage || '';
+    if (!imageUrl) return null;
+    return {
+      imageUrl,
+      caption: g.caption ? String(g.caption).trim().slice(0, 160) : null,
+      id: g.id ? String(g.id) : null,
+    };
+  }
+  return fallbackImage ? { imageUrl: fallbackImage, caption: null, id: null } : null;
+}
+
+function getCompanyGalleryItems(company) {
+  const raw = company.gallery && company.gallery.length ? company.gallery : [];
+  const seen = new Set();
+  const items = [];
+  for (const g of raw) {
+    const row = normalizeCompanyGalleryItem(g);
+    if (!row || seen.has(row.imageUrl)) continue;
+    seen.add(row.imageUrl);
+    items.push(row);
+  }
+  if (!items.length && company.image) {
+    items.push({ imageUrl: company.image, caption: null, id: null });
+  }
+  return items;
+}
+
+function getCompanyGalleryAll(company) {
+  return getCompanyGalleryItems(company).map((r) => r.imageUrl);
+}
 
 function getCompanyGallery(company) {
-  if (company.live && !(company.gallery && company.gallery.length)) return [];
-  let items = company.gallery && company.gallery.length ? [...company.gallery] : [];
-  if (!items.length && company.image) items = [company.image];
-  if (items.length) {
-    while (items.length < GALLERY_SIZE) {
-      items.push(items[items.length % items.length]);
-    }
+  const all = getCompanyGalleryAll(company);
+  if (!all.length) return [];
+  if (company.live) return all.slice(0, GALLERY_PREVIEW_SIZE);
+  let items = [...all];
+  while (items.length < GALLERY_PREVIEW_SIZE) {
+    items.push(items[items.length % items.length]);
   }
-  return items.slice(0, GALLERY_SIZE);
+  return items.slice(0, GALLERY_PREVIEW_SIZE);
 }
 
 function getCompanyProducts(company) {
-  if (company.products && company.products.length) return sortDiscoverProducts(company.products);
+  if (company.products && company.products.length) {
+    return company.live ? company.products : sortDiscoverProducts(company.products);
+  }
   if (company.live) return [];
   return [
     {
@@ -5993,39 +9714,123 @@ function getCompanyProducts(company) {
   ];
 }
 
+function sameOriginApiPath(u) {
+  const origin = window.location.origin;
+  const apiHosts = new Set([
+    window.location.hostname,
+    'ziricai-production.up.railway.app',
+    'localhost',
+    '127.0.0.1',
+  ]);
+  if (!u.pathname.startsWith('/api/')) return null;
+  if (!apiHosts.has(u.hostname)) return null;
+  return `${origin}${u.pathname}${u.search}`;
+}
+
 /** Chat media + listing paths proxied on sarah.ziricai.com */
 function resolveApiMediaUrl(url) {
   const raw = String(url || '').trim();
   if (!raw) return raw;
   try {
     const u = new URL(raw, window.location.origin);
-    if (
-      (u.pathname.includes('/api/chat/media/') || u.pathname.includes('/api/network/v1/listing-media/')) &&
-      u.pathname.endsWith('/content')
-    ) {
-      return `${window.location.origin}${u.pathname}${u.search}`;
+    const path = `${u.pathname}${u.search}`;
+    const isFeedMedia =
+      (u.pathname.includes('/api/chat/media/') && u.pathname.includes('/content'))
+      || (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.includes('/content'));
+    if (isFeedMedia) {
+      const base = window.SarahLive?.resolveApiBase?.(path) || window.location.origin;
+      return `${String(base).replace(/\/$/, '')}${path}`;
     }
+    const proxied = sameOriginApiPath(u);
+    if (proxied) return proxied;
   } catch {
     // ignore
   }
   if (raw.startsWith('/api/chat/media/') || raw.startsWith('/api/network/v1/listing-media/')) {
-    return `${window.location.origin}${raw}`;
+    const base = window.SarahLive?.resolveApiBase?.(raw) || window.location.origin;
+    return `${String(base).replace(/\/$/, '')}${raw}`;
   }
   return raw;
+}
+
+function resolveFeedMediaSrc(url) {
+  const resolved = resolveApiMediaUrl(url);
+  return resolved || '';
+}
+
+const TENANT_MEMBER_AVATAR_FALLBACK = 'assets/sarah-avatar.svg';
+
+function resolveTenantAuthorPhotoUrl(url, { forViewerUid } = {}) {
+  const raw = String(url || '').trim();
+  if (raw) {
+    if (/^https?:\/\//i.test(raw)) return escapeHtml(raw);
+    return escapeHtml(resolveApiMediaUrl(raw));
+  }
+  if (forViewerUid && window.SarahLive?.getConsumerProfile?.()?.uid === forViewerUid) {
+    return escapeHtml(prototypeAsset(getEffectiveUserAvatar()));
+  }
+  return escapeHtml(prototypeAsset(TENANT_MEMBER_AVATAR_FALLBACK));
+}
+
+function renderDiscoverSubpageSkeleton({ mode = 'gallery' } = {}) {
+  if (mode === 'gallery') {
+    return `<div class="company-detail-body discover-subpage-skeleton" aria-busy="true" aria-label="Loading gallery">
+      <div class="discover-subpage-skeleton-head"><span class="discover-skeleton-line discover-skeleton-line--title"></span></div>
+      <div class="discover-gallery-skeleton-stack">
+        ${[1, 2, 3].map(() => `<div class="ig-feed-card discover-gallery-skeleton-card">
+          <p class="discover-skeleton-line discover-skeleton-line--title" style="width:40%;margin:12px 14px"></p>
+          <div class="discover-skeleton-media discover-gallery-skeleton-media"></div>
+          <div class="discover-gallery-skeleton-actions">
+            <span class="discover-skeleton-pill"></span>
+            <span class="discover-skeleton-pill"></span>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>`;
+  }
+  return `<div class="company-detail-body discover-subpage-skeleton" aria-busy="true" aria-label="Loading reviews">
+    <div class="tenant-review-skeleton-compose">
+      <span class="discover-skeleton-line discover-skeleton-line--title"></span>
+      <div class="discover-skeleton-media tenant-review-skeleton-stars"></div>
+      <div class="discover-skeleton-line tenant-review-skeleton-input"></div>
+    </div>
+    ${[1, 2, 3].map(() => `<div class="tenant-review-skeleton-card">
+      <span class="chats-skeleton-avatar tenant-review-skeleton-avatar"></span>
+      <div class="tenant-review-skeleton-lines">
+        <span class="discover-skeleton-line discover-skeleton-line--title"></span>
+        <span class="discover-skeleton-line discover-skeleton-line--meta"></span>
+        <span class="discover-skeleton-line"></span>
+      </div>
+    </div>`).join('')}
+  </div>`;
+}
+
+/** Discover images: preserve listing-media tokens and honour SarahLive API base. */
+function discoverResolveMediaUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return raw;
+  return resolveApiMediaUrl(raw) || resolveListingMediaUrl(raw) || raw;
 }
 
 /** Portal uploads → same-origin /api/network/v1/listing-media/… (Netlify proxies to API). */
 function resolveListingMediaUrl(url) {
   const raw = String(url || '').trim();
   if (!raw) return raw;
+  if (raw.startsWith('assets/')) return prototypeAsset(raw);
   try {
     const u = new URL(raw, window.location.origin);
     if (u.pathname.includes('/api/network/v1/listing-media/') && u.pathname.endsWith('/content')) {
       return `${window.location.origin}${u.pathname}${u.search}`;
     }
+    if (u.pathname.startsWith('/assets/')) {
+      return `${u.origin}${u.pathname}${u.search}`;
+    }
   } catch {
   }
   if (raw.startsWith('/api/network/v1/listing-media/')) {
+    return `${window.location.origin}${raw}`;
+  }
+  if (raw.startsWith('/assets/')) {
     return `${window.location.origin}${raw}`;
   }
   return raw;
@@ -6054,20 +9859,65 @@ function resolveDiscoverProductImage(url, cardFallback) {
   if (/^https?:\/\//i.test(raw)) return raw;
   if (raw.startsWith('assets/')) return prototypeAsset(raw);
   if (raw) {
-    const resolved = resolveListingMediaUrl(raw);
+    const resolved = discoverResolveMediaUrl(raw);
     if (resolved) return resolved;
   }
   const fb = String(cardFallback || '').trim();
   if (fb.startsWith('assets/')) return prototypeAsset(fb);
-  return resolveListingMediaUrl(fb) || fb || '';
+  return discoverResolveMediaUrl(fb) || fb || '';
+}
+
+function discoverImgSrcForAttr(url) {
+  const resolved = withDiscoverCoverCacheBust(discoverResolveMediaUrl(url) || String(url || '').trim());
+  if (!resolved) return '';
+  if (/^(https?:|\/api\/)/i.test(resolved)) return escapeHtml(resolved);
+  return escapeHtml(withDiscoverCoverCacheBust(prototypeAsset(resolved)));
+}
+
+function getProductImageList(product, company) {
+  const fb = product?.imageFallback || 'assets/dental-products/fallback.svg';
+  const cardFb = company?.image || company?.avatar;
+  const seen = new Set();
+  const out = [];
+  const push = (url) => {
+    const resolved = resolveDiscoverProductImage(url, cardFb);
+    if (!resolved || seen.has(resolved)) return;
+    seen.add(resolved);
+    out.push(resolved);
+  };
+  if (Array.isArray(product?.imageUrls)) product.imageUrls.forEach(push);
+  if (Array.isArray(product?.images)) product.images.forEach(push);
+  push(product?.image);
+  push(product?.imageUrl);
+  if (!out.length) push(fb);
+  return out;
+}
+
+function findCompanyProduct(companyId, productId) {
+  const company = discoverFind(companyId);
+  if (!company) return null;
+  const pid = String(productId || '');
+  const product = getCompanyProducts(company).find((p) => String(p.id) === pid);
+  return product ? { company, product } : null;
+}
+
+function feedbackDiscoverProductBuy(btn) {
+  if (!btn) return;
+  const label = btn.textContent;
+  btn.textContent = 'Added';
+  btn.disabled = true;
+  setTimeout(() => {
+    btn.textContent = label || 'Buy';
+    btn.disabled = false;
+  }, 1200);
+  showProtoToast?.('Added to basket (mock) — open Chat with Sarah to complete an order.');
 }
 
 function discoverImgAttrs(src, company) {
   const fallback =
     company.imageFallback || company.image || 'assets/dental-products/fallback.svg';
   const safeFb = escapeHtml(prototypeAsset(fallback));
-  const resolved = resolveListingMediaUrl(src) || src;
-  const safeSrc = escapeHtml(prototypeAsset(resolved));
+  const safeSrc = discoverImgSrcForAttr(src) || discoverImgSrcForAttr(fallback);
   return `src="${safeSrc}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fb)return;this.dataset.fb=1;this.src='${safeFb}'"`;
 }
 
@@ -6098,7 +9948,9 @@ function getGalleryLikeState(companyId, index) {
 function getAllChats() {
   const rt = getSarahRuntime();
   const byId = new Map();
-  MOCK_CHATS.forEach((c) => byId.set(c.id, c));
+  if (!sarahAppLiveMode()) {
+    MOCK_CHATS.forEach((c) => byId.set(c.id, c));
+  }
   rt.extraChats.forEach((c) => byId.set(c.id, c));
   return Array.from(byId.values());
 }
@@ -6111,7 +9963,14 @@ function upsertRuntimeChat(entry) {
 }
 
 function companyAvatarUrl(company) {
-  return resolveItemAvatar(company) || company.image || '';
+  if (!company) return businessListingAvatarFallback();
+  if (company.avatar) return company.avatar;
+  if (company.logoUrl) {
+    const resolved = resolveListingMediaUrl(company.logoUrl);
+    if (resolved) return resolved;
+  }
+  if (company.image) return company.image;
+  return businessListingAvatarFallback();
 }
 
 function isCompanyFollowed(companyId) {
@@ -6222,8 +10081,9 @@ function openCompanySarahChat(companyId, triggerEl) {
   // Public Discover can be browsed signed out; chatting with Company Sarah needs an account.
   if (company.live && !requireLiveSignIn('chat with this business')) return;
   primeCompanyThreadForOpen(company);
+  const chatId = resolveLiveCompanySarahId(company.id);
   upsertRuntimeChat({
-    id: company.id,
+    id: chatId,
     name: company.name,
     preview: `Hi ${MOCK_USER.name}, I'm Sarah from ${company.name}…`,
     time: 'Now',
@@ -6346,15 +10206,191 @@ async function refreshChatsTabOrgSearch(rawQuery) {
   chatsTabOrgSearch.companies = filterDiscoverListings(MOCK_DISCOVER_COMPANIES || [], 'all', q);
 }
 
+function isBusinessChatRow(c) {
+  if (c?.company) return true;
+  const kind = String(c?.conversationKind || '').toLowerCase().replace(/\s+/g, '_');
+  return kind === 'person_to_business';
+}
+
+function isSarahSideChatRow(c) {
+  if (c?.sarahPersonal || c?.isSarahPersonal) return true;
+  const kind = String(c?.conversationKind || '').toLowerCase().replace(/\s+/g, '_');
+  if (kind === 'personal_sarah') return true;
+  return !isBusinessChatRow(c);
+}
+
+function mapPersonalThreadToChatRow(t) {
+  return {
+    id: t.id,
+    convId: t.id,
+    name: t.title || 'Personal Sarah',
+    preview: chatPreviewPlainText(t.preview || 'Tap to open'),
+    time: t.time || '',
+    online: false,
+    avatar: SARAH_AVATAR_SRC,
+    sarahPersonal: true,
+    company: false,
+    conversationKind: 'personal_sarah',
+    api: true,
+    lastMessageAt: t.lastMessageAt || 0,
+  };
+}
+
+function buildChatsListSkeletonHtml() {
+  const row = `
+    <div class="chat-row chat-row--skeleton" aria-hidden="true">
+      <span class="chats-skeleton-avatar"></span>
+      <div class="meta">
+        <span class="chats-skeleton-line chats-skeleton-line--title"></span>
+        <span class="chats-skeleton-line chats-skeleton-line--preview"></span>
+      </div>
+      <span class="chats-skeleton-line chats-skeleton-line--time"></span>
+    </div>`;
+  return `<div class="chats-list-loading" role="status" aria-live="polite" aria-busy="true"><span class="visually-hidden">Loading your conversations</span>${row.repeat(5)}</div>`;
+}
+
+function buildChatsPanelHtml(panel, businessChats, sarahChatRows, orgSection = '', opts = {}) {
+  const hydrated = opts.hydrated !== false;
+  if (!hydrated) return buildChatsListSkeletonHtml();
+  if (panel === 'sarah') {
+    return sarahChatRows.length
+      ? sarahChatRows.map((c) => renderChatRowHtml(c)).join('')
+      : '<p class="chats-list-empty chats-list-empty--section">No Sarah chats yet. Open My Sarah to start talking with Personal Sarah.</p>';
+  }
+  const businessSection = businessChats.length
+    ? businessChats.map((c) => renderChatRowHtml(c)).join('')
+    : '<p class="chats-list-empty chats-list-empty--section">No business conversations yet. Search for a business to message Company Sarah.</p>';
+  return `${businessSection}${orgSection}`;
+}
+
+function paintChatsPanelFromCache() {
+  const host = document.getElementById('chatsList');
+  const q = (document.getElementById('chatsTabSearchInput')?.value || '').trim();
+  if (!host || !chatsListPanelCache || q) return false;
+  syncChatsPanelChrome(false);
+  host.innerHTML = buildChatsPanelHtml(
+    activeChatsPanel,
+    chatsListPanelCache.businessChats,
+    chatsListPanelCache.sarahChatRows,
+    chatsListPanelCache.orgSection || ''
+  );
+  host.dataset.chatsPanel = activeChatsPanel;
+  bindChatsListInteractions(host);
+  return true;
+}
+
+function bindChatsPanelTabsOnce() {
+  const wrap = document.getElementById('chatsSegmentWrap');
+  if (!wrap || wrap.dataset.bound === '1') return;
+  wrap.dataset.bound = '1';
+  wrap.querySelectorAll('[data-chats-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-chats-panel') === 'sarah' ? 'sarah' : 'business';
+      if (next === activeChatsPanel) return;
+      activeChatsPanel = next;
+      wrap.querySelectorAll('[data-chats-panel]').forEach((b) => {
+        const on = b.getAttribute('data-chats-panel') === activeChatsPanel;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      if (paintChatsPanelFromCache()) return;
+      void renderChatsList({ force: true });
+    });
+  });
+}
+
+function syncChatsPanelChrome(searching) {
+  const wrap = document.getElementById('chatsSegmentWrap');
+  if (wrap) wrap.classList.toggle('hidden', Boolean(searching));
+  if (!searching) {
+    const wrapEl = document.getElementById('chatsSegmentWrap');
+    wrapEl?.querySelectorAll('[data-chats-panel]').forEach((b) => {
+      const on = b.getAttribute('data-chats-panel') === activeChatsPanel;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+}
+
+function mergeSarahChatRows(federated, personalThreads) {
+  const byId = new Map();
+  federated.filter(isSarahSideChatRow).forEach((c) => byId.set(String(c.convId || c.id), c));
+  personalThreads.forEach((t) => {
+    const row = mapPersonalThreadToChatRow(t);
+    const key = String(row.id);
+    const existing = byId.get(key);
+    if (!existing) byId.set(key, row);
+    else {
+      byId.set(key, {
+        ...existing,
+        ...row,
+        name: row.name || existing.name,
+        preview: row.preview || existing.preview,
+        time: row.time || existing.time,
+        lastMessageAt: Math.max(row.lastMessageAt || 0, existing.lastMessageAt || 0),
+      });
+    }
+  });
+  return Array.from(byId.values()).sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0));
+}
+
+function chatRowAvatarFallback(c) {
+  if (c?.sarahPersonal || c?.conversationKind === 'personal_sarah') return SARAH_AVATAR_SRC;
+  if (c?.company) {
+    const co = discoverFind(c.companyId || c.id);
+    if (co?.avatar) return co.avatar;
+    if (co?.image) return co.image;
+    if (co?.imageFallback) return co.imageFallback;
+  }
+  return (c?.avatarKey && COMPANY_AVATARS?.[c.avatarKey]) || businessListingAvatarFallback();
+}
+
+function resolveChatRowAvatarSrc(item) {
+  const row = enrichBusinessChatRowAvatar(item);
+  const raw = row?.avatar || resolveItemAvatar(row);
+  if (!raw) return prototypeAsset(businessListingAvatarFallback());
+  if (/^https?:\/\//i.test(raw) || /^data:|^blob:/i.test(raw)) return raw;
+  const resolved = resolveListingMediaUrl(raw) || raw;
+  return prototypeAsset(resolved);
+}
+
+function enrichBusinessChatRowAvatar(row) {
+  if (!row || (!row.company && !isBusinessChatRow(row))) return row;
+  const companyId = String(row.companyId || row.id || '').trim();
+  let avatar = row.avatar || row.logoUrl || null;
+  const co = companyId ? discoverFind(companyId) : null;
+  if (co?.avatar) avatar = co.avatar;
+  else if (co?.image && !avatar) avatar = co.image;
+  if (avatar && !/^https?:\/\//i.test(avatar)) {
+    avatar = resolveListingMediaUrl(avatar) || avatar;
+  }
+  return { ...row, companyId: companyId || row.companyId, avatar, company: true };
+}
+
+function chatRowAvatarImgAttrs(c) {
+  const primary = escapeHtml(resolveChatRowAvatarSrc(c));
+  const fb1 = escapeHtml(prototypeAsset(chatRowAvatarFallback(c)));
+  const fb2 = escapeHtml(prototypeAsset(businessListingAvatarFallback()));
+  return `src="${primary}" alt="" width="52" height="52" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fb==='2')return;if(this.dataset.fb==='1'){this.dataset.fb='2';this.src='${fb2}';return}this.dataset.fb='1';this.src='${fb1}'"`;
+}
+
 function renderChatRowHtml(c) {
+  const personalSarah = c.sarahPersonal || c.conversationKind === 'personal_sarah';
+  const avatarAttrs = personalSarah
+    ? `src="${escapeHtml(prototypeAsset(SARAH_AVATAR_SRC))}" alt="" width="52" height="52" ${profileImgOnError(SARAH_AVATAR_SRC)}`
+    : chatRowAvatarImgAttrs(c);
+  const deleteConvId = escapeHtml(c.convId || c.id || '');
   return `
-    <div class="chat-row" data-open-thread="${escapeHtml(c.id)}" data-company="${c.company ? '1' : '0'}" data-company-id="${escapeHtml(c.company ? c.id : '')}" data-conv-id="${escapeHtml(c.convId || '')}" data-kind="${escapeHtml(c.conversationKind || '')}" role="button" tabindex="0">
-      <img class="avatar avatar-sm chat-row-avatar" src="${escapeHtml(prototypeAsset(resolveItemAvatar(c)))}" alt="" width="44" height="44" ${profileImgOnError((c.avatarKey && COMPANY_AVATARS?.[c.avatarKey]) || MOCK_PROFILE.avatarFallback)} />
+    <div class="chat-row" data-open-thread="${escapeHtml(c.id)}" data-company="${c.company ? '1' : '0'}" data-personal-sarah="${personalSarah ? '1' : '0'}" data-company-id="${escapeHtml(c.company ? c.id : '')}" data-conv-id="${deleteConvId}" data-kind="${escapeHtml(c.conversationKind || '')}" role="button" tabindex="0">
+      <img class="avatar chat-row-avatar" ${avatarAttrs} />
       <div class="meta">
         <div class="name">${escapeHtml(c.name)}${c.company ? ` ${verifiedBadge}` : ''}</div>
         <div class="preview">${escapeHtml(c.preview)}</div>
       </div>
-      <div class="time">${escapeHtml(c.time || '')}</div>
+      <div class="chat-row-trail">
+        <span class="time">${escapeHtml(c.time || '')}</span>
+        <button type="button" class="chat-row-delete" data-delete-chat="${deleteConvId}" data-delete-personal="${personalSarah ? '1' : '0'}" data-delete-company="${c.company ? '1' : '0'}" aria-label="Delete conversation" title="Delete">&times;</button>
+      </div>
     </div>`;
 }
 
@@ -6362,7 +10398,7 @@ function renderChatsTabOrgRowHtml(company) {
   const preview = company.address || company.categoryLabel || 'Sarah Network business';
   return `
     <div class="chat-row chat-row--org" data-start-company-chat="${escapeHtml(company.id)}" role="button" tabindex="0">
-      <img class="avatar avatar-sm chat-row-avatar" src="${escapeHtml(prototypeAsset(companyAvatarUrl(company)))}" alt="" width="44" height="44" ${profileImgOnError(company.imageFallback || MOCK_PROFILE.avatarFallback)} />
+      <img class="avatar chat-row-avatar" ${chatRowAvatarImgAttrs({ company: true, companyId: company.id, id: company.id, avatar: companyAvatarUrl(company) })} />
       <div class="meta">
         <div class="name">${escapeHtml(company.name)}${company.verified ? ` ${verifiedBadge}` : ''}</div>
         <div class="preview">${escapeHtml(preview)}</div>
@@ -6371,12 +10407,65 @@ function renderChatsTabOrgRowHtml(company) {
     </div>`;
 }
 
+async function deleteChatConversationFromList(row) {
+  if (!row) return;
+  const convId = row.getAttribute('data-conv-id') || row.getAttribute('data-open-thread') || '';
+  const personal = row.getAttribute('data-personal-sarah') === '1';
+  const label = row.querySelector('.name')?.textContent?.trim() || 'this conversation';
+  if (!convId) return;
+  if (!window.confirm(`Delete ${label}? This removes it from your Chats list.`)) return;
+
+  let err = null;
+  if (personal && personalSarahLiveActive() && window.SarahLive?.archivePersonalSarahSession) {
+    const res = await window.SarahLive.archivePersonalSarahSession(convId);
+    err = res.error || null;
+    if (!err) {
+      const rt = getSarahRuntime();
+      delete rt.threads[convId];
+      rt.personalThreadOrder = (rt.personalThreadOrder || []).filter((id) => id !== convId);
+      if (rt.activeThreadId === convId) rt.activeThreadId = null;
+    }
+  } else if (window.SarahLive?.patchChatConversationPreferences) {
+    const res = await window.SarahLive.patchChatConversationPreferences(convId, { archived: true });
+    err = res.error || null;
+  } else {
+    saveHiddenChatId(convId);
+  }
+
+  if (err) {
+    showProtoToast(err);
+    return;
+  }
+
+  try {
+    sessionStorage.removeItem(chatsListCacheStorageKey());
+  } catch {
+    /* ignore */
+  }
+  chatsListLastFetchAt = 0;
+  chatsListMemoryCache = null;
+  showProtoToast('Conversation deleted');
+  await renderChatsList({ force: true });
+}
+
 function bindChatsListInteractions(host) {
+  host.querySelectorAll('[data-delete-chat]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = btn.closest('.chat-row');
+      void deleteChatConversationFromList(row);
+    });
+  });
   host.querySelectorAll('[data-open-thread]').forEach((row) => {
     const open = () => openChatFromList(row.dataset.openThread || 'smilemore-demo', row);
-    row.addEventListener('click', open);
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-delete-chat]')) return;
+      open();
+    });
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target.closest('[data-delete-chat]')) return;
         e.preventDefault();
         open();
       }
@@ -6394,43 +10483,75 @@ function bindChatsListInteractions(host) {
   });
 }
 
-async function renderChatsList() {
+async function renderChatsList(opts = {}) {
   const host = document.getElementById('chatsList');
   if (!host) return;
   const qRaw = (document.getElementById('chatsTabSearchInput')?.value || '').trim();
   const q = qRaw.toLowerCase();
   const now = Date.now();
+  const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+  const liveApp = sarahAppLiveMode();
+
+  if (liveApp && window.SarahLive?.isAuthReady?.() && !window.SarahLive?.isSignedIn?.() && !q) {
+    syncChatsPanelChrome(false);
+    host.innerHTML =
+      '<p class="chats-list-empty chats-list-empty--section">Sign in to see your Sarah and business conversations.</p>';
+    host.dataset.chatsPanel = activeChatsPanel;
+    return;
+  }
+
   if (
+    !opts.force &&
     !q &&
     chatsListLastFetchAt &&
     now - chatsListLastFetchAt < CHATS_LIST_FETCH_MIN_MS &&
-    host.querySelector('.chat-row, .chats-list-empty, .chats-list-hint')
+    host.querySelector('.chat-row:not(.chat-row--skeleton), .chats-list-empty') &&
+    host.dataset.chatsPanel === activeChatsPanel &&
+    (!liveApp || chatsListHydratedUid === uid)
   ) {
     return;
   }
   const gen = ++chatsListLoadGen;
 
-  let chats = getAllChats();
-  if (!q && consumerChatLiveActive()) {
-    const cached = loadChatsListSessionCache();
-    if (cached.length && !host.querySelector('.chat-row')) {
-      host.innerHTML = cached.map((c) => renderChatRowHtml(c)).join('');
+  let chats = liveApp && consumerChatLiveActive() ? [] : filterHiddenChatRows(getAllChats());
+  let showSkeleton = false;
+
+  if (!q && liveApp && (!window.SarahLive?.isAuthReady?.() || consumerChatLiveActive())) {
+    const cached = consumerChatLiveActive() ? loadChatsListSessionCache() : [];
+    const hasStaleMockRows = host.querySelector('.chat-row:not([data-conv-id])');
+    if (cached.length && !hasStaleMockRows) {
+      if (discoverLiveActive()) await ensureLiveDiscoverFresh();
+      const businessCached = cached.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+      const sarahCached = mergeSarahChatRows(cached, listPersonalThreads({ chatOnly: true }));
+      syncChatsPanelChrome(false);
+      chatsListPanelCache = { businessChats: businessCached, sarahChatRows: sarahCached, orgSection: '' };
+      host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessCached, sarahCached, '', { hydrated: true });
+      host.dataset.chatsPanel = activeChatsPanel;
       bindChatsListInteractions(host);
-    } else if (!host.querySelector('.chat-row')) {
-      host.innerHTML = '<p class="chats-list-hint">Loading your conversations…</p>';
+    } else if (
+      !host.querySelector('.chats-list-loading') &&
+      !host.querySelector('.chat-row:not(.chat-row--skeleton)')
+    ) {
+      showSkeleton = true;
+      syncChatsPanelChrome(false);
+      host.innerHTML = buildChatsListSkeletonHtml();
+      host.dataset.chatsPanel = activeChatsPanel;
     }
   }
+
   if (consumerChatLiveActive()) {
     const searchApi = q.length >= 2 && window.SarahLive?.searchChatThreads;
-  const res =
-      searchApi
-        ? await window.SarahLive.searchChatThreads(qRaw)
-        : await window.SarahLive.fetchChatConversations('all');
-    if (gen !== chatsListLoadGen) return;
+    const res = searchApi
+      ? await window.SarahLive.searchChatThreads(qRaw)
+      : await window.SarahLive.fetchChatConversations('all');
+    if (gen !== chatsListLoadGen) {
+      if (paintChatsPanelFromCache()) return;
+      return;
+    }
     const payload = res.data || {};
     const conversations = payload.conversations;
-    if (!res.error && Array.isArray(conversations) && (searchApi || conversations.length)) {
-      chats = conversations.map(mapFederatedConversationToChatRow);
+    if (!res.error && Array.isArray(conversations)) {
+      chats = filterHiddenChatRows(conversations.map(mapFederatedConversationToChatRow));
       if (!q) saveChatsListSessionCache(chats);
     }
   }
@@ -6442,10 +10563,29 @@ async function renderChatsList() {
     });
   }
 
+  let sarahChatRows = [];
+  let businessChats = chats;
+  if (!q) {
+    if (discoverLiveActive()) await ensureLiveDiscoverFresh();
+    if (personalSarahLiveActive()) {
+      await syncPersonalSarahSessionsFromServer({ silent: true });
+      if (gen !== chatsListLoadGen) {
+        if (paintChatsPanelFromCache()) return;
+        return;
+      }
+    }
+    sarahChatRows = mergeSarahChatRows(chats, listPersonalThreads({ chatOnly: true }));
+    businessChats = chats.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+    if (consumerChatLiveActive() && uid) chatsListHydratedUid = uid;
+  }
+
   let orgSection = '';
   if (q.length >= 2) {
     await refreshChatsTabOrgSearch(qRaw);
-    if (gen !== chatsListLoadGen) return;
+    if (gen !== chatsListLoadGen) {
+      if (paintChatsPanelFromCache()) return;
+      return;
+    }
     const existingCompanyIds = new Set(
       chats.filter((c) => c.company).map((c) => String(c.id || c.companyId || '').toLowerCase()).filter(Boolean)
     );
@@ -6457,13 +10597,18 @@ async function renderChatsList() {
     }
   }
 
-  const chatSection =
-    chats.length || !q
+  const chatSection = q
+    ? chats.length
       ? chats.map((c) => renderChatRowHtml(c)).join('')
-      : '<p class="chats-list-empty">No existing chats match that search.</p>';
+      : '<p class="chats-list-empty">No existing chats match that search.</p>'
+    : '';
 
-  if (!q && !chats.length) {
-    host.innerHTML = '<p class="chats-list-empty">Your conversations will appear here. Search for a business to start chatting with Company Sarah.</p>';
+  syncChatsPanelChrome(q);
+
+  if (!q) {
+    chatsListPanelCache = { businessChats, sarahChatRows, orgSection };
+    host.innerHTML = buildChatsPanelHtml(activeChatsPanel, businessChats, sarahChatRows, orgSection, { hydrated: true });
+    host.dataset.chatsPanel = activeChatsPanel;
   } else if (!chats.length && !orgSection && q.length >= 2 && !chatsTabOrgSearch.loading) {
     host.innerHTML =
       '<p class="chats-list-empty">No chats or businesses match that search. Try another name or open Discover.</p>';
@@ -6506,6 +10651,7 @@ const MK_PROPERTY_STORAGE_KEY = 'sarah.prototype.myKnowledge.propertyAssets.v1';
 const MK_TRAVEL_STORAGE_KEY = 'sarah.prototype.myKnowledge.travelPlaces.v1';
 const MK_VALUES_STORAGE_KEY = 'sarah.prototype.myKnowledge.valuesPrinciples.v1';
 const MK_UPLOAD_STORAGE_KEY = 'sarah.prototype.myKnowledge.uploadedFiles.v1';
+const MK_CATEGORY_PERMS_KEY = 'sarah.prototype.myKnowledge.categoryPerms.v1';
 const MK_SARAH_UNDERSTANDING_STORAGE_KEY = 'sarah.prototype.myKnowledge.sarahUnderstanding.v1';
 
 const MK_FAMILY_RELATIONSHIP_OPTIONS = [
@@ -9144,6 +13290,45 @@ function mkCategoryMeta(categoryKey) {
   return mk?.categories?.find((c) => c.key === categoryKey) || null;
 }
 
+function loadMkCategoryPerms() {
+  try {
+    const raw = localStorage.getItem(MK_CATEGORY_PERMS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMkCategoryPerms(map) {
+  try {
+    localStorage.setItem(MK_CATEGORY_PERMS_KEY, JSON.stringify(map || {}));
+  } catch {
+    /* ignore */
+  }
+}
+
+function getMkCategoryEffective(categoryKey) {
+  const cat = mkCategoryMeta(categoryKey);
+  const overrides = loadMkCategoryPerms()[categoryKey] || {};
+  return {
+    ...cat,
+    sarahMayUse: overrides.sarahMayUse !== undefined ? Boolean(overrides.sarahMayUse) : Boolean(cat?.sarahMayUse),
+    learnFromConversations:
+      overrides.learnFromConversations !== undefined
+        ? Boolean(overrides.learnFromConversations)
+        : Boolean(cat?.learnFromConversations),
+  };
+}
+
+function isMkUnsupportedUpload(file) {
+  const mime = String(file?.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  const name = String(file?.name || '').toLowerCase();
+  return /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/.test(name);
+}
+
 function mkApiSectionKey(categoryKey) {
   return MK_API_SECTION_BY_CATEGORY[categoryKey] || categoryKey;
 }
@@ -9209,6 +13394,125 @@ function mkCategoryFromApiSection(sectionKey) {
 
 let __mkServerHydratePromise = null;
 
+function mkBumpLocalRevision(categoryKey) {
+  try {
+    localStorage.setItem(`${MK_LOCAL_REV_PREFIX}${categoryKey}`, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}
+
+function mkGetLocalRevision(categoryKey) {
+  return Number(localStorage.getItem(`${MK_LOCAL_REV_PREFIX}${categoryKey}`) || 0);
+}
+
+function mkIsCategoryLocked(categoryKey) {
+  try {
+    return localStorage.getItem(`${MK_LOCKED_PREFIX}${categoryKey}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function mkSetCategoryLocked(categoryKey, locked) {
+  try {
+    localStorage.setItem(`${MK_LOCKED_PREFIX}${categoryKey}`, locked ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
+function mkCategorySnapshot(categoryKey) {
+  const key = String(categoryKey || '').trim();
+  const loaders = {
+    identity: loadPersonalIdentity,
+    family: loadFamilyRelationships,
+    goals: loadGoalsAmbitions,
+    work: loadWorkProfessional,
+    business: loadBusinessEntrepreneurship,
+    education: loadEducationLearning,
+    health: loadHealthWellbeing,
+    financial: loadFinancialLife,
+    lifestyle: loadLifestylePreferences,
+    dates: loadImportantDatesEvents,
+    documents: loadDocumentsRecords,
+    routines: loadRoutinesDailyLife,
+    property: loadPropertyAssets,
+    travel: loadTravelPlaces,
+    values: loadValuesPrinciples,
+  };
+  return loaders[key]?.() || null;
+}
+
+function mkDataHasContent(categoryKey, data) {
+  if (!data || typeof data !== 'object') return false;
+  const s = JSON.stringify(data).replace(/\s/g, '');
+  if (s.length < 8 || s === '{}' || s === '{"people":[]}' || s === '{"goals":[]}' || s === '{"roles":[]}') {
+    return false;
+  }
+  if (categoryKey === 'identity') {
+    return Boolean(
+      String(data.fullName || data.preferredName || data.personalBiography || data.skillsExpertise || '').trim()
+    );
+  }
+  return true;
+}
+
+function shouldApplyMkServerSection(categoryKey, section) {
+  const cat = String(categoryKey || '').trim();
+  const local = mkCategorySnapshot(cat);
+  const localRev = mkGetLocalRevision(cat);
+  const serverRev = Date.parse(section?.updatedAt || section?.updated_at || '') || 0;
+  if (localRev && serverRev && localRev > serverRev && mkDataHasContent(cat, local)) return false;
+  try {
+    const j = JSON.parse(String(section?.content || ''));
+    const data = j?.data != null ? j.data : j;
+    if (mkDataHasContent(cat, local) && !mkDataHasContent(cat, data)) return false;
+  } catch {
+    return true;
+  }
+  return true;
+}
+
+function syncMkFormReadonlyState(container, categoryKey) {
+  const form = container?.querySelector?.('.ms-knowledge-form');
+  if (!form) return;
+  const hasContent = mkDataHasContent(categoryKey, mkCategorySnapshot(categoryKey));
+  const locked = hasContent && mkIsCategoryLocked(categoryKey);
+  form.classList.toggle('ms-knowledge-form--saved', locked);
+  let bar = form.querySelector('[data-mk-saved-bar]');
+  if (locked) {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'ms-knowledge-saved-bar';
+      bar.setAttribute('data-mk-saved-bar', '');
+      bar.innerHTML =
+        '<span>Saved — your details are stored on this device and your account.</span><button type="button" data-mk-form-edit>Edit</button>';
+      form.prepend(bar);
+    }
+    form.querySelectorAll('input, textarea, select').forEach((el) => {
+      if (el.type === 'hidden') return;
+      if (el.tagName === 'SELECT') el.disabled = true;
+      else el.readOnly = true;
+    });
+    form.querySelector('[type="submit"]')?.setAttribute('hidden', '');
+    form.querySelectorAll('button[data-mk-add], button[data-mk-remove]').forEach((b) => {
+      b.disabled = true;
+    });
+  } else {
+    bar?.remove();
+    form.querySelectorAll('input, textarea, select').forEach((el) => {
+      if (el.type === 'hidden') return;
+      el.readOnly = false;
+      el.disabled = false;
+    });
+    form.querySelector('[type="submit"]')?.removeAttribute('hidden');
+    form.querySelectorAll('button[data-mk-add], button[data-mk-remove]').forEach((b) => {
+      b.disabled = false;
+    });
+  }
+}
+
 function applyMkServerSectionToLocal(categoryKey, content) {
   const raw = String(content || '').trim();
   if (!raw) return;
@@ -9256,7 +13560,9 @@ function ensureMkHydratedFromServer() {
       if (!sec?.content) return;
       const cat = mkCategoryFromApiSection(sec.sectionKey);
       if (!mkCategoryMeta(cat)) return;
+      if (!shouldApplyMkServerSection(cat, sec)) return;
       applyMkServerSectionToLocal(cat, sec.content);
+      if (mkDataHasContent(cat, mkCategorySnapshot(cat))) mkSetCategoryLocked(cat, true);
     });
   })();
   return __mkServerHydratePromise;
@@ -9468,8 +13774,10 @@ async function openMkSectionModal(categoryKey) {
   body.innerHTML =
     '<p class="ms-knowledge-detail-note" aria-live="polite">Loading your saved details…</p>';
   await ensureMkHydratedFromServer();
+  window.__mkActiveCategory = String(categoryKey);
   body.innerHTML = renderMkCategoryFormBody(categoryKey);
-  body.querySelector('input, select, textarea')?.focus();
+  syncMkFormReadonlyState(body, categoryKey);
+  if (!mkIsCategoryLocked(categoryKey)) body.querySelector('input, select, textarea')?.focus();
 }
 
 function renderMkPersonalIdentityForm(data) {
@@ -9641,6 +13949,17 @@ function bindMkCategoryDetailOnce() {
   __mkCategoryDetailBound = true;
 
   document.addEventListener('click', (e) => {
+    const editMk = e.target.closest('[data-mk-form-edit]');
+    if (editMk) {
+      e.preventDefault();
+      const cat = window.__mkActiveCategory;
+      if (cat) {
+        mkSetCategoryLocked(cat, false);
+        syncMkFormReadonlyState(document.getElementById('mkSectionModalBody'), cat);
+        document.getElementById('mkSectionModalBody')?.querySelector('input, textarea, select')?.focus();
+      }
+      return;
+    }
     if (!mkKnowledgeInteractionRoot(e.target) && !e.target.closest('#mkCategoryBack')) return;
     const back = e.target.closest('#mkCategoryBack');
     if (back) {
@@ -10060,14 +14379,23 @@ function bindMkCategoryDetailOnce() {
     }
   });
 
-  document.addEventListener('submit', (e) => {
+  document.addEventListener('submit', async (e) => {
     const form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (!mkKnowledgeInteractionRoot(form)) return;
     e.preventDefault();
-    const mkSavedRemote = (categoryKey, data) => {
-      void syncMkCategoryToServer(categoryKey, data);
+    const mkSavedRemote = async (categoryKey, data) => {
+      mkBumpLocalRevision(categoryKey);
+      const res = await syncMkCategoryToServer(categoryKey, data);
+      if (!res.ok) {
+        showProtoToast(res.error || 'Saved on this device — cloud sync failed. Try again when online.');
+        return false;
+      }
+      mkSetCategoryLocked(categoryKey, true);
       void refreshProfileSarahKnowledgeUi();
+      const body = document.getElementById('mkSectionModalBody');
+      if (body) syncMkFormReadonlyState(body, categoryKey);
+      return true;
     };
     if (form.id === 'mkIdentityForm') {
       const fd = new FormData(form);
@@ -10081,7 +14409,11 @@ function bindMkCategoryDetailOnce() {
       partial.sarahBehavior = { ...(prev.sarahBehavior || {}), ...behavior };
       partial.responseStyle = partial.sarahBehavior.responseStyle || partial.responseStyle;
       const saved = savePersonalIdentity(partial);
-      void syncPersonalProfileKnowledge(saved);
+      mkBumpLocalRevision('identity');
+      await syncPersonalProfileKnowledge(saved);
+      mkSetCategoryLocked('identity', true);
+      const bodyId = document.getElementById('mkSectionModalBody');
+      if (bodyId) syncMkFormReadonlyState(bodyId, 'identity');
       showProtoToast('Personal identity saved — Personal Sarah will use your name and details');
       return;
     }
@@ -10089,7 +14421,7 @@ function bindMkCategoryDetailOnce() {
       const people = collectFamilyPeopleFromDom();
       const data = { people };
       saveFamilyRelationships(data);
-      mkSavedRemote('family', data);
+      void mkSavedRemote('family', data);
       showProtoToast('Family & relationships saved');
       return;
     }
@@ -10311,7 +14643,47 @@ function mkBuildUnderstandingSummaryLine(memories) {
   return parts.join(' · ');
 }
 
+function mkMemoryProvenanceLine(m) {
+  if (!m || typeof m !== 'object') return '';
+  const refs = Array.isArray(m.provenanceRefs)
+    ? m.provenanceRefs
+    : Array.isArray(m.provenance?.citations)
+      ? m.provenance.citations.map((c) => c.ref || c.docId || c.sectionKey).filter(Boolean)
+      : [];
+  if (!refs.length) return '';
+  return `Provenance: ${refs.join(' · ')}`;
+}
+
+async function refreshMkUnderstandingFromServer() {
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalKnowledgeMemories) {
+    window.__mkServerMemories = null;
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeMemories();
+  if (!res.error && Array.isArray(res.memories)) {
+    window.__mkServerMemories = res.memories.map((row) => ({
+      id: row.id || row.memoryId,
+      memoryId: row.memoryId || row.id,
+      type: row.type,
+      title: row.title,
+      snippet: row.snippet,
+      confidence: row.confidence,
+      source: row.source || row.sourceLabel,
+      provenance: row.provenance,
+      provenanceRefs: row.provenanceRefs,
+    }));
+  }
+}
+
 function getMergedMkSarahUnderstanding() {
+  const server = Array.isArray(window.__mkServerMemories) ? window.__mkServerMemories : null;
+  if (server && personalSarahLiveActive() && server.length) {
+    return {
+      summary: mkBuildUnderstandingSummaryLine(server),
+      memories: server,
+      fromServer: true,
+    };
+  }
   const baseline = getBaselineMkSarahUnderstanding();
   const state = loadMkSarahUnderstandingState();
   const merged = mergeMkUnderstandingWithState(baseline, state);
@@ -10369,6 +14741,11 @@ function refreshMkUnderstandingAndActivity() {
   renderMkActivity(getEffectiveMkActivity());
 }
 
+async function refreshMkUnderstandingAndActivityAsync() {
+  await refreshMkUnderstandingFromServer();
+  refreshMkUnderstandingAndActivity();
+}
+
 function renderMkUnderstanding(data) {
   const host = document.getElementById('mkUnderstanding');
   if (!host || !data) return;
@@ -10394,6 +14771,7 @@ function renderMkUnderstanding(data) {
           <strong class="ms-knowledge-memory-title">${escapeHtml(m.title)}</strong>
           <p class="ms-knowledge-memory-snippet">${escapeHtml(m.snippet)}</p>
           <p class="ms-knowledge-memory-source">${escapeHtml(m.source)}</p>
+          ${mkMemoryProvenanceLine(m) ? `<p class="ms-knowledge-memory-prov">${escapeHtml(mkMemoryProvenanceLine(m))}</p>` : ''}
           <div class="ms-knowledge-memory-actions">
             <button type="button" class="ms-knowledge-chip-btn" data-mk-mock="memory-edit" data-id="${escapeHtml(m.id)}">Edit</button>
             <button type="button" class="ms-knowledge-chip-btn" data-mk-mock="memory-remove" data-id="${escapeHtml(m.id)}">Remove</button>
@@ -10554,47 +14932,93 @@ function bindMkSuggestionModalOnce() {
   });
 
   document.getElementById('mkSuggestionApprove')?.addEventListener('click', () => {
-    const p = collectMkSuggestionPatchFromForm();
-    if (!p.id) return;
-    applyMkMemoryPatch(
-      {
-        id: p.id,
-        type: p.type,
-        title: p.title,
-        snippet: p.snippet,
-        source: p.source,
-      },
-      { confirmApproved: true }
-    );
-    closeMkSuggestionModal();
-    refreshMkUnderstandingAndActivity();
-    showProtoToast('Suggestion approved (this device)');
+    void (async () => {
+      const p = collectMkSuggestionPatchFromForm();
+      if (!p.id) return;
+      const mem = getMkMemoryById(p.id);
+      const serverId = mem?.memoryId && String(mem.memoryId).startsWith('mkmem_') ? mem.memoryId : undefined;
+      if (personalSarahLiveActive() && window.SarahLive?.upsertPersonalKnowledgeMemory) {
+        const res = await window.SarahLive.upsertPersonalKnowledgeMemory({
+          memoryId: serverId,
+          legacyId: p.id,
+          type: p.type,
+          title: p.title,
+          snippet: p.snippet,
+          sourceLabel: p.source,
+          confidence: 'confirmed',
+          inferProvenance: true,
+        });
+        if (res.error) {
+          showProtoToast(res.error);
+          return;
+        }
+        closeMkSuggestionModal();
+        await refreshMkUnderstandingAndActivityAsync();
+        showProtoToast('Memory approved and linked to My Knowledge sources');
+        return;
+      }
+      applyMkMemoryPatch(
+        { id: p.id, type: p.type, title: p.title, snippet: p.snippet, source: p.source },
+        { confirmApproved: true }
+      );
+      closeMkSuggestionModal();
+      refreshMkUnderstandingAndActivity();
+      showProtoToast('Suggestion approved (this device)');
+    })();
   });
 
   document.getElementById('mkSuggestionSaveEdit')?.addEventListener('click', () => {
-    const p = collectMkSuggestionPatchFromForm();
-    if (!p.id) return;
-    applyMkMemoryPatch({
-      id: p.id,
-      type: p.type,
-      title: p.title,
-      snippet: p.snippet,
-      source: p.source,
-    });
-    closeMkSuggestionModal();
-    refreshMkUnderstandingAndActivity();
-    showProtoToast('Memory updated (this device)');
+    void (async () => {
+      const p = collectMkSuggestionPatchFromForm();
+      if (!p.id) return;
+      const mem = getMkMemoryById(p.id);
+      const serverId = mem?.memoryId && String(mem.memoryId).startsWith('mkmem_') ? mem.memoryId : undefined;
+      if (personalSarahLiveActive() && window.SarahLive?.upsertPersonalKnowledgeMemory) {
+        const res = await window.SarahLive.upsertPersonalKnowledgeMemory({
+          memoryId: serverId,
+          legacyId: p.id,
+          type: p.type,
+          title: p.title,
+          snippet: p.snippet,
+          sourceLabel: p.source,
+          inferProvenance: false,
+        });
+        if (res.error) {
+          showProtoToast(res.error);
+          return;
+        }
+        closeMkSuggestionModal();
+        await refreshMkUnderstandingAndActivityAsync();
+        showProtoToast('Memory saved');
+        return;
+      }
+      applyMkMemoryPatch({ id: p.id, type: p.type, title: p.title, snippet: p.snippet, source: p.source });
+      closeMkSuggestionModal();
+      refreshMkUnderstandingAndActivity();
+      showProtoToast('Memory updated (this device)');
+    })();
   });
 
   document.getElementById('mkSuggestionRemove')?.addEventListener('click', () => {
-    const p = collectMkSuggestionPatchFromForm();
-    if (!p.id) return;
-    const approveEl = document.getElementById('mkSuggestionApprove');
-    const isReviewFlow = approveEl && !approveEl.hidden;
-    removeMkMemory(p.id);
-    closeMkSuggestionModal();
-    refreshMkUnderstandingAndActivity();
-    showProtoToast(isReviewFlow ? 'Rejected (this device)' : 'Removed from list (this device)');
+    void (async () => {
+      const p = collectMkSuggestionPatchFromForm();
+      if (!p.id) return;
+      const approveEl = document.getElementById('mkSuggestionApprove');
+      const isReviewFlow = approveEl && !approveEl.hidden;
+      const mem = getMkMemoryById(p.id);
+      const serverId = mem?.memoryId && String(mem.memoryId).startsWith('mkmem_') ? mem.memoryId : null;
+      if (serverId && personalSarahLiveActive() && window.SarahLive?.deletePersonalKnowledgeMemory) {
+        await window.SarahLive.deletePersonalKnowledgeMemory(serverId);
+        closeMkSuggestionModal();
+        await refreshMkUnderstandingAndActivityAsync();
+        showProtoToast(isReviewFlow ? 'Rejected' : 'Removed');
+        return;
+      }
+      removeMkMemory(p.id);
+      closeMkSuggestionModal();
+      refreshMkUnderstandingAndActivity();
+      showProtoToast(isReviewFlow ? 'Rejected (this device)' : 'Removed from list (this device)');
+    })();
   });
 
   document.getElementById('mkSuggestionNotNow')?.addEventListener('click', () => {
@@ -10640,38 +15064,616 @@ function saveMkUploadedFiles(list) {
   return list;
 }
 
+let __mkPollTimer = null;
+let __mkPollTicks = 0;
+const MK_PROCESSING_POLL_MAX = 40;
+
+function mkDocStatusLabel(status) {
+  const s = String(status || 'pending');
+  const map = {
+    ready: 'Indexed',
+    processing: 'Processing…',
+    failed: 'Failed',
+    pending: 'Queued',
+    unsupported: 'Unsupported',
+  };
+  return map[s] || s;
+}
+
+function mkDocStatusPillClass(status) {
+  const s = String(status || 'pending');
+  if (s === 'ready') return 'ms-knowledge-status-pill ms-knowledge-status-pill--ready';
+  if (s === 'failed') return 'ms-knowledge-status-pill ms-knowledge-status-pill--failed';
+  if (s === 'unsupported') return 'ms-knowledge-status-pill ms-knowledge-status-pill--unsupported';
+  if (s === 'processing' || s === 'pending') return 'ms-knowledge-status-pill ms-knowledge-status-pill--processing';
+  return 'ms-knowledge-status-pill';
+}
+
+function mkClearProcessingPoll() {
+  if (__mkPollTimer) window.clearTimeout(__mkPollTimer);
+  __mkPollTimer = null;
+}
+
+function mkScheduleProcessingPoll() {
+  mkClearProcessingPoll();
+  const docs = window.__mkServerDocuments || [];
+  const needs = docs.some((d) => d.status === 'processing' || d.status === 'pending');
+  if (!needs || !personalSarahLiveActive()) {
+    __mkPollTicks = 0;
+    return;
+  }
+  if (__mkPollTicks >= MK_PROCESSING_POLL_MAX) return;
+  __mkPollTimer = window.setTimeout(async () => {
+    __mkPollTicks += 1;
+    await refreshMkDocumentLibrary({ silent: true });
+  }, 3000);
+}
+
+function updateMkAskHint() {
+  const hint = document.getElementById('mkAskHint');
+  const btn = document.getElementById('mkAskBtn');
+  const input = document.getElementById('mkAskInput');
+  const live = personalSarahLiveActive() && window.SarahLive?.searchPersonalKnowledge;
+  if (hint) hint.hidden = !!live;
+  if (btn) btn.disabled = !live;
+  if (input) input.disabled = !live;
+}
+
+async function refreshMkDocumentLibrary(opts = {}) {
+  if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalKnowledgeDocuments) {
+    const res = await window.SarahLive.fetchPersonalKnowledgeDocuments();
+    if (!res.error) {
+      window.__mkServerDocuments = res.documents || [];
+      const list = loadMkUploadedFiles();
+      let dirty = false;
+      for (const row of list) {
+        if (!row.serverDocId) continue;
+        const srv = (window.__mkServerDocuments || []).find((d) => d.docId === row.serverDocId);
+        if (!srv) continue;
+        if (row.serverStatus !== srv.status) {
+          row.serverStatus = srv.status;
+          dirty = true;
+        }
+        if (srv.fileName && row.name !== srv.fileName) {
+          row.name = srv.fileName;
+          dirty = true;
+        }
+      }
+      if (dirty) saveMkUploadedFiles(list);
+    }
+  } else {
+    window.__mkServerDocuments = [];
+  }
+  renderMkUploadedFilesList();
+  if (!opts.silent) updateMkAskHint();
+  mkScheduleProcessingPoll();
+}
+
+function mkRenderLocalUploadRow(f) {
+  const id = escapeHtml(f.id);
+  const catKey = f.linkedCategoryKey ? escapeHtml(f.linkedCategoryKey) : '';
+  const catLabel = f.linkedCategoryLabel ? escapeHtml(f.linkedCategoryLabel) : '';
+  const cat =
+    catKey && catLabel
+      ? `<span class="ms-knowledge-upload-meta">${catLabel} <span class="ms-knowledge-upload-key">(${catKey})</span></span>`
+      : '';
+  const status = f.serverStatus
+    ? `<span class="ms-knowledge-status-pill ${mkDocStatusPillClass(f.serverStatus)}">${escapeHtml(mkDocStatusLabel(f.serverStatus))}</span>`
+    : `<span class="ms-knowledge-upload-meta">Local only — sign in to sync</span>`;
+  const sarahToggle = f.serverDocId
+    ? `<label class="ms-knowledge-upload-sarah-use"><input type="checkbox" data-mk-upload-sarah-use="${id}" data-mk-server-doc="${escapeHtml(
+        String(f.serverDocId)
+      )}" ${f.sarahMayUse !== false ? 'checked' : ''} /> Sarah may use</label>`
+    : '';
+  const preview = f.serverDocId
+    ? `<button type="button" class="ms-knowledge-chip-btn" data-mk-doc-preview="${escapeHtml(String(f.serverDocId))}">Preview</button>`
+    : '';
+  return `
+    <li class="ms-knowledge-upload-item" data-mk-upload-id="${id}">
+      <div class="ms-knowledge-upload-item-main">
+        <strong class="ms-knowledge-upload-name">${escapeHtml(f.name || 'Untitled')}</strong>
+        <span class="ms-knowledge-upload-meta">${escapeHtml(formatMkFileSize(f.size))} · ${escapeHtml(f.type || 'unknown type')}</span>
+        ${status}
+        ${cat}
+        ${sarahToggle}
+      </div>
+      <div class="ms-knowledge-upload-item-actions">
+        ${preview}
+        <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-upload-remove="${id}">Remove</button>
+      </div>
+    </li>`;
+}
+
+function mkRenderServerUploadRow(d) {
+  const docId = escapeHtml(d.docId);
+  const status = d.status || 'pending';
+  const chunks = Number(d.chunkCount) ? `${d.chunkCount} chunks` : '';
+  const metaBits = [formatMkFileSize(d.byteLength), d.mimeType || 'unknown type', chunks].filter(Boolean);
+  const err = d.errorMessage ? `<span class="ms-knowledge-upload-meta">${escapeHtml(d.errorMessage)}</span>` : '';
+  const retry =
+    status === 'failed'
+      ? `<button type="button" class="ms-knowledge-chip-btn" data-mk-doc-retry="${docId}">Retry</button>`
+      : '';
+  return `
+    <li class="ms-knowledge-upload-item" data-mk-server-doc-id="${docId}">
+      <div class="ms-knowledge-upload-item-main">
+        <strong class="ms-knowledge-upload-name">${escapeHtml(d.fileName || 'Untitled')}</strong>
+        <span class="ms-knowledge-upload-meta">${escapeHtml(metaBits.join(' · '))}</span>
+        <span class="${mkDocStatusPillClass(status)}">${escapeHtml(mkDocStatusLabel(status))}</span>
+        ${err}
+        <label class="ms-knowledge-upload-sarah-use"><input type="checkbox" data-mk-upload-sarah-use="srv-${docId}" data-mk-server-doc="${docId}" ${
+    d.sarahMayUse !== false ? 'checked' : ''
+  } /> Sarah may use</label>
+      </div>
+      <div class="ms-knowledge-upload-item-actions">
+        <button type="button" class="ms-knowledge-chip-btn" data-mk-doc-preview="${docId}">Preview</button>
+        ${retry}
+        <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-doc-delete="${docId}">Delete</button>
+      </div>
+    </li>`;
+}
+
 function renderMkUploadedFilesList() {
   const host = document.getElementById('mkUploadList');
   if (!host) return;
-  const items = loadMkUploadedFiles();
-  if (!items.length) {
+  const serverDocs = Array.isArray(window.__mkServerDocuments) ? window.__mkServerDocuments : [];
+  const local = loadMkUploadedFiles();
+  const syncedIds = new Set(serverDocs.map((d) => d.docId));
+  const localOnly = local.filter((x) => !x.serverDocId || !syncedIds.has(x.serverDocId));
+  const rows = [];
+  for (const d of serverDocs) rows.push(mkRenderServerUploadRow(d));
+  for (const f of localOnly) rows.push(mkRenderLocalUploadRow(f));
+  if (!rows.length) {
     host.innerHTML =
-      '<p class="ms-knowledge-upload-empty">No files yet — use <strong>Upload</strong> to add reference documents (metadata only in this prototype).</p>';
+      '<p class="ms-knowledge-upload-empty">No files yet — use <strong>Upload</strong> to add PDF, Word, or text documents.</p>';
     return;
   }
+  host.innerHTML = `<ul class="ms-knowledge-upload-list-inner" role="list">${rows.join('')}</ul>`;
+}
+
+function closeMkDocPreviewModal() {
+  const modal = document.getElementById('mkDocPreviewModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+async function openMkDocPreview(docId) {
+  const modal = document.getElementById('mkDocPreviewModal');
+  const title = document.getElementById('mkDocPreviewTitle');
+  const meta = document.getElementById('mkDocPreviewMeta');
+  const body = document.getElementById('mkDocPreviewBody');
+  if (!modal || !meta || !body) return;
+  const cached = (window.__mkServerDocuments || []).find((d) => d.docId === docId);
+  if (title) title.textContent = cached?.fileName || 'Document preview';
+  meta.innerHTML = '<dt>Status</dt><dd>Loading…</dd>';
+  body.textContent = '';
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalKnowledgeDocument) {
+    meta.innerHTML = '<dt>Note</dt><dd>Sign in to load preview from the server.</dd>';
+    body.textContent = cached?.textPreview || 'No preview on this device.';
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeDocument(docId);
+  if (res.error) {
+    meta.innerHTML = `<dt>Error</dt><dd>${escapeHtml(res.error)}</dd>`;
+    return;
+  }
+  const doc = res.document || cached || {};
+  if (title) title.textContent = doc.fileName || 'Document preview';
+  meta.innerHTML = `
+    <dt>Status</dt><dd>${escapeHtml(mkDocStatusLabel(doc.status))}</dd>
+    <dt>Size</dt><dd>${escapeHtml(formatMkFileSize(doc.byteLength))}</dd>
+    <dt>Chunks</dt><dd>${escapeHtml(String(doc.chunkCount || 0))}</dd>
+    <dt>Sarah may use</dt><dd>${doc.sarahMayUse !== false ? 'Yes' : 'No'}</dd>`;
+  const text = String(doc.textPreview || '').trim();
+  body.textContent = text || '(No extracted text yet — wait for indexing or retry if failed.)';
+}
+
+const MK09_SIGNOFF_KEY = 'sarah.mk09.signoff.v1';
+
+function loadMk09SignoffState() {
+  try {
+    const raw = localStorage.getItem(MK09_SIGNOFF_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMk09SignoffState(state) {
+  try {
+    localStorage.setItem(MK09_SIGNOFF_KEY, JSON.stringify(state || {}));
+  } catch {
+    /* ignore */
+  }
+}
+
+function bindMk09SignoffOnce() {
+  if (window.__mk09SignoffBound) return;
+  window.__mk09SignoffBound = true;
+  const state = loadMk09SignoffState();
+  document.querySelectorAll('[data-mk-signoff]').forEach((input) => {
+    if (!(input instanceof HTMLInputElement)) return;
+    const key = input.getAttribute('data-mk-signoff');
+    if (key && state[key]) input.checked = true;
+    input.addEventListener('change', () => {
+      const k = input.getAttribute('data-mk-signoff');
+      if (!k) return;
+      const next = loadMk09SignoffState();
+      next[k] = input.checked;
+      saveMk09SignoffState(next);
+      renderMk09SignoffProgress();
+    });
+  });
+}
+
+function renderMk09SignoffProgress() {
+  const host = document.getElementById('mkSignoffProgress');
+  const gate = document.getElementById('mkSignoffGate');
+  if (!host) return;
+  const inputs = [...document.querySelectorAll('[data-mk-signoff]')].filter((el) => el instanceof HTMLInputElement);
+  const done = inputs.filter((i) => i.checked).length;
+  const total = inputs.length;
+  host.textContent = total ? `${done} of ${total} complete` : '';
+  if (gate) gate.hidden = !personalSarahLiveActive();
+}
+
+function updateMkShareHint() {
+  const hint = document.getElementById('mkShareHint');
+  const btn = document.getElementById('mkShareOpenBtn');
+  const live =
+    personalSarahLiveActive() &&
+    window.SarahLive?.createPersonalKnowledgeShare &&
+    window.SarahLive?.fetchPersonalKnowledgeShareCatalog;
+  if (hint) hint.hidden = !!live;
+  if (btn) btn.disabled = !live;
+}
+
+async function refreshMkNetworkShares() {
+  updateMkShareHint();
+  const host = document.getElementById('mkSharesList');
+  if (!host) return;
+  if (!personalSarahLiveActive() || !window.SarahLive?.fetchPersonalKnowledgeShares) {
+    host.innerHTML =
+      '<p class="ms-knowledge-upload-empty">Sign in to share selected sections and documents with a business on Sarah Network.</p>';
+    return;
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeShares();
+  if (res.error) {
+    host.innerHTML = `<p class="ms-knowledge-footnote">${escapeHtml(res.error)}</p>`;
+    return;
+  }
+  const shares = (res.shares || []).filter((s) => s.status !== 'revoked');
+  if (!shares.length) {
+    host.innerHTML =
+      '<p class="ms-knowledge-upload-empty">No active shares — create one before asking Company Sarah about your documents.</p>';
+    return;
+  }
+  host.innerHTML = shares
+    .map((s) => {
+      const id = escapeHtml(s.shareId);
+      const label = escapeHtml(s.label || s.companyId || 'Share');
+      const bits = [
+        s.companyId ? `Org: ${s.companyId}` : '',
+        s.sectionKeys?.length ? `Sections: ${s.sectionKeys.join(', ')}` : '',
+        s.docIds?.length ? `${s.docIds.length} doc(s)` : '',
+        s.expiresAt ? `Expires ${new Date(s.expiresAt).toLocaleString()}` : '',
+      ].filter(Boolean);
+      return `<article class="ms-knowledge-share-item" data-mk-share-id="${id}">
+        <div class="ms-knowledge-share-item-main">
+          <div class="ms-knowledge-share-item-title">${label}</div>
+          <div class="ms-knowledge-share-item-meta">${escapeHtml(bits.join(' · '))}</div>
+        </div>
+        <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-share-revoke="${id}">Revoke</button>
+      </article>`;
+    })
+    .join('');
+}
+
+function closeMkShareModal() {
+  const modal = document.getElementById('mkShareModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+let __mkShareCatalogCache = null;
+
+async function loadMkShareCatalog() {
+  if (__mkShareCatalogCache) return __mkShareCatalogCache;
+  if (!window.SarahLive?.fetchPersonalKnowledgeShareCatalog) {
+    return { sections: [], documents: [] };
+  }
+  const res = await window.SarahLive.fetchPersonalKnowledgeShareCatalog();
+  if (res.error) return { sections: [], documents: [] };
+  __mkShareCatalogCache = {
+    sections: res.sections || [],
+    documents: res.documents || [],
+  };
+  return __mkShareCatalogCache;
+}
+
+function renderMkShareCatalogPickers(catalog) {
+  const secHost = document.getElementById('mkShareSections');
+  const docHost = document.getElementById('mkShareDocuments');
+  if (secHost) {
+    const sections = catalog.sections || [];
+    secHost.innerHTML = sections.length
+      ? sections
+          .map(
+            (s) =>
+              `<label><input type="checkbox" data-mk-share-section="${escapeHtml(s.sectionKey)}" /> ${escapeHtml(s.label || s.sectionKey)}</label>`
+          )
+          .join('')
+      : '<p class="ms-knowledge-footnote">No shareable sections — add content and turn Sarah may use on.</p>';
+  }
+  if (docHost) {
+    const docs = catalog.documents || [];
+    docHost.innerHTML = docs.length
+      ? docs
+          .map(
+            (d) =>
+              `<label><input type="checkbox" data-mk-share-doc="${escapeHtml(d.docId)}" /> ${escapeHtml(d.fileName || d.docId)}</label>`
+          )
+          .join('')
+      : '<p class="ms-knowledge-footnote">No indexed documents yet — upload PDF or text first.</p>';
+  }
+}
+
+function mkShareUpdateSubmitState() {
+  const btn = document.getElementById('mkShareSubmit');
+  const companyId = document.getElementById('mkShareCompanyId');
+  if (!btn) return;
+  const hasCo = companyId && 'value' in companyId && String(companyId.value || '').trim();
+  const hasPick =
+    document.querySelector('[data-mk-share-section]:checked') || document.querySelector('[data-mk-share-doc]:checked');
+  btn.disabled = !(hasCo && hasPick);
+}
+
+async function openMkShareModal() {
+  const modal = document.getElementById('mkShareModal');
+  if (!modal) return;
+  __mkShareCatalogCache = null;
+  document.getElementById('mkShareCompanyId').value = '';
+  const sel = document.getElementById('mkShareOrgSelected');
+  if (sel) {
+    sel.hidden = true;
+    sel.textContent = '';
+  }
+  document.getElementById('mkShareOrgResults').innerHTML = '';
+  document.getElementById('mkShareOrgSearch').value = '';
+  document.getElementById('mkShareLabel').value = '';
+  const catalog = await loadMkShareCatalog();
+  renderMkShareCatalogPickers(catalog);
+  mkShareUpdateSubmitState();
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  document.getElementById('mkShareOrgSearch')?.focus();
+}
+
+async function mkShareSearchOrgs() {
+  const input = document.getElementById('mkShareOrgSearch');
+  const host = document.getElementById('mkShareOrgResults');
+  const q = input && 'value' in input ? String(input.value || '').trim() : '';
+  if (!host) return;
+  if (!q || q.length < 2) {
+    host.innerHTML = '<li class="ms-knowledge-footnote">Type at least 2 characters.</li>';
+    return;
+  }
+  if (!window.SarahLive?.fetchDiscoverCompanies) {
+    host.innerHTML = '<li class="ms-knowledge-footnote">Discover search unavailable offline.</li>';
+    return;
+  }
+  host.innerHTML = '<li class="ms-knowledge-footnote">Searching…</li>';
+  const res = await window.SarahLive.fetchDiscoverCompanies({ q, limit: 12 });
+  const companies = res.error ? [] : res.data?.companies || [];
+  if (!companies.length) {
+    host.innerHTML = '<li class="ms-knowledge-footnote">No listings — try Discover for the exact name.</li>';
+    return;
+  }
+  host.innerHTML = companies
+    .map((c) => {
+      const cid = escapeHtml(c.companyId || c.id || '');
+      const name = escapeHtml(c.displayName || c.name || cid);
+      return `<li><button type="button" data-mk-share-pick-org="${cid}">${name} <span class="ms-knowledge-upload-key">(${cid})</span></button></li>`;
+    })
+    .join('');
+}
+
+function bindMkShareUiOnce() {
+  if (window.__mkShareBound) return;
+  window.__mkShareBound = true;
+
+  document.getElementById('mkShareOpenBtn')?.addEventListener('click', () => {
+    void openMkShareModal();
+  });
+
+  document.getElementById('mkShareModal')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-share-close]')) {
+      e.preventDefault();
+      closeMkShareModal();
+    }
+    const pick = e.target.closest('[data-mk-share-pick-org]');
+    if (pick) {
+      const cid = pick.getAttribute('data-mk-share-pick-org');
+      const hidden = document.getElementById('mkShareCompanyId');
+      if (hidden) hidden.value = cid || '';
+      const sel = document.getElementById('mkShareOrgSelected');
+      if (sel) {
+        sel.hidden = false;
+        sel.textContent = `Selected: ${pick.textContent?.trim() || cid}`;
+      }
+      pick.closest('.ms-knowledge-share-org-pick')?.querySelectorAll('button').forEach((b) => b.classList.remove('is-selected'));
+      pick.classList.add('is-selected');
+      mkShareUpdateSubmitState();
+    }
+  });
+
+  document.getElementById('mkShareOrgSearchBtn')?.addEventListener('click', () => {
+    void mkShareSearchOrgs();
+  });
+  document.getElementById('mkShareOrgSearch')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void mkShareSearchOrgs();
+    }
+  });
+
+  document.getElementById('mkShareModal')?.addEventListener('change', (e) => {
+    if (e.target.matches('[data-mk-share-section],[data-mk-share-doc]')) mkShareUpdateSubmitState();
+  });
+
+  document.getElementById('mkSharesList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mk-share-revoke]');
+    if (!btn) return;
+    const shareId = btn.getAttribute('data-mk-share-revoke');
+      if (!shareId || !window.SarahLive?.revokePersonalKnowledgeShare) return;
+    if (!window.confirm('Revoke this share? Company Sarah will stop seeing scoped excerpts.')) return;
+    void (async () => {
+      const res = await window.SarahLive.revokePersonalKnowledgeShare(shareId);
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      __mkShareCatalogCache = null;
+      await refreshMkNetworkShares();
+      showProtoToast('Share revoked');
+    })();
+  });
+
+  document.getElementById('mkShareSubmit')?.addEventListener('click', () => {
+    void (async () => {
+      const companyId = String(document.getElementById('mkShareCompanyId')?.value || '').trim();
+      const sectionKeys = [...document.querySelectorAll('[data-mk-share-section]:checked')].map((el) =>
+        el.getAttribute('data-mk-share-section')
+      );
+      const docIds = [...document.querySelectorAll('[data-mk-share-doc]:checked')].map((el) => el.getAttribute('data-mk-share-doc'));
+      const ttlHours = Number(document.getElementById('mkShareTtl')?.value || 168);
+      const label = String(document.getElementById('mkShareLabel')?.value || '').trim();
+      if (!companyId) {
+        showProtoToast('Select an organisation');
+        return;
+      }
+      const res = await window.SarahLive.createPersonalKnowledgeShare({
+        companyId,
+        sectionKeys,
+        docIds,
+        ttlHours,
+        label,
+      });
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      closeMkShareModal();
+      await refreshMkNetworkShares();
+      showProtoToast('Share created — Company Sarah will see excerpts on network asks');
+    })();
+  });
+}
+
+async function mkDeleteServerDocument(docId) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.deletePersonalKnowledgeDocument) {
+    showProtoToast('Sign in to delete server documents');
+    return;
+  }
+  if (!window.confirm('Remove this file from My Knowledge on the server? This cannot be undone.')) return;
+  const res = await window.SarahLive.deletePersonalKnowledgeDocument(docId);
+  if (res.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  const list = loadMkUploadedFiles().filter((x) => x.serverDocId !== docId);
+  saveMkUploadedFiles(list);
+  showProtoToast('Document deleted');
+  await refreshMkDocumentLibrary({ silent: true });
+}
+
+async function mkRetryDocumentProcessing(docId) {
+  if (!personalSarahLiveActive() || !window.SarahLive?.retryPersonalKnowledgeDocumentProcessing) {
+    showProtoToast('Sign in to retry processing');
+    return;
+  }
+  showProtoToast('Retrying…');
+  const res = await window.SarahLive.retryPersonalKnowledgeDocumentProcessing(docId);
+  if (res.error) {
+    showProtoToast(res.error);
+    return;
+  }
+  showProtoToast('Processing restarted');
+  __mkPollTicks = 0;
+  await refreshMkDocumentLibrary({ silent: true });
+}
+
+function renderMkAskResults(bundle) {
+  const host = document.getElementById('mkAskResults');
+  if (!host) return;
+  if (!bundle || (!bundle.citations?.length && !bundle.sections?.length && !bundle.documents?.length)) {
+    host.hidden = false;
+    host.innerHTML = '<p class="ms-knowledge-footnote">No matches in your authorised knowledge.</p>';
+    return;
+  }
+  const hits = (bundle.citations || []).slice(0, 8);
+  host.hidden = false;
   host.innerHTML = `
-    <ul class="ms-knowledge-upload-list-inner" role="list">
-      ${items
-        .map((f) => {
-          const id = escapeHtml(f.id);
-          const catKey = f.linkedCategoryKey ? escapeHtml(f.linkedCategoryKey) : '';
-          const catLabel = f.linkedCategoryLabel ? escapeHtml(f.linkedCategoryLabel) : '';
-          const cat =
-            catKey && catLabel
-              ? `<span class="ms-knowledge-upload-meta">${catLabel} <span class="ms-knowledge-upload-key">(${catKey})</span></span>`
-              : '';
-          return `
-        <li class="ms-knowledge-upload-item" data-mk-upload-id="${id}">
-          <div class="ms-knowledge-upload-item-main">
-            <strong class="ms-knowledge-upload-name">${escapeHtml(f.name || 'Untitled')}</strong>
-            <span class="ms-knowledge-upload-meta">${escapeHtml(formatMkFileSize(f.size))} · ${escapeHtml(f.type || 'unknown type')}</span>
-            ${cat}
-          </div>
-          <button type="button" class="ms-knowledge-chip-btn ms-knowledge-chip-btn--danger" data-mk-upload-remove="${id}">Remove</button>
-        </li>`;
-        })
-        .join('')}
-    </ul>`;
+    ${hits
+      .map((c) => {
+        const label = escapeHtml(c.label || c.fileName || c.sectionKey || 'Source');
+        const snippet = escapeHtml(c.snippet || '');
+        return `<article class="ms-knowledge-ask-hit"><h4 class="ms-knowledge-ask-hit-title">${label}</h4><p class="ms-knowledge-ask-hit-snippet">${snippet}</p></article>`;
+      })
+      .join('')}
+    ${bundle.sourcesBlock ? `<p class="ms-knowledge-ask-sources">${escapeHtml(bundle.sourcesBlock)}</p>` : ''}`;
+}
+
+async function runMkAskSearch() {
+  const input = document.getElementById('mkAskInput');
+  const q = input && 'value' in input ? String(input.value || '').trim() : '';
+  if (!q) {
+    showProtoToast('Type something to search');
+    return;
+  }
+  if (!personalSarahLiveActive() || !window.SarahLive?.searchPersonalKnowledge) {
+    showProtoToast('Sign in to search My Knowledge');
+    return;
+  }
+  const host = document.getElementById('mkAskResults');
+  if (host) {
+    host.hidden = false;
+    host.innerHTML = '<p class="ms-knowledge-footnote">Searching…</p>';
+  }
+  const res = await window.SarahLive.searchPersonalKnowledge(q, { limit: 8 });
+  if (res.error) {
+    if (host) host.innerHTML = `<p class="ms-knowledge-footnote">${escapeHtml(res.error)}</p>`;
+    return;
+  }
+  renderMkAskResults(res.result);
+}
+
+function bindMkLibraryUiOnce() {
+  if (window.__mkLibraryBound) return;
+  window.__mkLibraryBound = true;
+
+  document.getElementById('mkAskBtn')?.addEventListener('click', () => {
+    void runMkAskSearch();
+  });
+  document.getElementById('mkAskInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void runMkAskSearch();
+    }
+  });
+
+  document.getElementById('mkDocPreviewModal')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-doc-preview-close]')) {
+      e.preventDefault();
+      closeMkDocPreviewModal();
+    }
+  });
 }
 
 function mkUploadCategoryOptionsHtml(selectedKey) {
@@ -10707,9 +15709,130 @@ function closeMkUploadModal() {
   modal.setAttribute('aria-hidden', 'true');
 }
 
+function closeMkCategoryPermsModal() {
+  const modal = document.getElementById('mkCategoryPermsModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+async function openMkCategoryPermissionsModal(categoryKey) {
+  const key = String(categoryKey || '').trim();
+  if (!key) return;
+  const cat = getMkCategoryEffective(key);
+  const modal = document.getElementById('mkCategoryPermsModal');
+  if (!modal) return;
+  document.getElementById('mkCategoryPermsKey').value = key;
+  const title = document.getElementById('mkCategoryPermsTitle');
+  if (title) title.textContent = cat?.label ? `${cat.label} — permissions` : 'Category permissions';
+  const lead = document.getElementById('mkCategoryPermsLead');
+  if (lead) {
+    lead.textContent = cat?.blurb
+      ? `${cat.blurb} Control whether Personal Sarah may read this when you chat.`
+      : 'Control whether Personal Sarah may read this category when you chat.';
+  }
+  let mayUse = cat?.sarahMayUse !== false;
+  let learn = cat?.learnFromConversations === true;
+  if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalKnowledgeSections) {
+    const res = await window.SarahLive.fetchPersonalKnowledgeSections();
+    const apiKey = mkApiSectionKey(key);
+    const sec = (res.sections || []).find((s) => s.sectionKey === apiKey);
+    if (sec) {
+      if (sec.sarahMayUse !== undefined) mayUse = Boolean(sec.sarahMayUse);
+      if (sec.learnFromConversations !== undefined) learn = Boolean(sec.learnFromConversations);
+    }
+  }
+  const mayInput = document.getElementById('mkCategoryPermsSarahUseInput');
+  const learnInput = document.getElementById('mkCategoryPermsLearnInput');
+  if (mayInput) mayInput.checked = mayUse;
+  if (learnInput) learnInput.checked = learn;
+  const status = document.getElementById('mkCategoryPermsStatus');
+  if (status) status.hidden = true;
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function bindMkCategoryPermsOnce() {
+  if (window.__mkCategoryPermsBound) return;
+  window.__mkCategoryPermsBound = true;
+
+  document.getElementById('mkCategoryPermsModal')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-perms-close]')) {
+      e.preventDefault();
+      closeMkCategoryPermsModal();
+    }
+  });
+
+  document.getElementById('mkCategoryPermsSave')?.addEventListener('click', async () => {
+    const key = String(document.getElementById('mkCategoryPermsKey')?.value || '').trim();
+    if (!key) return;
+    const mayUse = Boolean(document.getElementById('mkCategoryPermsSarahUseInput')?.checked);
+    const learn = Boolean(document.getElementById('mkCategoryPermsLearnInput')?.checked);
+    const perms = loadMkCategoryPerms();
+    perms[key] = { sarahMayUse: mayUse, learnFromConversations: learn };
+    saveMkCategoryPerms(perms);
+    const status = document.getElementById('mkCategoryPermsStatus');
+    const apiKey = mkApiSectionKey(key);
+
+    if (personalSarahLiveActive() && window.SarahLive?.patchPersonalKnowledgeSection) {
+      const res = await window.SarahLive.patchPersonalKnowledgeSection(apiKey, {
+        sarahMayUse: mayUse,
+        learnFromConversations: learn,
+      });
+      if (res?.error) {
+        if (status) {
+          status.hidden = false;
+          status.textContent = `Saved on this device; server sync failed: ${res.error}`;
+        }
+        showProtoToast('Permissions saved locally — sync failed');
+      } else {
+        if (status) status.hidden = true;
+        showProtoToast(mayUse ? 'Sarah may use this category' : 'Category hidden from Sarah');
+      }
+    } else {
+      showProtoToast('Permissions saved on this device — sign in to sync');
+    }
+
+    closeMkCategoryPermsModal();
+    const mk = window.SARAH_PROTOTYPE?.MOCK_MY_KNOWLEDGE;
+    if (mk?.categories) {
+      const input = document.getElementById('mkSearchInput');
+      const cats = mk.categories.map((c) => getMkCategoryEffective(c.key));
+      renderMkCategoryGrid(cats, input?.value || '');
+    }
+  });
+}
+
 function bindMkUploadUiOnce() {
   if (window.__mkUploadBound) return;
   window.__mkUploadBound = true;
+
+  document.getElementById('mkUploadList')?.addEventListener('change', async (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || !input.dataset.mkUploadSarahUse) return;
+    const localId = input.dataset.mkUploadSarahUse;
+    const docId = input.dataset.mkServerDoc;
+    const mayUse = input.checked;
+    const list = loadMkUploadedFiles();
+    const row = list.find((x) => x.id === localId);
+    if (row) {
+      row.sarahMayUse = mayUse;
+      saveMkUploadedFiles(list);
+    }
+    if (docId && personalSarahLiveActive() && window.SarahLive?.patchPersonalKnowledgeDocument) {
+      const res = await window.SarahLive.patchPersonalKnowledgeDocument(docId, { sarahMayUse: mayUse });
+      if (res?.error) {
+        showProtoToast(`Could not update server: ${res.error}`);
+        input.checked = !mayUse;
+        if (row) {
+          row.sarahMayUse = !mayUse;
+          saveMkUploadedFiles(list);
+        }
+        return;
+      }
+      showProtoToast(mayUse ? 'Sarah may use this file' : 'File hidden from Sarah');
+    }
+  });
 
   document.getElementById('mkUploadModal')?.addEventListener('click', (e) => {
     if (e.target.closest('[data-mk-upload-close]')) {
@@ -10722,7 +15845,7 @@ function bindMkUploadUiOnce() {
     document.getElementById('mkUploadInput')?.click();
   });
 
-  document.getElementById('mkUploadInput')?.addEventListener('change', (e) => {
+  document.getElementById('mkUploadInput')?.addEventListener('change', async (e) => {
     const input = e.target;
     if (!(input instanceof HTMLInputElement) || !input.files?.length) return;
     const select = document.getElementById('mkUploadCategory');
@@ -10733,7 +15856,66 @@ function bindMkUploadUiOnce() {
     const cat = rawKey ? (mk?.categories || []).find((c) => c.key === rawKey) : null;
     const list = loadMkUploadedFiles();
     const added = [];
-    Array.from(input.files).forEach((file) => {
+    const files = Array.from(input.files);
+    const supported = [];
+    const rejected = [];
+    for (const file of files) {
+      if (isMkUnsupportedUpload(file)) rejected.push(file.name);
+      else supported.push(file);
+    }
+    if (rejected.length) {
+      showProtoToast(
+        rejected.length === 1
+          ? `“${rejected[0]}” is a photo or image — Sarah cannot search those yet. Use PDF, Word, or text, or type the detail in a category.`
+          : `${rejected.length} image files skipped — use PDF, Word, or plain text for searchable uploads.`
+      );
+    }
+    if (!supported.length) {
+      input.value = '';
+      return;
+    }
+    const canServerUpload =
+      personalSarahLiveActive() && window.SarahLive?.uploadPersonalKnowledgeDocument;
+    if (canServerUpload) {
+      for (const file of supported) {
+        const res = await window.SarahLive.uploadPersonalKnowledgeDocument(file, {
+          sectionKey: rawKey ? mkApiSectionKey(rawKey) : '',
+          sarahMayUse: true,
+        });
+        list.push({
+          id: mkNewUploadId(),
+          name: file.name,
+          size: file.size,
+          type: file.type || 'application/octet-stream',
+          lastModified: file.lastModified || Date.now(),
+          addedAt: new Date().toISOString(),
+          linkedCategoryKey: rawKey || '',
+          linkedCategoryLabel: cat ? cat.label : '',
+          note,
+          serverDocId: res.document?.docId || null,
+          serverStatus: res.document?.status || (res.error ? 'failed' : 'pending'),
+          serverError: res.error || null,
+          sarahMayUse: res.document?.sarahMayUse !== false,
+        });
+        added.push(file.name);
+      }
+      saveMkUploadedFiles(list);
+      closeMkUploadModal();
+      input.value = '';
+      await refreshMkDocumentLibrary({ silent: true });
+      const anyFail = list.slice(-supported.length).some((x) => x.serverError);
+      if (anyFail) {
+        showProtoToast('Some files could not upload — check connection and try again.');
+      } else {
+        showProtoToast(
+          added.length === 1
+            ? `Uploaded “${added[0]}” to My Knowledge — Sarah can search it when indexing is ready.`
+            : `Uploaded ${added.length} files to My Knowledge.`
+        );
+      }
+      return;
+    }
+    supported.forEach((file) => {
       list.push({
         id: mkNewUploadId(),
         name: file.name,
@@ -10750,7 +15932,8 @@ function bindMkUploadUiOnce() {
     saveMkUploadedFiles(list);
     renderMkUploadedFilesList();
     closeMkUploadModal();
-    showProtoToast(added.length === 1 ? `Saved “${added[0]}” (metadata only)` : `Saved ${added.length} files (metadata only)`);
+    input.value = '';
+    showProtoToast(added.length === 1 ? `Saved “${added[0]}” locally — sign in to sync uploads` : `Saved ${added.length} files locally — sign in to sync`);
   });
 }
 
@@ -10794,15 +15977,18 @@ let __mkKnowledgeUiBound = false;
 function bindMyKnowledgePanelOnce() {
   if (__mkKnowledgeUiBound) return;
   __mkKnowledgeUiBound = true;
+  bindMkLibraryUiOnce();
 
   const onFilter = () => {
     const mk = window.SARAH_PROTOTYPE?.MOCK_MY_KNOWLEDGE;
     if (!mk?.categories) return;
     const input = document.getElementById('mkSearchInput');
-    renderMkCategoryGrid(mk.categories, input?.value || '');
+    const cats = mk.categories.map((c) => getMkCategoryEffective(c.key));
+    renderMkCategoryGrid(cats, input?.value || '');
   };
 
   document.getElementById('mkSearchInput')?.addEventListener('input', onFilter);
+  bindMkCategoryPermsOnce();
 
   document.getElementById('mkAreasNav')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-mk-area-jump]');
@@ -10813,6 +15999,24 @@ function bindMyKnowledgePanelOnce() {
   });
 
   document.getElementById('mkHomeRoot')?.addEventListener('click', (e) => {
+    const previewBtn = e.target.closest('[data-mk-doc-preview]');
+    if (previewBtn) {
+      const id = previewBtn.getAttribute('data-mk-doc-preview');
+      if (id) void openMkDocPreview(id);
+      return;
+    }
+    const retryBtn = e.target.closest('[data-mk-doc-retry]');
+    if (retryBtn) {
+      const id = retryBtn.getAttribute('data-mk-doc-retry');
+      if (id) void mkRetryDocumentProcessing(id);
+      return;
+    }
+    const deleteBtn = e.target.closest('[data-mk-doc-delete]');
+    if (deleteBtn) {
+      const id = deleteBtn.getAttribute('data-mk-doc-delete');
+      if (id) void mkDeleteServerDocument(id);
+      return;
+    }
     const rmUpload = e.target.closest('[data-mk-upload-remove]');
     if (rmUpload) {
       const id = rmUpload.getAttribute('data-mk-upload-remove');
@@ -10858,7 +16062,8 @@ function bindMyKnowledgePanelOnce() {
       return;
     }
     if (t.dataset.mkMock === 'cat-perms') {
-      showProtoToast('MK-06: category permissions');
+      const key = t.getAttribute('data-key');
+      if (key) void openMkCategoryPermissionsModal(key);
       return;
     }
     if (t.dataset.mkMock === 'memory-edit') {
@@ -10893,14 +16098,19 @@ function renderKnowledge(knowledgeCategory) {
   if (detailHost) detailHost.innerHTML = '';
 
   bindMyKnowledgePanelOnce();
+  bindMkShareUiOnce();
+  bindMk09SignoffOnce();
   bindMkUploadUiOnce();
   bindMkSuggestionModalOnce();
   renderMkKnowledgeAreas(mk.areas);
-  renderMkUploadedFilesList();
-  refreshMkUnderstandingAndActivity();
+  void refreshMkNetworkShares();
+  renderMk09SignoffProgress();
+  void refreshMkDocumentLibrary();
+  void refreshMkUnderstandingAndActivityAsync();
   const input = document.getElementById('mkSearchInput');
   if (input) input.value = '';
-  renderMkCategoryGrid(mk.categories, '');
+  const cats = mk.categories.map((c) => getMkCategoryEffective(c.key));
+  renderMkCategoryGrid(cats, '');
 }
 
 const MS_QUICK_ICONS = {
@@ -10922,6 +16132,71 @@ const MS_QUICK_ICONS = {
     '<svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V5a2 2 0 012-2h6l9 8-5 5-4-3-5 5-3-8z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 7h7M14 7v7" stroke="currentColor" stroke-width="1.5"/></svg>',
 };
 
+let sarahCallModulePromise = null;
+
+/** Resume SC-03 UAT: set true and redeploy Sarah — see docs/architecture/SARAH_CALL_RESUME.md */
+/** Production home Call entry stays off until UX sign-off. Local: `?sarahCallDev=1` or `localStorage.sarah_call_dev_ui=1`. */
+const SARAH_CALL_HOME_UI_ENABLED =
+  (typeof URLSearchParams !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('sarahCallDev') === '1') ||
+  (typeof localStorage !== 'undefined' && localStorage.getItem('sarah_call_dev_ui') === '1');
+
+function applySarahCallHomeUiVisibility() {
+  const show = SARAH_CALL_HOME_UI_ENABLED;
+  document.getElementById('personalChatCallBtn')?.classList.toggle('hidden', !show);
+  document.getElementById('msDrawerCalls')?.classList.toggle('hidden', !show);
+}
+
+function loadSarahCallModule() {
+  if (!sarahCallModulePromise) sarahCallModulePromise = import('./sarah-call.mjs');
+  return sarahCallModulePromise;
+}
+
+const sarahCallHooks = () => ({
+  toast: showProtoToast,
+  fetchConfig: () => window.SarahLive?.fetchSarahCallConfig?.(),
+  startCall: (body) => window.SarahLive?.startSarahCall?.(body),
+  heartbeatCall: (id) => window.SarahLive?.heartbeatSarahCall?.(id),
+  endCall: (id, body) => window.SarahLive?.endSarahCallSession?.(id, body),
+  fetchHistory: () => window.SarahLive?.fetchSarahCallHistory?.(),
+  fetchCall: (id) => window.SarahLive?.fetchSarahCallDetail?.(id),
+  openPersonalChat: (sessionId) => {
+    if (sessionId) void openPersonalSarahThread(sessionId);
+    else goToMySarahHome('');
+  },
+  openCompanyChat: (companyId) => openCompanySarahChat(companyId),
+});
+
+async function bindSarahCallUi() {
+  applySarahCallHomeUiVisibility();
+  if (!SARAH_CALL_HOME_UI_ENABLED) return;
+  const mod = await loadSarahCallModule();
+  if (!window.__sarahCallBound) {
+    window.__sarahCallBound = true;
+    document.getElementById('personalChatCallBtn')?.addEventListener('click', () => {
+      void mod.openSarahCallPreflight({ scope: 'personal' });
+    });
+    document.getElementById('scCallCompanyBtn')?.addEventListener('click', () => {
+      const ctx = getActiveThreadContext();
+      if (ctx.kind === 'personal') return;
+      void mod.openSarahCallPreflight({
+        scope: 'company',
+        companyId: ctx.companyId,
+        companyName: ctx.name,
+      });
+    });
+    document.getElementById('msDrawerCalls')?.addEventListener('click', () => {
+      closeMsDrawer();
+      void mod.openSarahCallsHub();
+    });
+    await mod.initSarahCall(sarahCallHooks());
+    return;
+  }
+  if (personalSarahLiveActive()) {
+    await mod.refreshSarahCallConfig?.();
+  }
+}
+
 function bindMySarahInteractions() {
   if (window.__msBound) return;
   window.__msBound = true;
@@ -10929,6 +16204,15 @@ function bindMySarahInteractions() {
   document.getElementById('msStartWorkTask')?.addEventListener('click', () => startNewWorkThread());
 
   document.getElementById('msDrawerOpen')?.addEventListener('click', () => openMsDrawer());
+  document.getElementById('msHomeSarahLearningCard')?.addEventListener('click', () => {
+    setMySarahPanel('learning');
+  });
+  document.querySelectorAll('[data-home-tasks-surface]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openSarahTasksFromHome(btn.getAttribute('data-home-tasks-surface'));
+    });
+  });
   document.getElementById('msSubmoduleBack')?.addEventListener('click', () => goToMySarahHome());
   document.getElementById('msDrawerClose')?.addEventListener('click', () => closeMsDrawer());
   document.getElementById('msDrawerBackdrop')?.addEventListener('click', () => closeMsDrawer());
@@ -10962,8 +16246,8 @@ function bindMySarahInteractions() {
       const panel = document.querySelector('.my-sarah-view')?.dataset.msPanel || 'home';
       if (mode === 'work') {
         setMsHomeCardMode('work');
-        if (panel !== 'tasks') showWorkTasksHub('');
-        else syncMsSegment('tasks');
+        if (panel !== 'tasks') openSarahTasksChooser();
+        else syncSarahTasksViewUi();
         return;
       }
       setMsHomeCardMode('chat');
@@ -10990,6 +16274,8 @@ function bindMySarahInteractions() {
       goToMySarahWork(workPrompt.getAttribute('data-ms-work-prompt') || '');
     }
   });
+  void bindSarahCallUi();
+  void ensureSdpWritingUiLoaded();
 }
 
 function renderMySarahHistoryFromThreads() {
@@ -10997,7 +16283,7 @@ function renderMySarahHistoryFromThreads() {
   if (!historyHost || personalSarahUsesMockThreads()) return;
   const msPanel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
   if (msPanel === 'tasks') return;
-  const threads = listPersonalThreads().slice(0, 8);
+  const threads = listPersonalThreads({ chatOnly: true }).slice(0, 8);
   if (!threads.length) {
     historyHost.innerHTML = '<p class="ms-thread-empty" style="padding:8px 12px">No chats yet — start a conversation below.</p>';
     return;
@@ -11033,12 +16319,18 @@ function renderMsDrawerRecents() {
     host.innerHTML = '<p class="ms-thread-empty" style="padding:8px 12px">Loading conversations…</p>';
     return;
   }
-  const threads = listPersonalThreads();
+  const panel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
+  const threads = listPersonalThreads({
+    chatOnly: panel !== 'tasks',
+    workOnly: panel === 'tasks',
+  });
   const rt = getSarahRuntime();
   const activeId = rt.activeThreadId || '';
   if (!threads.length) {
     host.innerHTML =
-      '<p class="ms-thread-empty" style="padding:8px 12px">No chats yet — tap <strong>New chat</strong> or send a message from Home.</p>';
+      panel === 'tasks'
+        ? '<p class="ms-thread-empty" style="padding:8px 12px">No work threads yet — tap <strong>New work item</strong>.</p>'
+        : '<p class="ms-thread-empty" style="padding:8px 12px">No chats yet — tap <strong>New chat</strong> or send a message from Home.</p>';
     return;
   }
   host.innerHTML = threads
@@ -11489,7 +16781,28 @@ const SARAH_TIER_SKU = {
   plus: 'rs02.sarah.plus.zar.monthly',
   premium: 'rs02.sarah.premium.zar.monthly',
   ultimate: 'rs02.sarah.ultimate.zar.monthly',
+  professional: 'rs02.sarah.professional.zar.monthly',
+  power: 'rs02.sarah.power.zar.monthly',
+  flex: 'rs02.sarah.flex.zar.monthly',
 };
+
+const SARAH_TIER_RANK = {
+  free: 0,
+  plus: 1,
+  premium: 2,
+  ultimate: 3,
+  professional: 4,
+  power: 5,
+  flex: 6,
+};
+
+function sarahTierRankFromSku(skuId) {
+  const id = String(skuId || '').toLowerCase();
+  for (const [tier, rank] of Object.entries(SARAH_TIER_RANK)) {
+    if (id.includes(`.${tier}.`)) return rank;
+  }
+  return 0;
+}
 
 const SARAH_DEFAULT_TOPUP_SKU = 'rs06.credits.consumer.500.zar';
 
@@ -11565,6 +16878,12 @@ function parseHomeCardPayload(raw) {
 
 function selectHomeCardsForGrid(primary, extra, prefs, mode) {
   const dismissed = new Set((prefs?.dismissed || []).map(String));
+  if (primary?.length >= HOME_CARD_GRID_SIZE) {
+    const fixed = primary
+      .filter((c) => c?.id && !dismissed.has(c.id))
+      .slice(0, HOME_CARD_GRID_SIZE);
+    if (fixed.length >= HOME_CARD_GRID_SIZE) return fixed;
+  }
   const pool = [...(primary || []), ...(extra || []), ...MOCK_MY_SARAH_QUICK, ...MOCK_MY_SARAH_QUICK_EXTRA];
   const seen = new Set();
   const out = [];
@@ -11582,6 +16901,8 @@ function selectHomeCardsForGrid(primary, extra, prefs, mode) {
 
 async function activateSarahHomeCard(card) {
   const action = card?.action;
+  if (bindSarahHomeCardAction(card)) return;
+
   const work = msHomeCardMode() === 'work';
   const message = homeCardLaunchMessage(card);
 
@@ -11686,14 +17007,65 @@ function dismissSarahHomeCard(cardId) {
   void renderSarahHomeIntelligence();
 }
 
+const SARAH_HOME_CARDS_CACHE_KEY = 'sarah.home.cardsCache.v1';
+
+function readSarahHomeCardsCache(mode) {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(SARAH_HOME_CARDS_CACHE_KEY) || '{}');
+    return raw[mode === 'work' ? 'work' : 'chat'] || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSarahHomeCardsCache(mode, payload) {
+  try {
+    const key = mode === 'work' ? 'work' : 'chat';
+    const raw = JSON.parse(sessionStorage.getItem(SARAH_HOME_CARDS_CACHE_KEY) || '{}');
+    raw[key] = {
+      cards: payload.cards || [],
+      moreCards: payload.moreCards || [],
+      greeting: payload.greeting || null,
+      cachedAt: Date.now(),
+    };
+    sessionStorage.setItem(SARAH_HOME_CARDS_CACHE_KEY, JSON.stringify(raw));
+  } catch {
+    /* ignore */
+  }
+}
+
+function paintSarahHomeQuickGrid(quickHost, cards, { showDismiss = true } = {}) {
+  if (!quickHost) return;
+  quickHost.innerHTML = (cards || [])
+    .slice(0, HOME_CARD_GRID_SIZE)
+    .map((q) => renderHomeCardMarkup(q, { showDismiss }))
+    .join('');
+  bindHomeCardClicks(quickHost);
+}
+
+function normalizeHomeCardDisplayLines(lines, { maxLines = 4 } = {}) {
+  const cap = Math.max(1, Math.min(Number(maxLines) || 4, 4));
+  const raw = Array.isArray(lines) ? lines : [];
+  const trimmed = raw
+    .map((line) => {
+      const t = String(line || '').replace(/\s+/g, ' ').trim();
+      if (!t) return '';
+      if (t.length <= 54) return t;
+      const slice = t.slice(0, 54);
+      const cutAt = slice.lastIndexOf(' ');
+      return `${cutAt > 26 ? slice.slice(0, cutAt) : slice}…`;
+    })
+    .filter(Boolean)
+    .slice(0, cap);
+  return trimmed.length ? trimmed : ['Tap to open'];
+}
+
 function renderHomeCardMarkup(q, { showDismiss = false } = {}) {
-  const statements = Array.isArray(q.lines)
-    ? q.lines
-    : Array.isArray(q.statements)
-      ? q.statements
-      : q.subtitle
-        ? [q.subtitle]
-        : [];
+  const homeLineCap = q.id === 'home_panel_news' ? 2 : 4;
+  const statements = normalizeHomeCardDisplayLines(
+    Array.isArray(q.lines) ? q.lines : Array.isArray(q.statements) ? q.statements : q.subtitle ? [q.subtitle] : [],
+    { maxLines: homeLineCap }
+  );
   const statementLines = statements.map((line) => `<li class="ms-quick-sub">${escapeHtml(line)}</li>`).join('');
   const reason = q.reason ? `<p class="ms-quick-reason">${escapeHtml(q.reason)}</p>` : '';
   const prompt = q.prompt || '';
@@ -11737,9 +17109,6 @@ async function renderSarahHomeIntelligence() {
   const greetingEl = document.querySelector('.ms-greeting-bubble');
   if (!quickHost) return;
 
-  let cards = MOCK_MY_SARAH_QUICK;
-  let moreCards = [];
-  let greeting = null;
   const mode = msHomeCardMode();
   const live = personalSarahLiveActive() && window.SarahLive?.fetchSarahHomeCards;
 
@@ -11747,32 +17116,43 @@ async function renderSarahHomeIntelligence() {
   const prefs = readLocalSarahHomePrefs();
   if (staticBox) staticBox.checked = Boolean(prefs.staticHome);
 
-  if (live) {
-    const res = await window.SarahLive.fetchSarahHomeCards(mode);
-    if (!res.error) {
-      moreCards = res.moreCards || [];
-      greeting = res.greeting;
-      cards = selectHomeCardsForGrid(res.cards || [], moreCards, prefs, mode);
-    }
-  } else {
-    cards = selectHomeCardsForGrid(MOCK_MY_SARAH_QUICK, MOCK_MY_SARAH_QUICK_EXTRA, prefs, mode);
-  }
+  const cached = live ? readSarahHomeCardsCache(mode) : null;
+  let moreCards = cached?.moreCards || [];
+  let cards = selectHomeCardsForGrid(
+    cached?.cards?.length ? cached.cards : MOCK_MY_SARAH_QUICK,
+    cached?.cards?.length ? moreCards : MOCK_MY_SARAH_QUICK_EXTRA,
+    prefs,
+    mode
+  );
 
   const liveProfile = window.SarahLive?.getConsumerProfile?.();
   const greetName = consumerDisplayFirstName(liveProfile) || MOCK_USER.name;
 
-  if (greetingEl) greetingEl.textContent = sarahHomeGreetingText(greetName);
+  if (greetingEl) {
+    greetingEl.textContent = sarahHomeGreetingText(greetName);
+  }
 
-  quickHost.innerHTML = cards
-    .slice(0, HOME_CARD_GRID_SIZE)
-    .map((q) => renderHomeCardMarkup(q, { showDismiss: true }))
-    .join('');
-  bindHomeCardClicks(quickHost);
+  paintSarahHomeQuickGrid(quickHost, cards, { showDismiss: Boolean(live) });
 
   if (moreHost) {
     moreHost.classList.add('hidden');
     moreHost.innerHTML = '';
   }
+
+  if (!live) {
+    return;
+  }
+
+  const res = await window.SarahLive.fetchSarahHomeCards(mode);
+  if (res.error) return;
+
+  writeSarahHomeCardsCache(mode, res);
+  moreCards = res.moreCards || [];
+  cards = selectHomeCardsForGrid(res.cards || [], moreCards, prefs, mode);
+  if (greetingEl) {
+    greetingEl.textContent = res.greeting || sarahHomeGreetingText(greetName);
+  }
+  paintSarahHomeQuickGrid(quickHost, cards, { showDismiss: true });
 }
 
 if (!window.__sarahHomeStaticBound) {
@@ -11800,10 +17180,83 @@ const SARAH_MONTHLY_CREDITS_BY_TIER_ID = {
   plus: 2800,
   premium: 5500,
   ultimate: 11000,
+  professional: 20_000,
+  power: 36_000,
+  flex: 500_000,
 };
+
+/** Capacity display for Professional / Power / Flex tier cards. Token guide ≈ planning estimate, not a hard cap. */
+const SARAH_TIER_PROPOSED_CAPACITY = {
+  professional: {
+    monthlyCredits: 20_000,
+    dailyCreditSoftCap: 2_400,
+    monthlyTokenGuide: 80_000_000,
+    researchLabel: 'Standard & deep research budgets',
+  },
+  power: {
+    monthlyCredits: 36_000,
+    dailyCreditSoftCap: 3_200,
+    monthlyTokenGuide: 140_000_000,
+    researchLabel: 'Highest research & task execution limits',
+  },
+  flex: {
+    monthlyCredits: null,
+    monthlyTokenGuide: null,
+    billingLabel: 'Metered tokens, searches & tools — no monthly credit pool',
+  },
+};
+
+function formatSarahTokenGuide(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  if (v >= 1_000_000_000) return `~${(v / 1_000_000_000).toFixed(1)}B tokens/mo guide`;
+  if (v >= 1_000_000) return `~${Math.round(v / 1_000_000)}M tokens/mo guide`;
+  if (v >= 1_000) return `~${Math.round(v / 1_000)}k tokens/mo guide`;
+  return `~${v.toLocaleString('en-ZA')} tokens/mo guide`;
+}
+
+function buildTierCapacityFeatureLis(tier) {
+  const cap = SARAH_TIER_PROPOSED_CAPACITY[tier.id];
+  if (!cap && tier.id === 'flex') return tier.featureBullets || [];
+  if (tier.id === 'flex' && cap) {
+    return [cap.billingLabel, ...(tier.featureBullets || [])];
+  }
+  if (!cap) return null;
+  const lines = [
+    `${formatSarahCredits(cap.monthlyCredits)} AI credits / month`,
+    formatSarahTokenGuide(cap.monthlyTokenGuide),
+    `Daily credit soft cap ${formatSarahCredits(cap.dailyCreditSoftCap)}`,
+    cap.researchLabel,
+  ].filter(Boolean);
+  return [...lines, ...(tier.featureBullets || [])];
+}
+
+function isSarahFlexPlan(tierId, skuId) {
+  return tierId === 'flex' || String(skuId || '').toLowerCase().includes('.flex.');
+}
+
+/** Repair quota when API build predates Flex catalogue (Free-tier 250 fallback). */
+function normalizeSarahPlanUsageSnapshot(snap, tierId, skuId) {
+  if (!snap || !isSarahFlexPlan(tierId, skuId)) return snap;
+  const flexPool = SARAH_MONTHLY_CREDITS_BY_TIER_ID.flex;
+  const allowance = Number(snap.monthlyAllowance);
+  if (!Number.isFinite(allowance) || allowance < 10_000) {
+    const used = Number(snap.monthlyUsed) || 0;
+    const topUp = Number(snap.topUp) || 0;
+    snap.monthlyAllowance = flexPool;
+    snap.monthlyRemaining = Math.max(0, flexPool - used);
+    snap.availableCredits = snap.monthlyRemaining + topUp;
+    snap.usagePercent = flexPool > 0 ? Math.min(100, Math.round((used / flexPool) * 100)) : 0;
+  }
+  snap.flexUsageBilling = true;
+  return snap;
+}
 
 function tierIdFromSkuId(skuId) {
   const id = String(skuId || '');
+  if (id.includes('.flex.')) return 'flex';
+  if (id.includes('.power.')) return 'power';
+  if (id.includes('.professional.')) return 'professional';
   if (id.includes('.ultimate.')) return 'ultimate';
   if (id.includes('.premium.')) return 'premium';
   if (id.includes('.plus.')) return 'plus';
@@ -11814,6 +17267,45 @@ function formatSarahCredits(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '—';
   return n >= 1000 ? n.toLocaleString('en-ZA') : String(Math.round(n * 10) / 10);
+}
+
+function formatSarahCreditUsageDetail(ev = {}, usageTurn = null) {
+  const sum = ev.usageSummary || usageTurn || null;
+  if (!sum) return '';
+  const inTok = Number(sum.inputTokens);
+  const outTok = Number(sum.outputTokens);
+  const tokenBits = [];
+  if (Number.isFinite(inTok) && inTok > 0) tokenBits.push(`${inTok.toLocaleString('en-ZA')} in`);
+  if (Number.isFinite(outTok) && outTok > 0) tokenBits.push(`${outTok.toLocaleString('en-ZA')} out`);
+  const tokenStr = tokenBits.length ? `${tokenBits.join(' · ')} tokens` : '';
+  const display = [];
+  if (tokenStr) display.push(tokenStr);
+  if (Number.isFinite(Number(sum.modelCalls)) && sum.modelCalls > 0) {
+    display.push(`${sum.modelCalls} model call${sum.modelCalls === 1 ? '' : 's'}`);
+  }
+  const searches = Number(sum.searchCalls);
+  if (Number.isFinite(searches) && searches > 0) {
+    const hit = Number(sum.searchCallsCacheHit) || 0;
+    display.push(
+      hit > 0 ? `${searches} searches (${hit} cached)` : `${searches} search${searches === 1 ? '' : 'es'}`
+    );
+  }
+  const pages = Number(sum.pageExtractions);
+  if (Number.isFinite(pages) && pages > 0) {
+    display.push(`${pages} page read${pages === 1 ? '' : 's'}`);
+  }
+  const tools = Number(sum.toolRounds);
+  if (Number.isFinite(tools) && tools > 0) {
+    display.push(`${tools} tool round${tools === 1 ? '' : 's'}`);
+  }
+  if (sum.researchDepth && String(sum.researchDepth) !== 'light') {
+    display.push(`${sum.researchDepth} research`);
+  }
+  const routing = sum.modelRouting || sum.modelTier;
+  if (routing && routing !== 'premium' && routing !== 'default') {
+    display.push(String(routing).replace(/_/g, ' '));
+  }
+  return display.join(' · ');
 }
 
 const SARAH_USAGE_ARCHETYPE_LABELS = {
@@ -11834,19 +17326,90 @@ function labelSarahUsageEvent(ev = {}) {
   return archetype || 'AI activity';
 }
 
+const SARAH_USAGE_SURFACE_FILTERS = ['all', 'chat', 'work', 'voice', 'research', 'documents'];
+
 function sarahUsageEventSurfaceKind(ev = {}) {
   const archetype = String(ev.archetype || '').trim().toUpperCase();
+  if (archetype.startsWith('DOC')) return 'documents';
   if (archetype.startsWith('WORK')) return 'work';
   const surface = String(ev.surface || '').toLowerCase();
+  const interaction = String(ev.interaction || '').toLowerCase();
   if (surface.includes('work')) return 'work';
+  if (surface.includes('voice') || surface.includes('tts') || surface.includes('listen')) return 'voice';
+  if (
+    surface.includes('research') ||
+    surface.includes('openweb') ||
+    surface.includes('open_web') ||
+    interaction.includes('searchopenweb') ||
+    interaction.includes('readopenweb')
+  ) {
+    return 'research';
+  }
+  if (surface.includes('document') || surface.includes('sdp') || surface.includes('deliverable')) return 'documents';
   return 'chat';
 }
 
 function filterSarahUsageEvents(rows, filter = 'all') {
   const list = Array.isArray(rows) ? rows : [];
-  if (filter === 'work') return list.filter((ev) => sarahUsageEventSurfaceKind(ev) === 'work');
-  if (filter === 'chat') return list.filter((ev) => sarahUsageEventSurfaceKind(ev) === 'chat');
-  return list;
+  if (filter === 'all') return list;
+  return list.filter((ev) => sarahUsageEventSurfaceKind(ev) === filter);
+}
+
+function sarahUsageEnforcementLive(snap = {}) {
+  return snap.enforcementMode === 'enforce' || snap.meteringMode === 'enforce';
+}
+
+function buildSarahBillingLeadText(snap = {}) {
+  const base = 'Your plan, monthly AI credits, and upgrades.';
+  if (!snap.live) return `${base} Sign in to see live usage for this billing period.`;
+  if (sarahUsageEnforcementLive(snap)) {
+    return `${base} Usage limits are enforced — Sarah pauses when your plan allowance and top-ups are used up.`;
+  }
+  if (snap.meteringMode === 'shadow') {
+    return `${base} Usage is recorded in preview mode; limits are not enforced yet.`;
+  }
+  return `${base} Live usage for this billing period.`;
+}
+
+function updateSarahBillingPanelLead(snap) {
+  const el = document.getElementById('msBillingLead');
+  if (el) el.textContent = buildSarahBillingLeadText(snap);
+}
+
+function sarahUsageMeteringBadgeLabel(snap = {}) {
+  if (sarahUsageEnforcementLive(snap)) return { text: 'Live enforcement', mod: 'is-enforce' };
+  if (snap.meteringMode === 'shadow') return { text: 'Preview metering', mod: 'is-preview' };
+  return { text: 'Metered usage', mod: '' };
+}
+
+function sarahUsageAvailableCredits(snap = {}) {
+  if (snap.live && Number.isFinite(Number(snap.availableCredits))) return Number(snap.availableCredits);
+  return (Number(snap.monthlyRemaining) || 0) + (Number(snap.topUp) || 0);
+}
+
+function sarahUsageEmptyActivityCopy(filter = 'all') {
+  const map = {
+    work: 'No Sarah Work credit usage this period yet.',
+    chat: 'No chat credit usage this period yet.',
+    voice: 'No voice or Listen credit usage this period yet.',
+    research: 'No web research credit usage this period yet.',
+    documents: 'No document credit usage this period yet.',
+  };
+  return map[filter] || 'No credit usage recorded this period yet. Chat with Sarah to see activity here.';
+}
+
+function buildSarahUsageCreditsGuideMarkup() {
+  return `<details class="sarah-plan-usage-guide">
+    <summary class="sarah-plan-usage-guide-summary">What uses credits?</summary>
+    <ul class="sarah-plan-usage-guide-list">
+      <li><span class="sarah-plan-usage-guide-term">Chat</span> — messages and tools in Personal Sarah</li>
+      <li><span class="sarah-plan-usage-guide-term">Voice</span> — Listen playback and voice features</li>
+      <li><span class="sarah-plan-usage-guide-term">Sarah Work</span> — multi-step tasks and submissions</li>
+      <li><span class="sarah-plan-usage-guide-term">Web research</span> — open-web search and page reads</li>
+      <li><span class="sarah-plan-usage-guide-term">Documents</span> — Document Studio drafts and PDFs</li>
+    </ul>
+    <p class="sarah-plan-usage-meta">Each debit shows credits plus a breakdown (input/output tokens, searches, page reads, and tool rounds) when the server has recorded them for that turn.</p>
+  </details>`;
 }
 
 function formatSarahUsageWhen(iso) {
@@ -11873,24 +17436,23 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
           <p class="sarah-plan-usage-meta">Sign in to see credit usage for this billing period.</p>
         </section>`;
   }
+  const filterBtn = (id, label) =>
+    `<button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === id ? ' is-active' : ''}" data-sarah-usage-filter="${id}">${label}</button>`;
   const filterBar = compact
     ? ''
     : `<div class="sarah-usage-surface-filter" role="tablist" aria-label="Filter activity">
-        <button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === 'all' ? ' is-active' : ''}" data-sarah-usage-filter="all">All</button>
-        <button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === 'chat' ? ' is-active' : ''}" data-sarah-usage-filter="chat">Chat</button>
-        <button type="button" class="ms-link-btn sarah-usage-filter-btn${surfaceFilter === 'work' ? ' is-active' : ''}" data-sarah-usage-filter="work">Sarah Work</button>
+        ${filterBtn('all', 'All')}
+        ${filterBtn('chat', 'Chat')}
+        ${filterBtn('work', 'Work')}
+        ${filterBtn('voice', 'Voice')}
+        ${filterBtn('research', 'Research')}
+        ${filterBtn('documents', 'Docs')}
       </div>`;
   if (!rows.length) {
     return `<section class="sarah-plan-usage-history" aria-labelledby="sarahUsageHistoryTitle">
       <h3 class="sarah-plan-usage-history-title" id="sarahUsageHistoryTitle">Recent activity</h3>
       ${filterBar}
-      <p class="sarah-plan-usage-meta">${
-        surfaceFilter === 'work'
-          ? 'No Sarah Work credit usage this period yet.'
-          : surfaceFilter === 'chat'
-            ? 'No chat credit usage this period yet.'
-            : 'No credit usage recorded this period yet. Chat with Sarah to see activity here.'
-      }</p>
+      <p class="sarah-plan-usage-meta">${escapeHtml(sarahUsageEmptyActivityCopy(surfaceFilter))}</p>
     </section>`;
   }
   const list = rows
@@ -11900,6 +17462,7 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
       const when = formatSarahUsageWhen(ev.at);
       const preview = ev.messagePreview ? String(ev.messagePreview).trim() : '';
       const openLabel = sarahUsageEventSurfaceKind(ev) === 'work' ? 'Open task' : 'Open chat';
+      const usageDetail = formatSarahCreditUsageDetail(ev);
       const sessionBtn =
         ev.sessionId && !compact
           ? `<button type="button" class="ms-link-btn sarah-usage-open-thread" data-session-id="${escapeHtml(String(ev.sessionId))}">${escapeHtml(openLabel)}</button>`
@@ -11908,10 +17471,13 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
         <span class="sarah-plan-usage-history-main">
           <span class="sarah-plan-usage-history-label">${escapeHtml(label)}</span>
           ${preview ? `<span class="sarah-plan-usage-history-preview">${escapeHtml(preview)}</span>` : ''}
+          ${usageDetail ? `<span class="sarah-plan-usage-meta sarah-plan-usage-history-detail">${escapeHtml(usageDetail)}</span>` : ''}
           <span class="sarah-plan-usage-history-when">${escapeHtml(when)}</span>
         </span>
-        <span class="sarah-plan-usage-history-credits">−${escapeHtml(credits)}</span>
-        ${sessionBtn}
+        <span class="sarah-plan-usage-history-aside">
+          <span class="sarah-plan-usage-history-credits">−${escapeHtml(credits)}</span>
+          ${sessionBtn}
+        </span>
       </li>`;
     })
     .join('');
@@ -11927,10 +17493,35 @@ function buildSarahPlanUsageHistoryMarkup(snap, { limit = 10, compact = false, s
   </section>`;
 }
 
+async function syncSarahPlanLabels() {
+  const snap = await fetchSarahPlanUsageSnapshot();
+  const label = snap.tierName || 'Sarah Free';
+  document.querySelectorAll('[data-sarah-plan-label], .ms-drawer-user-plan').forEach((el) => {
+    el.textContent = label;
+  });
+  if (snap.tierId) {
+    MOCK_SARAH_BILLING_TIERS.forEach((t) => {
+      t.current = t.id === snap.tierId;
+    });
+  }
+  return snap;
+}
+
 async function fetchSarahPlanUsageSnapshot() {
   let tierName = currentBillingTier().name;
   let tierId = currentBillingTier().id;
   let skuId = SARAH_TIER_SKU[tierId] || SARAH_TIER_SKU.free;
+
+  if (personalSarahLiveActive() && window.SarahLive?.fetchMySubscription) {
+    const subRes = await window.SarahLive.fetchMySubscription();
+    const liveSku = subRes?.subscription?.skuId || subRes?.entitlement?.skuId;
+    if (liveSku) {
+      skuId = liveSku;
+      tierId = tierIdFromSkuId(liveSku);
+      const tier = MOCK_SARAH_BILLING_TIERS.find((t) => t.id === tierId);
+      if (tier?.name) tierName = tier.name;
+    }
+  }
 
   if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalQuota) {
     const res = await window.SarahLive.fetchPersonalQuota();
@@ -11943,25 +17534,30 @@ async function fetchSarahPlanUsageSnapshot() {
         const tier = MOCK_SARAH_BILLING_TIERS.find((t) => t.id === tierId);
         if (tier?.name) tierName = tier.name;
       }
-      return {
-        live: true,
-        tierName,
+      return normalizeSarahPlanUsageSnapshot(
+        {
+          live: true,
+          tierName,
+          tierId,
+          meteringMode: cs.meteringMode || q.meteringMode || cs.enforcementMode || 'shadow',
+          enforcementMode: cs.enforcementMode || q.enforcementMode || 'shadow',
+          monthlyAllowance: Number(cs.monthlyAllowanceCredits ?? q.monthlyAllowanceCredits),
+          monthlyUsed: Number(cs.monthlyUsedCredits ?? q.monthlyUsedCredits),
+          monthlyRemaining: Number(cs.monthlyRemainingCredits ?? q.monthlyRemainingCredits),
+          topUp: Number(cs.topUpBalanceCredits ?? q.topUpBalanceCredits ?? 0),
+          usagePercent: Number(cs.usagePercent ?? q.usagePercent ?? 0),
+          periodKey: String(cs.periodKey || q.periodKey || ''),
+          wouldBlock: Boolean(cs.wouldBlockAtEnforce),
+          renewalDate: cs.renewalDate || cs.periodEnd || q.periodEnd || null,
+          recentUsage: Array.isArray(cs.recentUsage) ? cs.recentUsage : [],
+          usageAlert: cs.usageAlert || q.usageAlert || null,
+          creditsBlocked: Boolean(cs.creditsBlocked ?? q.creditsBlocked),
+          availableCredits: Number(cs.availableCredits ?? q.availableCredits),
+          flexUsageBilling: Boolean(cs.flexUsageBilling ?? q.flexUsageBilling),
+        },
         tierId,
-        meteringMode: cs.meteringMode || q.meteringMode || cs.enforcementMode || 'shadow',
-        enforcementMode: cs.enforcementMode || q.enforcementMode || 'shadow',
-        monthlyAllowance: Number(cs.monthlyAllowanceCredits ?? q.monthlyAllowanceCredits),
-        monthlyUsed: Number(cs.monthlyUsedCredits ?? q.monthlyUsedCredits),
-        monthlyRemaining: Number(cs.monthlyRemainingCredits ?? q.monthlyRemainingCredits),
-        topUp: Number(cs.topUpBalanceCredits ?? q.topUpBalanceCredits ?? 0),
-        usagePercent: Number(cs.usagePercent ?? q.usagePercent ?? 0),
-        periodKey: String(cs.periodKey || q.periodKey || ''),
-        wouldBlock: Boolean(cs.wouldBlockAtEnforce),
-        renewalDate: cs.renewalDate || cs.periodEnd || q.periodEnd || null,
-        recentUsage: Array.isArray(cs.recentUsage) ? cs.recentUsage : [],
-        usageAlert: cs.usageAlert || q.usageAlert || null,
-        creditsBlocked: Boolean(cs.creditsBlocked ?? q.creditsBlocked),
-        availableCredits: Number(cs.availableCredits ?? q.availableCredits),
-      };
+        skuId
+      );
     }
   }
 
@@ -11992,8 +17588,17 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       ? ` Renews ${new Date(snap.renewalDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}.`
       : '';
   const periodLabel = snap.periodKey ? snap.periodKey.replace(/^(month_|period_)/, '').replace('_', ' → ') : 'This period';
+  const badge = sarahUsageMeteringBadgeLabel(snap);
+  const available = sarahUsageAvailableCredits(snap);
+  const flexPlan = Boolean(snap.flexUsageBilling);
+  const heroValue = formatSarahCredits(available);
+  const heroCaption = 'AI credits available now';
+  const heroSub = flexPlan
+    ? 'Sarah Flex — high allowance with metered usage on your bill'
+    : 'Plan remainder plus any top-up balance';
+  const allowanceLabel = flexPlan ? 'Plan pool (Flex)' : 'Monthly allowance';
   const modeHint =
-    snap.enforcementMode === 'enforce' || snap.meteringMode === 'enforce'
+    sarahUsageEnforcementLive(snap)
       ? 'Live enforcement — Sarah pauses when monthly allowance and top-ups are used up.'
       : snap.meteringMode === 'shadow'
         ? 'Preview metering — limits are recorded but not enforced. Unused monthly credits expire each billing period.'
@@ -12012,27 +17617,15 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
           ? 'You have used 95%+ of your monthly allowance.'
           : snap.usageAlert === 'approaching_80'
             ? 'You have used 80%+ of your monthly allowance.'
-            : '';
-
-  const rows = `
-    <div class="sarah-plan-usage-rows">
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Monthly allowance</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyAllowance))}</span>
-      </div>
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Used this period</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
-      </div>
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Remaining</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyRemaining))}</span>
-      </div>
-      <div class="sarah-plan-usage-row">
-        <span class="sarah-plan-usage-label">Top-up balance</span>
-        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.topUp))}</span>
-      </div>
-    </div>`;
+            : snap.usageAlert === 'approaching_50'
+              ? 'You have used about half of your monthly allowance.'
+              : '';
+  const alertClass =
+    snap.usageAlert === 'exhausted' || snap.creditsBlocked
+      ? ' is-critical'
+      : snap.usageAlert === 'approaching_50'
+        ? ' is-soft'
+        : '';
 
   const meter = `
     <div class="sarah-plan-usage-meter" role="presentation">
@@ -12041,13 +17634,60 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       </div>
     </div>
     <p class="sarah-plan-usage-meta">${escapeHtml(String(pct))}% of monthly allowance · ${escapeHtml(periodLabel)}${escapeHtml(renewalBit)}${shadowNote ? ` — ${escapeHtml(shadowNote.trim())}` : ''}</p>
-    ${alertCopy ? `<p class="sarah-plan-usage-alert${snap.usageAlert === 'exhausted' || snap.creditsBlocked ? ' is-critical' : ''}">${escapeHtml(alertCopy)}</p>` : ''}`;
+    ${alertCopy ? `<p class="sarah-plan-usage-alert${alertClass}">${escapeHtml(alertCopy)}</p>` : ''}`;
+
+  const secondaryRows = `
+    <div class="sarah-plan-usage-rows sarah-plan-usage-rows--secondary">
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Used this period</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">${escapeHtml(allowanceLabel)}</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyAllowance))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Plan credits left</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyRemaining))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Top-up balance</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.topUp))}</span>
+      </div>
+    </div>`;
+
+  const compactRows = `
+    <div class="sarah-plan-usage-rows">
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Available</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(available))}</span>
+      </div>
+      <div class="sarah-plan-usage-row">
+        <span class="sarah-plan-usage-label">Used this period</span>
+        <span class="sarah-plan-usage-value">${escapeHtml(formatSarahCredits(snap.monthlyUsed))}</span>
+      </div>
+    </div>`;
+
+  const hero =
+    compact
+      ? ''
+      : `<header class="sarah-plan-usage-hero">
+      <span class="sarah-plan-usage-badge ${badge.mod}">${escapeHtml(badge.text)}</span>
+      <p class="sarah-plan-usage-tier"><strong>${escapeHtml(snap.tierName || 'Sarah Free')}</strong></p>
+      <div class="sarah-plan-usage-hero-stat">
+        <span class="sarah-plan-usage-hero-value">${escapeHtml(heroValue)}</span>
+        <span class="sarah-plan-usage-hero-caption">${escapeHtml(heroCaption)}</span>
+        <span class="sarah-plan-usage-hero-sub">${escapeHtml(heroSub)}</span>
+      </div>
+      ${meter}
+    </header>`;
 
   const history = buildSarahPlanUsageHistoryMarkup(snap, {
     limit: compact ? 5 : 30,
     compact,
     surfaceFilter: compact ? 'all' : sarahUsageSurfaceFilter,
   });
+  const guide = compact ? '' : buildSarahUsageCreditsGuideMarkup();
   const actions = compact
     ? ''
     : `<div class="sarah-plan-usage-actions">
@@ -12056,12 +17696,22 @@ function buildSarahPlanUsageMarkup(snap, { variant = 'full' } = {}) {
       </div>
       <p class="sarah-plan-usage-meta sarah-plan-usage-topup-note">Top-up credits stay on your account separately from your monthly plan allowance. Non-refundable once used (preview terms).</p>`;
 
-  return `
-    <article class="sarah-plan-usage-card${compact ? ' sarah-plan-usage-card--compact' : ''}">
-      ${compact ? '' : `<span class="sarah-plan-usage-badge">${snap.enforcementMode === 'enforce' ? 'Live enforcement' : 'Metered usage'}</span>`}
+  if (compact) {
+    return `
+    <article class="sarah-plan-usage-card sarah-plan-usage-card--compact">
       <p class="sarah-plan-usage-tier"><strong>${escapeHtml(snap.tierName || 'Sarah Free')}</strong></p>
       ${meter}
-      ${rows}
+      ${compactRows}
+      ${history}
+      <p class="sarah-plan-usage-meta">${escapeHtml(modeHint)}</p>
+    </article>`;
+  }
+
+  return `
+    <article class="sarah-plan-usage-card">
+      ${hero}
+      ${secondaryRows}
+      ${guide}
       ${history}
       <p class="sarah-plan-usage-meta">${escapeHtml(modeHint)}</p>
       ${actions}
@@ -12081,12 +17731,39 @@ function downloadTextFile(filename, text, mime = 'text/plain') {
 }
 
 function usageEventsToClientCsv(events = []) {
-  const header = ['at', 'credits', 'archetype', 'surface', 'interaction', 'sessionId', 'messagePreview'];
+  const header = [
+    'at',
+    'credits',
+    'archetype',
+    'surface',
+    'interaction',
+    'sessionId',
+    'messagePreview',
+    'inputTokens',
+    'outputTokens',
+    'searchCalls',
+    'pageExtractions',
+    'modelCalls',
+  ];
   const esc = (v) => {
     const s = String(v ?? '');
     return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return `${[header.join(','), ...events.map((ev) => header.map((k) => esc(ev[k])).join(','))].join('\n')}\n`;
+  return `${[
+    header.join(','),
+    ...events.map((ev) => {
+      const u = ev.usageSummary || {};
+      const row = {
+        ...ev,
+        inputTokens: u.inputTokens ?? '',
+        outputTokens: u.outputTokens ?? '',
+        searchCalls: u.searchCalls ?? '',
+        pageExtractions: u.pageExtractions ?? '',
+        modelCalls: u.modelCalls ?? '',
+      };
+      return header.map((k) => esc(row[k])).join(',');
+    }),
+  ].join('\n')}\n`;
 }
 
 async function exportMySarahUsageFiles() {
@@ -12168,7 +17845,7 @@ function bindSarahPlanUsageActions(host) {
   host?.querySelectorAll('[data-sarah-usage-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.getAttribute('data-sarah-usage-filter') || 'all';
-      if (!['all', 'chat', 'work'].includes(next)) return;
+      if (!SARAH_USAGE_SURFACE_FILTERS.includes(next)) return;
       sarahUsageSurfaceFilter = next;
       void refreshSarahPlanUsageUi(['billing']);
     });
@@ -12191,8 +17868,18 @@ async function refreshSarahPlanUsageUi(surfaces) {
 
   if (!want.size) return;
   const snap = await fetchSarahPlanUsageSnapshot();
+  const label = snap.tierName || 'Sarah Free';
+  document.querySelectorAll('[data-sarah-plan-label], .ms-drawer-user-plan').forEach((el) => {
+    el.textContent = label;
+  });
+  if (snap.tierId) {
+    MOCK_SARAH_BILLING_TIERS.forEach((t) => {
+      t.current = t.id === snap.tierId;
+    });
+  }
 
   if (want.has('billing')) {
+    updateSarahBillingPanelLead(snap);
     const el = document.getElementById('msBillingUsage');
     if (el) {
       el.innerHTML = buildSarahPlanUsageMarkup(snap, { variant: 'full' });
@@ -12230,34 +17917,58 @@ async function renderMySarahBilling() {
     if (sub?.subscription?.skuId) currentSku = sub.subscription.skuId;
   }
   host.innerHTML = MOCK_SARAH_BILLING_TIERS.map((tier) => {
-    const sku = SARAH_TIER_SKU[tier.id] || SARAH_TIER_SKU.free;
-    const isCurrent = currentSku === sku || (!personalSarahLiveActive() && tier.current);
-    const cta =
-      isCurrent
-        ? 'Active'
-        : checkoutEnabled && (tier.price === 0 || paidCheckoutAvailable)
-          ? tier.price === 0
-            ? 'Switch to Free'
-            : 'Upgrade'
-          : tier.price === 0
-            ? 'Downgrade (mock)'
-            : 'Upgrade (unavailable)';
-    return `
-    <article class="ms-tier-card ${isCurrent ? 'is-current' : ''}" data-tier-id="${escapeHtml(tier.id)}">
-      <header class="ms-tier-head">
-        <h3>${escapeHtml(tier.name)}</h3>
-        ${isCurrent ? '<span class="ms-tier-badge">Current plan</span>' : ''}
-      </header>
-      <p class="ms-tier-price">${tier.price === 0 ? 'Free' : `R ${tier.price}<span>/mo</span>`}</p>
-      <ul class="ms-tier-features">
-        <li>${escapeHtml(String(SARAH_MONTHLY_CREDITS_BY_TIER_ID[tier.id] || 250))} AI credits / month (draft allowance)</li>
+    const sku = SARAH_TIER_SKU[tier.id] || null;
+    const isProposed = Boolean(tier.proposed || tier.comingSoon);
+    const isCurrent = sku && currentSku === sku && !isProposed;
+    const isCurrentMock = !personalSarahLiveActive() && tier.current && !isProposed;
+    const showCurrent = isCurrent || isCurrentMock;
+    let cta = 'Upgrade (unavailable)';
+    if (showCurrent) cta = 'Active';
+    else if (isProposed) cta = 'Coming soon';
+    else if (checkoutEnabled && (tier.price === 0 || paidCheckoutAvailable)) {
+      cta = tier.price === 0 ? 'Switch to Free' : 'Upgrade';
+    } else if (tier.price === 0) cta = 'Downgrade (mock)';
+
+    const priceHtml =
+      tier.priceLabel && tier.price == null
+        ? `${escapeHtml(tier.priceLabel)}${tier.priceSub ? `<span class="ms-tier-price-sub">${escapeHtml(tier.priceSub)}</span>` : ''}`
+        : tier.price === 0
+          ? 'Free'
+          : `${formatSarahUsd(tier.price)}<span>/mo</span>`;
+
+    const capacityBullets = buildTierCapacityFeatureLis(tier);
+    const featureLis = Array.isArray(capacityBullets)
+      ? capacityBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')
+      : Array.isArray(tier.featureBullets)
+        ? tier.featureBullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')
+      : (() => {
+          const cr = SARAH_MONTHLY_CREDITS_BY_TIER_ID[tier.id] || 250;
+          const tokGuide = formatSarahTokenGuide(cr * 4000);
+          return `<li>${escapeHtml(String(cr))} AI credits / month (draft allowance)</li>
+        ${tokGuide ? `<li>${escapeHtml(tokGuide)}</li>` : ''}
         <li>${escapeHtml(String(tier.dailyChats))} Personal Sarah chats / day (legacy cap)</li>
         <li>${Number(tier.workTasksPerDay) > 0 ? `${escapeHtml(String(tier.workTasksPerDay))} Sarah Work tasks / day` : 'No Sarah Work tasks (chat only)'}</li>
-        <li>${escapeHtml(tier.knowledgeLabel)}</li>
+        <li>${escapeHtml(tier.knowledgeLabel || '')}</li>
         <li>${tier.premiumModels ? 'Premium models' : 'Standard models'}</li>
-        <li>Discover &amp; Status access</li>
-      </ul>
-      <button type="button" class="ms-tier-cta" data-tier-sku="${escapeHtml(sku)}" ${isCurrent ? 'disabled' : ''}>
+        <li>Discover &amp; Status access</li>`;
+        })();
+
+  const proposedNote = isProposed
+      ? '<p class="ms-tier-proposed-note">Proposed plan — not available to purchase yet. Allowances and rates subject to commercial approval.</p>'
+      : '';
+
+    return `
+    <article class="ms-tier-card ${showCurrent ? 'is-current' : ''} ${isProposed ? 'ms-tier-card--proposed' : ''}" data-tier-id="${escapeHtml(tier.id)}">
+      <header class="ms-tier-head">
+        <h3>${escapeHtml(tier.name)}</h3>
+        ${showCurrent ? '<span class="ms-tier-badge">Current plan</span>' : ''}
+        ${isProposed && !showCurrent ? '<span class="ms-tier-badge ms-tier-badge--proposed">Proposed</span>' : ''}
+      </header>
+      ${tier.audience ? `<p class="ms-tier-lead">${escapeHtml(tier.audience)}</p>` : ''}
+      <p class="ms-tier-price">${priceHtml}</p>
+      <ul class="ms-tier-features">${featureLis}</ul>
+      ${proposedNote}
+      <button type="button" class="ms-tier-cta" data-tier-sku="${sku ? escapeHtml(sku) : ''}" ${showCurrent || isProposed ? 'disabled' : ''}>
         ${escapeHtml(cta)}
       </button>
     </article>`;
@@ -12265,7 +17976,11 @@ async function renderMySarahBilling() {
   host.querySelectorAll('.ms-tier-cta:not([disabled])').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const sku = btn.getAttribute('data-tier-sku');
-      if (!sku || !personalSarahLiveActive() || !window.SarahLive?.checkoutConsumerPlan) {
+      if (!sku) {
+        showProtoToast('This plan is not available yet.');
+        return;
+      }
+      if (!personalSarahLiveActive() || !window.SarahLive?.checkoutConsumerPlan) {
         showProtoToast('Billing change (prototype).');
         return;
       }
@@ -12278,7 +17993,19 @@ async function renderMySarahBilling() {
         showProtoToast('Paid checkout is not configured on this server yet.');
         return;
       }
-      const res = await window.SarahLive.checkoutConsumerPlan(sku);
+      let userConfirmedDowngrade = false;
+      const targetRank = sarahTierRankFromSku(sku);
+      const currentRank = sarahTierRankFromSku(currentSku);
+      if (targetRank < currentRank) {
+        const targetTier = MOCK_SARAH_BILLING_TIERS.find((t) => SARAH_TIER_SKU[t.id] === sku);
+        const label = targetTier?.name || 'this plan';
+        const ok = window.confirm(
+          `Switch to ${label}? This lowers your Sarah plan and limits. Only continue if you chose this yourself.`
+        );
+        if (!ok) return;
+        userConfirmedDowngrade = true;
+      }
+      const res = await window.SarahLive.checkoutConsumerPlan(sku, { userConfirmedDowngrade });
       if (res.error) {
         showProtoToast(res.error);
         return;
@@ -12385,7 +18112,13 @@ function renderThread() {
   const composeForm = document.getElementById('threadComposeForm');
   const composeInput = document.getElementById('threadComposeInput');
   const companyLive = !isPersonal && Boolean(ctx.api);
+  const companyCallBtn = document.getElementById('scCallCompanyBtn');
+  if (companyCallBtn) {
+    companyCallBtn.classList.toggle('hidden', !companyLive);
+  }
   composeForm?.classList.toggle('is-disabled', !isPersonal && !companyLive);
+  const threadVoiceBtn = document.getElementById('threadComposeVoiceBtn');
+  threadVoiceBtn?.toggleAttribute('disabled', !isPersonal && !companyLive);
   if (composeInput) {
     composeInput.disabled = !isPersonal && !companyLive;
     composeInput.placeholder = isPersonal
@@ -12401,7 +18134,9 @@ function renderThread() {
   if (!messages.length && thread?.fetching && !isPersonal) {
     messages = [{ thinking: true }];
   }
-  log.innerHTML = messages.map((m) => renderThreadMessageMarkup(m, isPersonal, ctx)).join('');
+  log.innerHTML = messages
+    .map((m, messageIndex) => renderThreadMessageMarkup(m, isPersonal, { ...ctx, messageIndex }))
+    .join('');
   log.querySelectorAll('[data-retry-send]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const retryText = btn.getAttribute('data-retry-send') || '';
@@ -12414,6 +18149,35 @@ function renderThread() {
       await deliverPersonalSarahMessage(retryText, { threadId: rt.activeThreadId, work: ctx.work, retry: true });
     });
   });
+  log.querySelectorAll('[data-psi-listen]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const raw = btn.getAttribute('data-psi-listen') || '';
+      const text = decodeURIComponent(raw);
+      btn.disabled = true;
+      const res = await openPsiNarrationPlayer(text);
+      btn.disabled = false;
+      if (res?.error && !document.getElementById('psiNarrationOverlay')?.classList.contains('hidden')) {
+        /* toast shown in player */
+      }
+    });
+  });
+  log.querySelectorAll('[data-delivery-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rt = getSarahRuntime();
+      const pick = btn.getAttribute('data-delivery-pick');
+      const idx = Number(btn.getAttribute('data-msg-index'));
+      const thread = rt.threads[rt.activeThreadId];
+      const msg = thread?.messages?.[idx];
+      if (!msg || !pick) return;
+      msg.deliveryMode = pick;
+      msg.deliveryChoice = false;
+      if (pick === 'listen') {
+        void openPsiNarrationPlayer(msg.markdown || msg.content || '');
+      }
+      renderThread();
+    });
+  });
+  bindDocumentDeliverableHandlers(log);
   log.querySelectorAll('[data-rec-discover]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sn = btn.getAttribute('data-rec-discover') || '';
@@ -12421,6 +18185,7 @@ function renderThread() {
       location.hash = `discover-company/${encodeURIComponent(sn)}`;
     });
   });
+  bindVoiceNotePlayers(log);
   requestAnimationFrame(() => {
     log.scrollTop = log.scrollHeight;
   });
@@ -12435,8 +18200,41 @@ function renderThread() {
   }
 }
 
+let lastActivatedRoute = '';
+
+function consumerAuthGateBypass() {
+  if (consumerSkipAuthMarketingScreens()) return true;
+  if (!personalSarahLiveActive() || !window.SarahLive) return false;
+  if (window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.()) return true;
+  try {
+    if (localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' && window.SarahLive.isAuthReady?.() === false) {
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 function activateView() {
-  const { route, msPanel } = parseLocationHash();
+  let { route, msPanel } = parseLocationHash();
+  const reopeningChatsFromThread = route === 'chats' && lastActivatedRoute === 'chat-thread';
+
+  if (consumerAuthGateBypass() && (route === 'welcome' || route === 'auth')) {
+    route = consumerDefaultAppRoute();
+    if (location.hash.replace(/^#/, '') !== route) {
+      location.hash = route;
+    }
+  }
+
+  const authRestorePending =
+    consumerSkipAuthMarketingScreens() &&
+    !window.SarahLive?.isAuthReady?.() &&
+    (localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' || Boolean(window.SarahLive?.hasLiveSession?.()));
+
+  if (authRestorePending && (route === 'welcome' || route === 'auth')) {
+    route = 'home';
+  }
 
   document.querySelectorAll('.view').forEach((v) => {
     v.classList.toggle('is-active', v.dataset.view === route);
@@ -12455,12 +18253,13 @@ function activateView() {
   const paintRoute = () => {
     if (route === 'register-details') renderRegisterDetails();
 
-    if (route === 'chats') renderChatsList();
+    if (route === 'chats') void renderChatsList({ force: reopeningChatsFromThread });
     if (route === 'home') {
       syncUserAvatars();
       renderMySarahPage();
       applyMySarahPanel(msPanel);
       updatePersonalSarahLiveUi();
+      void bindSarahCallUi();
       if (personalSarahLiveActive()) syncPersonalSarahSessionsFromServer({ silent: true });
     }
     if (route === 'chat-thread') {
@@ -12501,10 +18300,25 @@ function activateView() {
     }
 
     if (route === 'news' && window.SarahNews?.renderNewsPanel) window.SarahNews.renderNewsPanel();
-    if (route === 'discover') renderDiscover();
+    if (route === 'status') {
+      bindFeedTabsOnce();
+      bindStatusFeedActionsOnce();
+      bindStatusFeedInfiniteOnce();
+      renderStatusPage();
+    }
+    if (route === 'discover') {
+      renderDiscover();
+      startDiscoverHeroAutoplay();
+    } else {
+      stopDiscoverHeroAutoplay();
+    }
     if (route === 'discover-company') {
-      const { companyId } = parseLocationHash();
-      renderCompanyDetail(companyId);
+      const { companyId, companySub, reviewId, productId } = parseLocationHash();
+      if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
+      else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
+      else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+      else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
+      else void renderCompanyDetail(companyId);
     }
     if (route === 'profile') {
       const { profilePanel, profileKind } = parseLocationHash();
@@ -12518,6 +18332,7 @@ function activateView() {
   } else {
     requestAnimationFrame(paintRoute);
   }
+  lastActivatedRoute = route;
 }
 
 function formatProfileCount(n) {
@@ -12525,10 +18340,409 @@ function formatProfileCount(n) {
   return String(n);
 }
 
-function profileHashFor(kind, panel) {
+function formatFollowerLabel(count) {
+  const n = Math.max(0, Number(count) || 0);
+  if (n === 1) return '1 Follower';
+  return `${formatProfileCount(n)} Followers`;
+}
+
+function setCompanyFollowerCount(companyId, count) {
+  const company = discoverFind(companyId);
+  if (!company) return;
+  const next = Math.max(0, Number(count) || 0);
+  company.followerCount = next;
+  if (discoverLiveActive()) liveDiscover.byId.set(company.id, company);
+  const label = formatFollowerLabel(next);
+  document.querySelectorAll(`[data-discover-followers-for="${CSS.escape(companyId)}"]`).forEach((el) => {
+    el.textContent = label;
+  });
+}
+
+function bumpCompanyFollowerCount(companyId, delta) {
+  const company = discoverFind(companyId);
+  if (!company) return;
+  setCompanyFollowerCount(companyId, (Number(company.followerCount) || 0) + delta);
+}
+
+/** Follower label on cards/profiles — never below 1 when the signed-in user follows (server counts can lag). */
+function resolveCompanyFollowerCount(companyId) {
+  const company = discoverFind(companyId);
+  let n = Math.max(0, Number(company?.followerCount) || 0);
+  if (discoverLiveActive() && isCompanyFollowed(companyId)) n = Math.max(n, 1);
+  return n;
+}
+
+async function refreshCompanyFollowerCountFromServer(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id || !discoverLiveActive() || !window.SarahLive?.fetchDiscoverCompany) return;
+  const res = await window.SarahLive.fetchDiscoverCompany(id);
+  const fc = res.data?.company?.followerCount;
+  if (res.error || fc == null) return;
+  setCompanyFollowerCount(id, fc);
+  if (isCompanyFollowed(id) && Number(fc) < 1) setCompanyFollowerCount(id, 1);
+}
+
+function profileHashFor(kind, panel, viewUid = null, viewHandle = null) {
   const pub = panel !== 'account';
   if (kind === 'business') return pub ? 'profile/business' : 'profile/business/account';
+  if (pub && viewHandle && String(viewHandle).trim()) {
+    return `profile/h/${encodeURIComponent(String(viewHandle).trim().toLowerCase())}`;
+  }
+  if (pub && viewUid && String(viewUid).trim()) {
+    return `profile/u/${encodeURIComponent(String(viewUid).trim())}`;
+  }
   return pub ? 'profile' : 'profile/account';
+}
+
+function isOwnPersonaProfileView() {
+  const uid = getViewerUid();
+  if (activeProfileViewHandle) return false;
+  if (!activeProfileViewUid) return true;
+  return Boolean(uid && String(activeProfileViewUid) === String(uid));
+}
+
+function networkPersonLiveActive() {
+  return Boolean(statusFeedLiveMode() && window.SarahLive?.isSignedIn?.());
+}
+
+function invalidateNetworkPersonProfileCache() {
+  networkPersonProfileCache = null;
+  networkPersonProfilePromise = null;
+  accountNetworkProfilesCache = null;
+}
+
+async function ensureNetworkPersonProfile() {
+  if (!networkPersonLiveActive() || !window.SarahLive?.fetchPersonNetworkProfile) return null;
+  if (networkPersonProfileCache) return networkPersonProfileCache;
+  if (networkPersonProfilePromise) return networkPersonProfilePromise;
+  networkPersonProfilePromise = (async () => {
+    const res = await window.SarahLive.fetchPersonNetworkProfile();
+    if (res?.error) return null;
+    networkPersonProfileCache = res.profile || null;
+    return networkPersonProfileCache;
+  })().finally(() => {
+    networkPersonProfilePromise = null;
+  });
+  return networkPersonProfilePromise;
+}
+
+async function ensureAccountNetworkProfiles() {
+  if (!networkPersonLiveActive() || !window.SarahLive?.fetchAccountNetworkProfiles) return [];
+  if (accountNetworkProfilesCache) return accountNetworkProfilesCache;
+  const res = await window.SarahLive.fetchAccountNetworkProfiles();
+  accountNetworkProfilesCache = res?.error ? [] : res.profiles || [];
+  return accountNetworkProfilesCache;
+}
+
+async function ensurePublicNetworkPerson(handle) {
+  const h = String(handle || '').trim().replace(/^@+/, '').toLowerCase();
+  if (!h || !window.SarahLive?.fetchPublicPersonByHandle) return null;
+  if (publicNetworkPersonCache?.handle === h) return publicNetworkPersonCache;
+  if (publicNetworkPersonPromise) return publicNetworkPersonPromise;
+  publicNetworkPersonPromise = (async () => {
+    const res = await window.SarahLive.fetchPublicPersonByHandle(h);
+    if (res?.error) return null;
+    const person = res.person ? { ...res.person, handle: h } : null;
+    if (person) publicNetworkPersonCache = person;
+    return person;
+  })().finally(() => {
+    publicNetworkPersonPromise = null;
+  });
+  return publicNetworkPersonPromise;
+}
+
+const NETWORK_VISIBILITY_OPTIONS = [
+  { value: 'public', label: 'Everyone' },
+  { value: 'followers', label: 'Followers' },
+  { value: 'connections', label: 'Connections' },
+  { value: 'private', label: 'Only me' },
+];
+
+function networkVisibilityLabel(value) {
+  return NETWORK_VISIBILITY_OPTIONS.find((o) => o.value === value)?.label || value || 'Everyone';
+}
+
+function renderProfilePersonaNetworkFields({ ownProfile, networkProfile, publicPerson }) {
+  const handleEl = document.getElementById('profilePersonaHandle');
+  const headlineEl = document.getElementById('profilePersonaHeadline');
+  const publicBioEl = document.getElementById('profilePersonaPublicBio');
+
+  let handle = null;
+  let headline = null;
+  let bio = null;
+  if (publicPerson) {
+    handle = publicPerson.handle;
+    headline = publicPerson.headline;
+    bio = publicPerson.bio;
+  } else if (networkProfile) {
+    handle = networkProfile.handle;
+    headline = networkProfile.headline;
+    bio = networkProfile.bio;
+  }
+
+  if (handleEl) {
+    if (ownProfile && networkPersonLiveActive() && !handle) {
+      handleEl.hidden = false;
+      handleEl.innerHTML =
+        '<button type="button" class="profile-handle--cta" id="profilePersonaClaimHandle">Claim your @handle on Sarah Network</button>';
+      handleEl.querySelector('#profilePersonaClaimHandle')?.addEventListener('click', () => openNetworkProfileEditorSheet());
+    } else if (handle) {
+      handleEl.hidden = false;
+      handleEl.textContent = `@${handle}`;
+      handleEl.classList.remove('profile-handle--cta');
+    } else {
+      handleEl.hidden = true;
+      handleEl.textContent = '';
+    }
+  }
+  if (headlineEl) {
+    const text = headline ? String(headline).trim() : '';
+    headlineEl.textContent = text;
+    headlineEl.hidden = !text;
+  }
+  if (publicBioEl) {
+    const text = bio ? String(bio).trim() : '';
+    publicBioEl.textContent = text;
+    publicBioEl.hidden = !text;
+  }
+}
+
+async function renderProfileNetworkSwitcher() {
+  const host = document.getElementById('profileNetworkSwitcher');
+  if (!host) return;
+  if (!isOwnPersonaProfileView() || !networkPersonLiveActive()) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  const profiles = await ensureAccountNetworkProfiles();
+  const delegates = profiles.filter((p) => p.relationship === 'delegate');
+  if (!delegates.length) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  host.classList.remove('hidden');
+  const chips = [
+    `<button type="button" class="profile-network-chip is-active" data-profile-chip="person">My profile</button>`,
+    ...delegates.map(
+      (p) =>
+        `<button type="button" class="profile-network-chip profile-network-chip--delegate" data-profile-chip="${escapeHtml(p.snId)}" data-profile-kind="${escapeHtml(p.kind || 'person')}">${
+          p.handle ? `@${escapeHtml(p.handle)}` : escapeHtml(p.displayName || 'Delegated')
+        } <span aria-hidden="true">· delegate</span></button>`
+    ),
+  ];
+  host.innerHTML = chips.join('');
+  host.querySelectorAll('[data-profile-chip]').forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', () => {
+      const chip = btn.dataset.profileChip;
+      if (chip === 'person') {
+        activeProfileViewHandle = null;
+        activeProfileViewUid = null;
+        publicNetworkPersonCache = null;
+        location.hash = 'profile';
+        return;
+      }
+      if (btn.dataset.profileKind === 'org') {
+        showProtoToast('Open Company Portal to manage this organisation profile.');
+        goHomePanelOrganisations();
+        return;
+      }
+      showProtoToast('Delegated person profiles use the same @handle as the owner on Sarah Network.');
+    });
+  });
+}
+
+function goHomePanelOrganisations() {
+  setRoute('home');
+  setMySarahPanel('organisations');
+  closeMsDrawer();
+}
+
+function openNetworkProfileEditorSheet() {
+  if (!networkPersonLiveActive()) {
+    showProtoToast('Sign in to edit your Sarah Network profile.');
+    return;
+  }
+  void (async () => {
+    const current = (await ensureNetworkPersonProfile()) || {};
+    const vis = current.visibilityDefaults || {};
+    const fieldsHtml = ['headline', 'bio', 'location']
+      .map(
+        (key) => `<label for="net-vis-${key}">${key === 'location' ? 'City & country' : key.charAt(0).toUpperCase() + key.slice(1)} visibility</label>
+        <select id="net-vis-${key}" data-vis-key="${key}">
+          ${NETWORK_VISIBILITY_OPTIONS.map(
+            (o) => `<option value="${o.value}" ${(vis[key] || 'public') === o.value ? 'selected' : ''}>${o.label}</option>`
+          ).join('')}
+        </select>`
+      )
+      .join('');
+    openProfileAccountDetailSheet(
+      'Sarah Network profile',
+      `<form class="profile-network-form" id="networkProfileForm">
+        <p class="profile-network-hint">One profile for personal and public presence — control what others see with visibility.</p>
+        <label for="net-handle">@handle</label>
+        <input type="text" id="net-handle" autocomplete="username" value="${escapeHtml(current.handle || '')}" placeholder="e.g. alex_jhb" />
+        <p class="profile-network-hint">3–30 characters: letters, numbers, underscores.</p>
+        <label for="net-headline">Headline</label>
+        <input type="text" id="net-headline" maxlength="120" value="${escapeHtml(current.headline || '')}" />
+        <label for="net-bio">Bio</label>
+        <textarea id="net-bio" maxlength="2000">${escapeHtml(current.bio || '')}</textarea>
+        <h3 style="font-size:14px;margin:16px 0 8px;">Default visibility</h3>
+        ${fieldsHtml}
+      </form>`,
+      {
+        primaryLabel: 'Save',
+        onPrimary: () => void saveNetworkProfileFromSheet(),
+      }
+    );
+  })();
+}
+
+async function saveNetworkProfileFromSheet() {
+  const handleInput = document.getElementById('net-handle');
+  const headline = document.getElementById('net-headline')?.value?.trim() ?? '';
+  const bio = document.getElementById('net-bio')?.value?.trim() ?? '';
+  const visibilityDefaults = {};
+  document.querySelectorAll('#networkProfileForm [data-vis-key]').forEach((sel) => {
+    visibilityDefaults[sel.dataset.visKey] = sel.value;
+  });
+  if (!window.SarahLive?.patchPersonNetworkProfile) return;
+  const patchRes = await window.SarahLive.patchPersonNetworkProfile({
+    headline: headline || null,
+    bio: bio || null,
+    visibilityDefaults,
+  });
+  if (patchRes?.error) {
+    showProtoToast(formatSarahLiveError(patchRes) || patchRes.error);
+    return;
+  }
+  networkPersonProfileCache = patchRes.profile || networkPersonProfileCache;
+  const newHandle = handleInput?.value?.trim();
+  const prior = networkPersonProfileCache?.handle;
+  if (newHandle && newHandle.replace(/^@+/, '').toLowerCase() !== String(prior || '').toLowerCase()) {
+    const claimRes = await window.SarahLive.claimPersonNetworkHandle(newHandle);
+    if (claimRes?.error) {
+      showProtoToast(formatSarahLiveError(claimRes) || claimRes.error);
+    } else {
+      networkPersonProfileCache = claimRes.profile || networkPersonProfileCache;
+      accountNetworkProfilesCache = null;
+      showProtoToast(`Your handle is @${claimRes.handle || newHandle}`);
+    }
+  } else {
+    showProtoToast('Network profile saved.');
+  }
+  renderProfilePersona(activeProfilePanel);
+}
+
+function formatSarahLiveError(res) {
+  if (!res) return '';
+  if (res.error && typeof res.error === 'object') return res.error.message || res.error.code || '';
+  return String(res.error || res.message || '');
+}
+
+function openNetworkDelegatesSheet() {
+  if (!networkPersonLiveActive()) {
+    showProtoToast('Sign in to manage profile delegates.');
+    return;
+  }
+  void (async () => {
+    const pack = (await window.SarahLive.fetchNetworkDelegations()) || {};
+    if (pack.error) {
+      showProtoToast(formatSarahLiveError(pack) || pack.error);
+      return;
+    }
+    const me = (await ensureNetworkPersonProfile()) || {};
+    const granted = pack.granted || [];
+    const received = pack.received || [];
+    const grantRows = granted.length
+      ? granted
+          .map(
+            (d) =>
+              `<li><strong>${escapeHtml((d.roles || []).join(', '))}</strong> · ${escapeHtml(d.granteeUid || '')}
+                <button type="button" class="ms-link-btn" data-revoke-delegation="${escapeHtml(d.delegationId)}">Revoke</button></li>`
+          )
+          .join('')
+      : '<li>No active delegates.</li>';
+    const receivedRows = received.length
+      ? received
+          .map(
+            (d) =>
+              `<li><strong>${escapeHtml((d.roles || []).join(', '))}</strong> on ${escapeHtml(d.targetSnId || '')}</li>`
+          )
+          .join('')
+      : '<li>No delegated access.</li>';
+    openProfileAccountDetailSheet(
+      'Profile delegates',
+      `<p class="profile-network-hint">Delegates can act on your behalf (posting and inbox scopes ship in later phases).</p>
+      <h3 style="font-size:14px;">People you trust</h3>
+      <ul class="profile-prefs-list">${grantRows}</ul>
+      <h3 style="font-size:14px;">Access you hold for others</h3>
+      <ul class="profile-prefs-list">${receivedRows}</ul>
+      <form class="profile-network-form" id="networkDelegateForm">
+        <label for="net-delegate-uid">Grantee user id</label>
+        <input type="text" id="net-delegate-uid" placeholder="Firebase uid of manager" />
+        <label><input type="checkbox" id="net-delegate-profile" checked /> Profile delegate (post on my behalf)</label>
+        <label><input type="checkbox" id="net-delegate-inbox" /> Inbox delegate</label>
+      </form>`,
+      {
+        primaryLabel: 'Add delegate',
+        onPrimary: () => void saveNetworkDelegateFromSheet(me.snId),
+      }
+    );
+    document.querySelectorAll('[data-revoke-delegation]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-revoke-delegation');
+        const res = await window.SarahLive.revokeNetworkDelegation(id);
+        if (res?.error) showProtoToast(formatSarahLiveError(res) || res.error);
+        else {
+          showProtoToast('Delegate removed.');
+          openNetworkDelegatesSheet();
+        }
+      });
+    });
+  })();
+}
+
+async function saveNetworkDelegateFromSheet(targetSnId) {
+  const granteeUid = document.getElementById('net-delegate-uid')?.value?.trim();
+  const roles = [];
+  if (document.getElementById('net-delegate-profile')?.checked) roles.push('profile_delegate');
+  if (document.getElementById('net-delegate-inbox')?.checked) roles.push('inbox_delegate');
+  if (!granteeUid) {
+    showProtoToast('Enter the grantee user id.');
+    return;
+  }
+  const res = await window.SarahLive.createNetworkDelegation({ targetSnId, granteeUid, roles });
+  if (res?.error) {
+    showProtoToast(formatSarahLiveError(res) || res.error);
+    return;
+  }
+  showProtoToast('Delegate added.');
+  accountNetworkProfilesCache = null;
+  openNetworkDelegatesSheet();
+}
+
+async function ensurePublicProfileView(uid) {
+  const id = String(uid || '').trim();
+  if (!id) return null;
+  if (publicProfileViewCache?.uid === id) return publicProfileViewCache;
+  if (publicProfileViewPromise) return publicProfileViewPromise;
+  publicProfileViewPromise = (async () => {
+    const res = await window.SarahLive?.fetchPublicConsumerProfile?.(id);
+    if (res?.error) return null;
+    const profile = res.data?.profile ?? res.data?.data?.profile ?? res.profile;
+    if (profile?.uid) {
+      publicProfileViewCache = profile;
+      return profile;
+    }
+    return null;
+  })().finally(() => {
+    publicProfileViewPromise = null;
+  });
+  return publicProfileViewPromise;
 }
 
 function saveProfileKind(kind) {
@@ -12556,16 +18770,36 @@ function setProfileKind(kind, opts) {
   saveProfileKind(k);
   const preserve = opts && opts.preservePanel;
   if (!preserve) activeProfilePanel = 'public';
-  const hash = profileHashFor(k, activeProfilePanel);
+  if (k === 'persona' && !opts?.keepView) {
+    activeProfileViewUid = null;
+    activeProfileViewHandle = null;
+    publicNetworkPersonCache = null;
+  }
+  const hash = profileHashFor(
+    k,
+    activeProfilePanel,
+    isOwnPersonaProfileView() ? null : activeProfileViewUid,
+    isOwnPersonaProfileView() ? null : activeProfileViewHandle
+  );
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
 }
 
 function setProfilePanel(panel) {
   activeProfilePanel = panel === 'account' ? 'account' : 'public';
-  const hash = profileHashFor(activeProfileKind, activeProfilePanel);
+  const hash = profileHashFor(
+    activeProfileKind,
+    activeProfilePanel,
+    isOwnPersonaProfileView() ? null : activeProfileViewUid,
+    isOwnPersonaProfileView() ? null : activeProfileViewHandle
+  );
   if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   applyProfileKindAndPanels();
+  if (activeProfileKind === 'persona') {
+    void refreshProfileSarahKnowledgeUi();
+    void refreshSarahPlanUsageUi(['profile', 'account']);
+    if (activeProfilePanel === 'account') renderProfileAccountSections();
+  }
 }
 
 function applyProfileKindAndPanels() {
@@ -12777,19 +19011,41 @@ function renderProfileBusinessAccountSections() {
   host.querySelectorAll('[data-profile-biz-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const action = btn.getAttribute('data-profile-biz-action');
-      if (!action || action === 'none' || action === 'disabled' || action === 'mock') return;
+      if (!action || action === 'none' || action === 'disabled') return;
       handleProfileAccountAction(action);
     });
   });
 }
 
 async function handleProfileAccountAction(action) {
+  const goHomePanel = (panel) => {
+    setRoute('home');
+    setMySarahPanel(panel);
+    closeMsDrawer();
+  };
   switch (action) {
     case 'knowledge':
-      setMySarahPanel('knowledge');
+    case 'personalisation':
+    case 'activity-perms':
+      goHomePanel('knowledge');
+      break;
+    case 'organisations':
+    case 'bookings':
+    case 'connections':
+      goHomePanel('organisations');
+      if (action === 'bookings') {
+        showProtoToast('Bookings appear here when a business confirms them.');
+      }
       break;
     case 'billing':
-      setMySarahPanel('billing');
+    case 'payment-methods':
+    case 'billing-history':
+      goHomePanel('billing');
+      if (action === 'payment-methods') {
+        showProtoToast('Add a payment method when you upgrade your plan.');
+      } else if (action === 'billing-history') {
+        showProtoToast('Invoices will appear here after your first paid plan.');
+      }
       break;
     case 'notif-prefs':
       openSnaPrefsSheet();
@@ -12801,7 +19057,83 @@ async function handleProfileAccountAction(action) {
       setRoute('chats');
       break;
     case 'discover':
+    case 'reviews':
       setRoute('discover');
+      if (action === 'reviews') showProtoToast('Open a business on Discover to leave a review.');
+      break;
+    case 'personal-info':
+      setRoute('register-details');
+      break;
+    case 'security':
+      openProfileAccountDetailSheet('Login & security', `
+        <p>Sign-in is managed with your Sarah account. Use <strong>Forgot password</strong> on the sign-in screen to reset your password.</p>
+        <p>For extra protection, use a unique password and keep this device signed out on shared computers.</p>`, {
+        primaryLabel: 'Go to sign-in',
+        onPrimary: () => setRoute('auth'),
+      });
+      break;
+    case 'network-profile':
+      openNetworkProfileEditorSheet();
+      break;
+    case 'network-delegates':
+      openNetworkDelegatesSheet();
+      break;
+    case 'privacy':
+      openProfileAccountDetailSheet('Privacy controls', `
+        <p>Your <strong>Status</strong> posts use the audience you pick when you create them (public, connections, or only you).</p>
+        <p>Your <strong>Sarah Network profile</strong> uses default visibility for headline, bio, and location — edit under <strong>Sarah Network profile</strong>.</p>
+        <p>Business subscriptions never share your details until you approve a consent prompt.</p>`, {
+        primaryLabel: 'Edit network profile',
+        onPrimary: () => openNetworkProfileEditorSheet(),
+      });
+      break;
+    case 'blocked':
+      openProfileAccountDetailSheet('Blocked accounts', `
+        <p>You have not blocked anyone on Sarah App yet.</p>
+        <p>Blocked accounts cannot message you or see your status updates.</p>`);
+      break;
+    case 'data-access':
+      openProfileAccountDetailSheet('Data access & deletion', `
+        <p>To export your Sarah data or request account deletion, email <strong>support@ziricai.com</strong> from the address on your account.</p>
+        <p>We will confirm your identity before processing the request.</p>`);
+      break;
+    case 'sarah-status':
+      void refreshSarahPlanUsageUi(['account']);
+      openProfileAccountDetailSheet('Personal Sarah status', `
+        <p>Personal Sarah is active on your account. Plan usage is shown at the top of this Account screen.</p>
+        <p>Use <strong>My Knowledge</strong> to control what Sarah remembers, and <strong>Notification preferences</strong> for alerts.</p>`, {
+        primaryLabel: 'Open My Knowledge',
+        onPrimary: () => goHomePanel('knowledge'),
+      });
+      break;
+    case 'biz-sarah-status':
+      openProfileAccountDetailSheet('Business Sarah status', `
+        <p>Business Sarah is your professional assistant — separate from Personal Sarah.</p>
+        <p>Connect organisations from Discover or My Organisations to unlock business workflows.</p>`, {
+        primaryLabel: 'My Organisations',
+        onPrimary: () => goHomePanel('organisations'),
+      });
+      break;
+    case 'biz-knowledge':
+      openProfileAccountDetailSheet('Business My Knowledge', `
+        <p>Professional knowledge helps Business Sarah answer on your behalf.</p>
+        <p>Use My Knowledge on your personal account today; business-specific editors ship with Business Profile (BP-01).</p>`, {
+        primaryLabel: 'Personal My Knowledge',
+        onPrimary: () => goHomePanel('knowledge'),
+      });
+      break;
+    case 'biz-verification':
+      openProfileAccountDetailSheet('Verification', `
+        <p>Verify your email and phone on your personal account first.</p>
+        <p>Professional verification for public Business Profiles is reviewed by Ziricai.</p>`, {
+        primaryLabel: 'Personal information',
+        onPrimary: () => setRoute('register-details'),
+      });
+      break;
+    case 'biz-visibility':
+      openProfileAccountDetailSheet('Profile visibility', `
+        <p>Your public Business Profile shows the headline, bio, and updates you publish here.</p>
+        <p>Private billing and Business Sarah settings stay on this Account tab only.</p>`);
       break;
     case 'sign-out':
       if (window.SarahLive?.signOut) {
@@ -12813,6 +19145,7 @@ async function handleProfileAccountAction(action) {
       }
       break;
     default:
+      openProfileAccountDetailSheet('Settings', '<p>This section is not available yet.</p>');
       break;
   }
 }
@@ -12847,7 +19180,7 @@ function renderProfileAccountSections() {
   host.querySelectorAll('[data-profile-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const action = btn.getAttribute('data-profile-action');
-      if (!action || action === 'none' || action === 'disabled' || action === 'mock') return;
+      if (!action || action === 'none' || action === 'disabled') return;
       handleProfileAccountAction(action);
     });
   });
@@ -12999,15 +19332,132 @@ async function refreshProfileSarahKnowledgeUi() {
 
 function renderProfilePersona(profilePanel) {
   activeProfilePanel = profilePanel === 'account' ? 'account' : 'public';
+  const parsed = parseLocationHash();
+  const requestedViewUid = parsed.profileViewUid ? String(parsed.profileViewUid).trim() : '';
+  const requestedHandle = parsed.profileViewHandle ? String(parsed.profileViewHandle).trim().toLowerCase() : '';
+  activeProfileViewUid = requestedViewUid || null;
+  activeProfileViewHandle = requestedHandle || null;
+  if (activeProfileViewUid && publicProfileViewCache && publicProfileViewCache.uid !== activeProfileViewUid) {
+    publicProfileViewCache = null;
+  }
+  if (activeProfileViewHandle && publicNetworkPersonCache?.handle !== activeProfileViewHandle) {
+    publicNetworkPersonCache = null;
+  }
+  if (!activeProfileViewUid) publicProfileViewCache = null;
+  if (!activeProfileViewHandle) publicNetworkPersonCache = null;
+  if (activeProfilePanel === 'account' && !isOwnPersonaProfileView()) {
+    activeProfilePanel = 'public';
+  }
   applyProfileKindAndPanels();
 
   const p = MOCK_PROFILE || {};
+  const ownProfile = isOwnPersonaProfileView();
+  const composeBlock = document.getElementById('profilePublicComposeBlock');
+  const gearBtn = document.getElementById('profileOpenAccount');
+  if (composeBlock) composeBlock.hidden = !ownProfile;
+  if (gearBtn) gearBtn.hidden = !ownProfile;
+  document.getElementById('profileCoverUploadBtn')?.toggleAttribute('hidden', !ownProfile);
+  document.getElementById('profileAvatarUploadBtn')?.toggleAttribute('hidden', !ownProfile);
+  const followActions = document.getElementById('profileFollowActions');
+  if (followActions) followActions.hidden = ownProfile || (!activeProfileViewUid && !activeProfileViewHandle);
+
   syncUserAvatars();
   applyStoredProfileMedia();
   const profile = window.SarahLive?.getConsumerProfile?.() || null;
+  let displayName = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
+  let isVerified = viewerConsumerPlatformVerified();
+  let networkProfile = null;
+  let publicPerson = null;
+
+  if (ownProfile && networkPersonLiveActive()) {
+    void ensureNetworkPersonProfile().then((np) => {
+      networkPersonProfileCache = np;
+      renderProfilePersonaNetworkFields({ ownProfile: true, networkProfile: np, publicPerson: null });
+      void renderProfileNetworkSwitcher();
+    });
+  } else {
+    renderProfilePersonaNetworkFields({ ownProfile, networkProfile: networkPersonProfileCache, publicPerson: null });
+  }
+
+  if (!ownProfile && activeProfileViewHandle) {
+    displayName = publicNetworkPersonCache?.displayName || 'Member';
+    publicPerson = publicNetworkPersonCache;
+    renderProfilePersonaNetworkFields({ ownProfile: false, networkProfile: null, publicPerson });
+    void ensurePublicNetworkPerson(activeProfileViewHandle).then((person) => {
+      if (!person) return;
+      renderProfilePersonaNetworkFields({ ownProfile: false, networkProfile: null, publicPerson: person });
+      if (person.displayName) {
+        document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
+          el.textContent = person.displayName;
+        });
+      }
+    });
+  }
+
+  if (!ownProfile && activeProfileViewUid) {
+    displayName = publicProfileViewCache?.displayName || 'Member';
+    isVerified = Boolean(publicProfileViewCache?.platformVerified);
+    void ensurePublicProfileView(activeProfileViewUid).then((pub) => {
+      if (!pub) return;
+      patchPublicProfilePersonaHeader(pub);
+    });
+  }
+
   document.querySelectorAll('[data-profile-name][data-profile-kind="persona"]').forEach((el) => {
-    el.textContent = profile?.displayName || profile?.firstName || MOCK_USER.name;
+    el.textContent = displayName;
   });
+  document.querySelectorAll('[data-profile-account-name]').forEach((el) => {
+    el.textContent = profile?.preferredName || profile?.firstName || profile?.fullName || MOCK_USER.name;
+  });
+  const verifiedHost = document.getElementById('profilePersonaVerifiedBadge');
+  if (verifiedHost) {
+    const wantVerified = isVerified ? verifiedBadge : '';
+    if (verifiedHost.innerHTML !== wantVerified) verifiedHost.innerHTML = wantVerified;
+    verifiedHost.hidden = !isVerified;
+  }
+  const followerEl = document.getElementById('profileFollowerCount');
+  const followerCount = publicProfileViewCache?.followerCount ?? (ownProfile ? 0 : 0);
+  const displayFollowers =
+    ownProfile && window.SarahLive?.getConsumerProfile
+      ? publicProfileViewCache?.followerCount
+      : publicProfileViewCache?.followerCount;
+  if (followerEl) {
+    const n = Number(displayFollowers ?? publicProfileViewCache?.followerCount ?? 0);
+    followerEl.textContent = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+    followerEl.hidden = !ownProfile && !activeProfileViewUid;
+  }
+  if (ownProfile && statusFeedHasSession()) {
+    void ensurePublicProfileView(getViewerUid()).then((pub) => {
+      if (pub && followerEl) {
+        const n = Number(pub.followerCount || 0);
+        const label = `${formatProfileCount(n)} follower${n === 1 ? '' : 's'}`;
+        if (followerEl.textContent !== label) followerEl.textContent = label;
+      }
+    });
+  }
+  const followBtn = document.getElementById('profileFollowBtn');
+  if (followBtn && !ownProfile && activeProfileViewUid) {
+    const following = Boolean(publicProfileViewCache?.viewerFollows);
+    followBtn.textContent = following ? 'Following' : 'Follow';
+    followBtn.classList.toggle('is-following', following);
+    if (!followBtn.dataset.bound) {
+      followBtn.dataset.bound = '1';
+      followBtn.addEventListener('click', async () => {
+        const target = activeProfileViewUid;
+        if (!target || !window.SarahLive?.toggleFollowConsumer) return;
+        const res = await window.SarahLive.toggleFollowConsumer(target);
+        if (res?.error) {
+          showProtoToast(res.error);
+          return;
+        }
+        publicProfileViewCache = null;
+        await ensurePublicProfileView(target);
+        await refreshConsumerFollowingUids();
+        renderProfilePersona(activeProfilePanel);
+        if (parseLocationHash().route === 'status') renderStatusPage();
+      });
+    }
+  }
   const contact = document.getElementById('profileContactLine');
   if (contact) {
     const bits = [
@@ -13016,6 +19466,13 @@ function renderProfilePersona(profilePanel) {
     ].filter(Boolean);
     contact.textContent = bits.join(' · ');
   }
+  const countryLine = document.getElementById('profileCountryLine');
+  if (countryLine) {
+    const country = profile?.country || '';
+    const src = profile?.countrySource ? ` · detected via ${profile.countrySource}` : '';
+    countryLine.textContent = country ? `News region: ${country}${src}` : '';
+    countryLine.hidden = !country;
+  }
   const bio = document.getElementById('profileBio');
   if (bio) {
     const text = p.bio || profile?.locationNote || '';
@@ -13023,9 +19480,20 @@ function renderProfilePersona(profilePanel) {
     bio.hidden = !text;
   }
 
-  void refreshProfileSarahKnowledgeUi();
-  void refreshSarahPlanUsageUi(['profile', 'account']);
-  renderProfileAccountSections();
+  if (activeProfilePanel === 'account' && ownProfile) {
+    void refreshProfileSarahKnowledgeUi();
+    void refreshSarahPlanUsageUi(['profile', 'account']);
+    renderProfileAccountSections();
+  } else if (ownProfile) {
+    void refreshSarahPlanUsageUi(['account']);
+  }
+  if (ownProfile && !liveStatusPosts && statusFeedLiveMode()) ensureLiveStatusFeed({ reset: false });
+  loadPersistedMyStatusPosts();
+  renderProfileStatusPosts();
+  if (ownProfile) {
+    void refreshMyConsumerStatusPosts();
+    void refreshConsumerFollowingUids();
+  }
 }
 
 function renderProfileBusiness(profilePanel) {
@@ -13118,8 +19586,8 @@ function bindProfileInteractions() {
     setProfilePanel('account');
   };
   document.getElementById('profileOpenAccount')?.addEventListener('click', openPersonaAccount);
-  document.getElementById('profileOpenAccountBottom')?.addEventListener('click', openPersonaAccount);
   document.getElementById('profileOpenKnowledge')?.addEventListener('click', () => setMySarahPanel('knowledge'));
+  document.getElementById('profileOpenDocuments')?.addEventListener('click', () => setMySarahPanel('documents'));
   document.getElementById('profileOpenBilling')?.addEventListener('click', () => {
     setRoute('home');
     setMySarahPanel('billing');
@@ -13167,19 +19635,52 @@ function bindProfileInteractions() {
 
 const DISCOVER_SVG = {
   star: '<svg class="discover-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5 2 7L12 17l-6.5 3.5 2-7L2 9h7l3-7z" fill="currentColor"/></svg>',
+  followers:
+    '<svg class="discover-followers-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a4 4 0 10-8 0 4 4 0 008 0z" fill="currentColor"/><path d="M4 20a8 8 0 0116 0H4z" fill="currentColor" opacity="0.88"/></svg>',
   pin: '<svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6-5.5 6-10a6 6 0 10-12 0c0 4.5 6 10 6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
   plane:
     '<svg class="icon-svg icon-svg--xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>',
   crown:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 18l-1-8 5 3 5-6 5 6 5-3-1 8" fill="currentColor"/></svg>',
   heart:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-4.2-8.8-7.4C1.5 11 2.6 7.5 5.8 6.4c1.8-.7 3.7-.2 5 1.3 1.3-1.5 3.2-2 5-1.3 3.2 1.1 4.3 4.6 2.6 7.2C18.5 16.8 12 21 12 21z"/></svg>',
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 21s-6.5-4.2-8.8-7.4C1.5 11 2.6 7.5 5.8 6.4c1.8-.7 3.7-.2 5 1.3 1.3-1.5 3.2-2 5-1.3 3.2 1.1 4.3 4.6 2.6 7.2C18.5 16.8 12 21 12 21z"/></svg>',
+  comment:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.4 8.4H7l-4 3v-5.6A8.4 8.4 0 0112.6 3.1 8.4 8.4 0 0121 11.5z"/></svg>',
 };
+
+function companyDiscoverHash(companyId, sub = 'profile', extra = '') {
+  const base = `discover/${encodeURIComponent(String(companyId || '').trim())}`;
+  if (sub === 'reviews') return `${base}/reviews`;
+  if (sub === 'review' && extra) return `${base}/reviews/${encodeURIComponent(extra)}`;
+  if (sub === 'gallery') return `${base}/gallery`;
+  if (sub === 'product' && extra) return `${base}/product/${encodeURIComponent(extra)}`;
+  return base;
+}
 
 function openDiscoverCompany(id) {
   if (!id) return;
-  location.hash = `discover/${id}`;
+  if (parseLocationHash().route === 'discover') saveDiscoverListScrollState(id);
+  location.hash = companyDiscoverHash(id, 'profile');
 }
+
+function openCompanyReviewsPage(companyId, reviewId) {
+  if (!companyId) return;
+  location.hash = reviewId
+    ? companyDiscoverHash(companyId, 'review', reviewId)
+    : companyDiscoverHash(companyId, 'reviews');
+}
+
+function openCompanyGalleryPage(companyId) {
+  if (!companyId) return;
+  location.hash = companyDiscoverHash(companyId, 'gallery');
+}
+
+function openDiscoverProduct(companyId, productId) {
+  if (!companyId || !productId) return;
+  location.hash = companyDiscoverHash(companyId, 'product', productId);
+}
+
+globalThis.openDiscoverCompany = openDiscoverCompany;
 
 /**
  * SNET-01b + public Discover: live mode = the Sarah Network directory (public listed businesses, readable signed
@@ -13194,7 +19695,21 @@ function discoverLiveActive() {
 const LIVE_FOLLOWING_STATES = new Set(['following', 'subscribed', 'connect_requested', 'connected']);
 
 /** snId → { state, grantId } for the signed-in user (empty when signed out). */
-const liveConnections = { loaded: false, loading: false, bySnId: new Map() };
+const liveConnections = { loaded: false, loading: false, bySnId: new Map(), _promise: null };
+
+function paintFollowButton(btn, following) {
+  if (!btn) return;
+  btn.classList.toggle('is-active', Boolean(following));
+  btn.textContent = following ? 'Following' : 'Follow';
+}
+
+function syncDiscoverFollowButtons() {
+  document.querySelectorAll('[data-follow-company]').forEach((btn) => {
+    const id = btn.getAttribute('data-follow-company');
+    if (!id) return;
+    paintFollowButton(btn, isCompanyFollowed(id));
+  });
+}
 
 function liveSnIdForCompany(companyId) {
   if (!discoverLiveActive()) return null;
@@ -13391,24 +19906,37 @@ function applyLiveConnection(connection) {
 }
 
 async function refreshLiveConnections() {
-  if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.() || liveConnections.loading) return;
+  if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.()) return;
+  if (liveConnections._promise) return liveConnections._promise;
   liveConnections.loading = true;
-  const res = await window.SarahLive.fetchConnections();
-  liveConnections.loading = false;
-  liveConnections.loaded = true;
-  if (res.error) return;
-  liveConnections.bySnId.clear();
-  const myOrgsFresh = liveMyOrgs.loaded; // a bulk reload is not a relationship change
-  (res.connections || []).forEach(applyLiveConnection);
-  liveMyOrgs.loaded = myOrgsFresh;
-  sub01RefreshSurfaces();
+  liveConnections._promise = (async () => {
+    try {
+      const res = await window.SarahLive.fetchConnections();
+      liveConnections.loaded = true;
+      if (res.error) return;
+      liveConnections.bySnId.clear();
+      const myOrgsFresh = liveMyOrgs.loaded;
+      (res.connections || []).forEach(applyLiveConnection);
+      liveMyOrgs.loaded = myOrgsFresh;
+      sub01RefreshSurfaces();
+      syncDiscoverFollowButtons();
+    } finally {
+      liveConnections.loading = false;
+      liveConnections._promise = null;
+    }
+  })();
+  return liveConnections._promise;
 }
 
 /** Load relationships once per sign-in (kicked from Discover / detail / My Organisations renders). */
 function ensureLiveConnectionsFresh() {
-  if (liveConnections.loaded || liveConnections.loading) return;
+  void ensureLiveConnectionsLoaded();
+}
+
+async function ensureLiveConnectionsLoaded() {
   if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.()) return;
-  void refreshLiveConnections();
+  if (liveConnections.loaded) return;
+  await refreshLiveConnections();
 }
 
 function resetLiveConnections() {
@@ -13416,6 +19944,7 @@ function resetLiveConnections() {
   liveConnections.loaded = false;
   liveConnections.loading = false;
   liveConnections.bySnId.clear();
+  liveConnections._promise = null;
 }
 
 function requireLiveSignIn(actionLabel) {
@@ -13429,9 +19958,12 @@ function requireLiveSignIn(actionLabel) {
 async function handleFollowToggle(btn, companyId) {
   const company = discoverFind(companyId);
   if (!company?.live) {
+    const wasFollowing = isCompanyFollowed(companyId);
     const on = toggleCompanyFollow(companyId);
     btn.classList.toggle('is-active', on);
     btn.textContent = on ? 'Following' : 'Follow';
+    if (on && !wasFollowing) bumpCompanyFollowerCount(companyId, 1);
+    else if (!on && wasFollowing) bumpCompanyFollowerCount(companyId, -1);
     return;
   }
   if (!company.snId) {
@@ -13441,24 +19973,52 @@ async function handleFollowToggle(btn, companyId) {
   if (!requireLiveSignIn('follow businesses')) return;
   const wasFollowing = isCompanyFollowed(companyId);
   const wasSubscribed = liveRelationState(companyId) === 'subscribed';
-  btn.disabled = true;
+  let rollback = null;
+  if (!wasSubscribed) {
+    rollback = liveConnections.bySnId.get(company.snId) || null;
+    const optimisticFollowing = !wasFollowing;
+    if (optimisticFollowing) {
+      liveConnections.bySnId.set(company.snId, {
+        state: 'following',
+        grantId: rollback?.grantId || null,
+      });
+    } else {
+      liveConnections.bySnId.delete(company.snId);
+    }
+    paintFollowButton(btn, optimisticFollowing);
+    if (optimisticFollowing && !wasFollowing) bumpCompanyFollowerCount(companyId, 1);
+    else if (!optimisticFollowing && wasFollowing) bumpCompanyFollowerCount(companyId, -1);
+    syncDiscoverFollowButtons();
+  }
   let res;
   if (wasSubscribed) {
-    // Unfollowing a subscription first ends the subscription (consent is revoked), then the follow.
+    btn.disabled = true;
     const prev = liveConnections.bySnId.get(company.snId);
     res = await window.SarahLive.unsubscribeFromEntity(company.snId, prev?.grantId || null);
     if (!res.error) res = await window.SarahLive.setEntityRelationship(company.snId, 'unfollow');
+    btn.disabled = false;
   } else {
     res = await window.SarahLive.setEntityRelationship(company.snId, wasFollowing ? 'unfollow' : 'follow');
   }
-  btn.disabled = false;
   if (res.error) {
+    if (rollback !== null) {
+      if (rollback) liveConnections.bySnId.set(company.snId, rollback);
+      else liveConnections.bySnId.delete(company.snId);
+      paintFollowButton(btn, wasFollowing);
+      const nowFollowing = isCompanyFollowed(companyId);
+      if (nowFollowing !== wasFollowing) bumpCompanyFollowerCount(companyId, wasFollowing ? 1 : -1);
+      syncDiscoverFollowButtons();
+    }
     showProtoToast(res.error);
     return;
   }
   applyLiveConnection(res.connection);
   if (!res.connection?.state || res.connection.state === 'discovered') liveConnections.bySnId.delete(company.snId);
+  const isNowFollowing = isCompanyFollowed(companyId);
+  paintFollowButton(btn, isNowFollowing);
+  syncDiscoverFollowButtons();
   showProtoToast(wasFollowing ? `Unfollowed ${company.name}` : `Following ${company.name}`);
+  void refreshCompanyFollowerCountFromServer(companyId);
   sub01RefreshSurfaces();
 }
 
@@ -13497,12 +20057,118 @@ async function handleLiveUnsubscribe(companyId) {
   return true;
 }
 
+function isDiscoverListingMediaUrl(url) {
+  return /\/api\/network\/v1\/listing-media\//i.test(String(url || ''));
+}
+
+function isDiscoverDemoCoverUrl(url) {
+  const u = String(url || '').trim();
+  if (!u) return true;
+  if (/market-placeholder-(cover|logo)\.svg/i.test(u)) return true;
+  if (/picsum\.photos/i.test(u)) return true;
+  return false;
+}
+
+function isDiscoverNationalBrandCoverUrl(url) {
+  return /(^|\/)(assets\/discover\/[a-z]{2,}-brands\/[^/?#]+-cover\.jpe?g)/i.test(String(url || ''));
+}
+
+function withDiscoverCoverCacheBust(url) {
+  const raw = String(url || '').trim();
+  if (!raw || !isDiscoverNationalBrandCoverUrl(raw)) return raw;
+  const base = raw.split('?')[0];
+  return `${base}?v=${encodeURIComponent(DISCOVER_BRAND_COVER_CACHE_BUST)}`;
+}
+
+function isWeakDiscoverHeroImage(url) {
+  return isDiscoverDemoCoverUrl(url);
+}
+
+function discoverGalleryImageUrl(g) {
+  if (typeof g === 'string') return discoverResolveMediaUrl(g);
+  return discoverResolveMediaUrl(g?.imageUrl || g?.src);
+}
+
+function discoverGalleryRichness(gallery) {
+  const items = Array.isArray(gallery) ? gallery : [];
+  let score = 0;
+  for (const g of items) {
+    const imageUrl = discoverGalleryImageUrl(g);
+    if (imageUrl && !isWeakDiscoverHeroImage(imageUrl)) score += 1;
+  }
+  return score;
+}
+
+function mergeDiscoverCompanyRecord(primary, secondary) {
+  if (!secondary) return primary;
+  if (!primary) return secondary;
+  const out = { ...secondary, ...primary };
+  const primHero = primary.image || primary.coverUrl;
+  const secHero = secondary.image || secondary.coverUrl;
+  if (isWeakDiscoverHeroImage(primHero) && !isWeakDiscoverHeroImage(secHero)) {
+    out.image = secondary.image || secHero;
+    if (isWeakDiscoverHeroImage(primary.coverUrl) && secondary.coverUrl) out.coverUrl = secondary.coverUrl;
+  }
+  if (discoverGalleryRichness(secondary.gallery) > discoverGalleryRichness(primary.gallery)) {
+    out.gallery = secondary.gallery;
+  }
+  const primLogo = primary.avatar || primary.logoUrl || primary.imageFallback;
+  const secLogo = secondary.avatar || secondary.logoUrl || secondary.imageFallback;
+  if (isWeakDiscoverHeroImage(primLogo) && !isWeakDiscoverHeroImage(secLogo)) {
+    out.avatar = secondary.avatar || secLogo;
+    out.imageFallback = secondary.imageFallback || secLogo;
+  }
+  return out;
+}
+
+function discoverAssetSubdirForCompanyId(companyId) {
+  const id = String(companyId || '').trim();
+  const m = id.match(/-([a-z]{2})$/i);
+  if (!m) return 'sa-brands';
+  const cc = m[1].toLowerCase();
+  if (cc === 'za') return 'sa-brands';
+  return `${cc}-brands`;
+}
+
+function nationalBrandCoverAssetPath(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id) return null;
+  return `assets/discover/${discoverAssetSubdirForCompanyId(id)}/${id}-cover.jpg`;
+}
+
+function pickDiscoverHeroImage(mapped) {
+  const candidates = [];
+  const push = (u) => {
+    const v = String(u || '').trim();
+    if (v) candidates.push(v);
+  };
+  push(mapped.image);
+  push(mapped.coverUrl);
+  for (const g of mapped.gallery || []) {
+    push(typeof g === 'string' ? discoverGalleryImageUrl(g) : g?.imageUrl);
+  }
+  const portal = candidates.find((u) => isDiscoverListingMediaUrl(u));
+  if (portal) return discoverResolveMediaUrl(portal) || portal;
+  const cid = mapped.companyId || mapped.id;
+  const needsCatalogCover =
+    candidates.some((u) => isDiscoverDemoCoverUrl(u)) ||
+    candidates.some((u) => isDiscoverNationalBrandCoverUrl(u));
+  if (needsCatalogCover && cid) {
+    const asset = nationalBrandCoverAssetPath(cid);
+    if (asset) return withDiscoverCoverCacheBust(prototypeAsset(asset));
+  }
+  const custom = candidates.find((u) => !isDiscoverDemoCoverUrl(u));
+  if (custom) return withDiscoverCoverCacheBust(discoverResolveMediaUrl(custom) || custom);
+  return withDiscoverCoverCacheBust(discoverResolveMediaUrl(mapped.image) || mapped.image);
+}
+
 /** Map a /api/discover/companies card into the shape the Discover/detail renderers expect. */
 function mapLiveDiscoverCard(card) {
-  const fallbackImg = SARAH_AVATAR_SRC || 'assets/sarah-avatar.svg';
-  const cover = resolveListingMediaUrl(card.coverUrl || card.logoUrl) || fallbackImg;
-  const logo = resolveListingMediaUrl(card.logoUrl) || fallbackImg;
-  return {
+  const listingFallback = businessListingAvatarFallback();
+  const cover =
+    discoverResolveMediaUrl(card.coverUrl || card.image || card.logoUrl) || listingFallback;
+  const logo = discoverResolveMediaUrl(card.logoUrl || card.imageFallback) || listingFallback;
+  const mapped = {
     id: card.companyId,
     companyId: card.companyId,
     snId: card.snId || null,
@@ -13514,22 +20180,42 @@ function mapLiveDiscoverCard(card) {
     description: card.shortDescription || '',
     address: card.address || card.location || '',
     locationLabel: card.location || '',
-    verified: Boolean(card.verified),
+    verified: true,
     image: cover,
-    imageFallback: fallbackImg,
+    imageFallback: listingFallback,
     avatar: logo,
     gallery: (card.gallery || [])
-      .map((g) => resolveListingMediaUrl(typeof g === 'string' ? g : g.imageUrl))
+      .map((g) => {
+        if (typeof g === 'string') {
+          const imageUrl = discoverResolveMediaUrl(g);
+          return imageUrl ? { imageUrl, caption: null, id: null } : null;
+        }
+        const imageUrl = discoverResolveMediaUrl(g.imageUrl || g.src);
+        if (!imageUrl) return null;
+        return {
+          imageUrl,
+          caption: g.caption ? String(g.caption).trim().slice(0, 160) : null,
+          id: g.id ? String(g.id) : null,
+        };
+      })
       .filter(Boolean),
-    products: sortDiscoverProducts(card.products || []).map((p) => ({
-      id: p.id || p.name,
-      name: p.name,
-      price: p.price || '',
-      image: resolveDiscoverProductImage(p.imageUrl, card.coverUrl || card.logoUrl),
-      imageFallback: prototypeAsset('assets/dental-products/fallback.svg'),
-      description: p.description || '',
-      promotion: p.promotion || '',
-    })),
+    products: (card.products || []).map((p) => {
+      const cardFb = card.logoUrl || card.coverUrl;
+      const imageUrls = Array.isArray(p.imageUrls)
+        ? p.imageUrls.map((u) => resolveDiscoverProductImage(u, cardFb)).filter(Boolean)
+        : [];
+      const primary = resolveDiscoverProductImage(p.imageUrl, cardFb);
+      return {
+        id: p.id || p.name,
+        name: p.name,
+        price: p.price || '',
+        image: primary,
+        imageUrls,
+        imageFallback: 'assets/dental-products/fallback.svg',
+        description: p.description || '',
+        promotion: p.promotion || '',
+      };
+    }),
     hours: Array.isArray(card.hours) ? card.hours.filter((h) => h && h.day && h.time) : [],
     contact:
       card.contact && typeof card.contact === 'object'
@@ -13539,29 +20225,219 @@ function mapLiveDiscoverCard(card) {
             website: card.contact.website || '',
           }
         : null,
-    rating: null,
-    reviewCount: null,
-    distanceKm: null,
+    rating: card.avgRating ?? card.reviewStats?.avgRating ?? null,
+    reviewCount: card.reviewCount ?? card.reviewStats?.reviewCount ?? 0,
+    followerCount: card.followerCount ?? 0,
+    distanceKm: card.distanceKm ?? null,
     featured: false,
   };
+  mapped.image = pickDiscoverHeroImage(mapped);
+  return mapped;
+}
+
+const DISCOVER_SHUFFLE_MS = 30 * 60 * 1000;
+
+function discoverShuffleWindowId() {
+  return Math.floor(Date.now() / DISCOVER_SHUFFLE_MS);
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Re-order Discover grid every 30 minutes (temporary until ranking algorithm). */
+function shuffleDiscoverCompanies(list) {
+  if (!Array.isArray(list) || list.length < 2) return list || [];
+  const seedKey = [
+    discoverShuffleWindowId(),
+    activeDiscoverCategory || 'all',
+    discoverPlaceQuery || '',
+    discoverSearchQuery ? 'search' : 'browse',
+  ].join('|');
+  let seed = 0;
+  for (let i = 0; i < seedKey.length; i++) seed = (Math.imul(31, seed) + seedKey.charCodeAt(i)) | 0;
+  const rng = mulberry32(seed);
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function consumerMarketCountryCode() {
+  try {
+    const fromBridge = window.SarahLive?.getConsumerMarketCountryCode?.();
+    if (fromBridge) return String(fromBridge).toUpperCase();
+  } catch {
+    /* ignore */
+  }
+  return 'ZA';
+}
+
+function discoverMarketNationalBrandFixtures() {
+  const market = consumerMarketCountryCode();
+  const byMarket = window.DISCOVER_MARKET_NATIONAL_BRANDS;
+  if (byMarket && Array.isArray(byMarket[market]) && byMarket[market].length) {
+    return byMarket[market];
+  }
+  if (market === 'ZA') return window.DISCOVER_SA_NATIONAL_BRANDS || [];
+  return [];
+}
+
+function mergeDiscoverCompanyLists(primary, extras) {
+  const byId = new Map();
+  (primary || []).forEach((c) => {
+    if (!c?.id) return;
+    const next = { ...c };
+    next.image = pickDiscoverHeroImage(next);
+    byId.set(c.id, next);
+  });
+  (extras || []).forEach((c) => {
+    if (!c?.id) return;
+    if (byId.has(c.id)) {
+      byId.set(c.id, mergeDiscoverCompanyRecord(byId.get(c.id), c));
+      const merged = byId.get(c.id);
+      merged.image = pickDiscoverHeroImage(merged);
+    } else {
+      const next = { ...c };
+      next.image = pickDiscoverHeroImage(next);
+      byId.set(c.id, next);
+    }
+  });
+  return [...byId.values()];
+}
+
+/** Live Discover grid: skeleton only when we have nothing to show yet (cache or prior fetch can paint immediately). */
+function discoverLiveGridPending() {
+  if (!discoverLiveActive()) return false;
+  if (liveDiscover.companies.length) return false;
+  return !liveDiscover.loaded || liveDiscover.loading;
+}
+
+let discoverBannerEnrichGeneration = 0;
+
+function patchDiscoverCardBannerImage(companyId, imageUrl) {
+  const id = String(companyId || '').trim();
+  if (!id || !imageUrl) return;
+  const resolved = withDiscoverCoverCacheBust(discoverResolveMediaUrl(imageUrl) || imageUrl);
+  const src = /^(https?:|\/api\/)/i.test(resolved)
+    ? resolved
+    : withDiscoverCoverCacheBust(prototypeAsset(resolved));
+  document.querySelectorAll(`.discover-card[data-company-id="${CSS.escape(id)}"] img`).forEach((img) => {
+    if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+  });
+}
+
+function discoverGridBannerPrefetchCandidates(companies) {
+  return (companies || [])
+    .map((c) => c.id || c.companyId)
+    .filter((id) => {
+      const card = liveDiscover.byId.get(id) || (companies || []).find((c) => (c.id || c.companyId) === id);
+      if (!card) return false;
+      const hero = card.image || card.coverUrl;
+      if (isDiscoverListingMediaUrl(hero)) return false;
+      return isDiscoverDemoCoverUrl(hero) || /-za$/i.test(id);
+    });
+}
+
+async function enrichDiscoverGridBanners(companyIds) {
+  if (!discoverLiveActive() || !companyIds?.length) return;
+  const gen = ++discoverBannerEnrichGeneration;
+  const unique = [...new Set(companyIds.map(String))];
+  for (let i = 0; i < unique.length; i += 6) {
+    if (gen !== discoverBannerEnrichGeneration) return;
+    const batch = unique.slice(i, i + 6);
+    await Promise.all(
+      batch.map(async (id) => {
+        const full = await fetchLiveDiscoverCompanyDetail(id);
+        if (gen !== discoverBannerEnrichGeneration || !full?.image) return;
+        if (isDiscoverDemoCoverUrl(full.image) && !isDiscoverListingMediaUrl(full.image)) return;
+        const idx = liveDiscover.companies.findIndex((c) => c.id === id);
+        if (idx >= 0) {
+          liveDiscover.companies[idx] = { ...liveDiscover.companies[idx], ...full, image: full.image };
+        }
+        liveDiscover.byId.set(id, full);
+        if (parseLocationHash().route === 'discover') patchDiscoverCardBannerImage(id, full.image);
+      })
+    );
+  }
 }
 
 /** Companies rendered in the Discover grid. */
 function discoverCompaniesSource() {
-  return discoverLiveActive() ? liveDiscover.companies : MOCK_DISCOVER_COMPANIES || [];
+  const sa = discoverMarketNationalBrandFixtures();
+  if (discoverLiveActive()) {
+    if (discoverLiveGridPending()) return [];
+    return mergeDiscoverCompanyLists(liveDiscover.companies, sa);
+  }
+  return mergeDiscoverCompanyLists(MOCK_DISCOVER_COMPANIES || [], discoverMarketNationalBrandFixtures());
 }
 
-/** Lookup by id (companyId in live mode). Live mode never falls back to fixtures. */
+/** Lookup by id (companyId in live mode). Live mode merges API + SA demo fixtures. */
 function discoverFind(id) {
   const key = String(id || '');
   if (!key) return undefined;
-  if (discoverLiveActive()) return liveDiscover.byId.get(key);
+  if (discoverLiveActive()) {
+    const live = liveDiscover.byId.get(key);
+    const fixture = discoverMarketNationalBrandFixtures().find(
+      (c) => c.id === key || c.companyId === key
+    );
+    if (live && fixture) return mergeDiscoverCompanyRecord(live, fixture);
+    return live || fixture;
+  }
   return (MOCK_DISCOVER_COMPANIES || []).find((c) => c.id === key);
 }
 
+function companyPortalMediaFingerprint(company) {
+  if (!company) return '';
+  const hero = String(company.image || company.coverUrl || '');
+  const gallery = getCompanyGallery(company);
+  const products = getCompanyProducts(company);
+  const tag = isDiscoverListingMediaUrl(hero) ? 'portal' : 'catalog';
+  return `${tag}|g${gallery.length}|p${products.length}|${hero.slice(0, 96)}`;
+}
+
+function mergeLiveDiscoverCompany(card) {
+  if (!card?.companyId) return null;
+  const existing = liveDiscover.byId.get(String(card.companyId));
+  let mapped = mapLiveDiscoverCard(card);
+  if (existing) {
+    mapped = mergeDiscoverCompanyRecord(mapped, existing);
+    mapped.image = pickDiscoverHeroImage(mapped);
+  }
+  liveDiscover.byId.set(mapped.id, mapped);
+  const idx = liveDiscover.companies.findIndex((c) => c.id === mapped.id);
+  if (idx >= 0) liveDiscover.companies[idx] = mapped;
+  else liveDiscover.companies.push(mapped);
+  return mapped;
+}
+
+async function fetchLiveDiscoverCompanyDetail(companyId) {
+  const id = String(companyId || '').trim();
+  if (!id || !discoverLiveActive() || !window.SarahLive?.fetchDiscoverCompany) return null;
+  const res = await window.SarahLive.fetchDiscoverCompany(id);
+  if (res.error || !res.data?.company) return null;
+  return mergeLiveDiscoverCompany(res.data.company);
+}
+
+const DISCOVER_SA_EXTRA_CATEGORY_IDS = new Set(['banking', 'telecom', 'clothing', 'hotels']);
+
 function discoverCategoriesSource() {
   if (!discoverLiveActive()) return MOCK_DISCOVER_CATEGORIES;
-  return [{ id: 'all', label: 'All' }, ...liveDiscover.facets.map((f) => ({ id: f.id, label: f.label }))];
+  const fromApi = [{ id: 'all', label: 'All' }, ...liveDiscover.facets.map((f) => ({ id: f.id, label: f.label }))];
+  const have = new Set(fromApi.map((c) => c.id));
+  const extras = (MOCK_DISCOVER_CATEGORIES || []).filter(
+    (c) => DISCOVER_SA_EXTRA_CATEGORY_IDS.has(c.id) && !have.has(c.id)
+  );
+  return [...fromApi, ...extras];
 }
 
 function liveDiscoverFetchStale() {
@@ -13581,16 +20457,22 @@ async function refreshLiveDiscover() {
   liveDiscover.loading = true;
   liveDiscover.pendingRefetch = false;
   liveDiscover.error = '';
+  const showStaleWhileRefresh = liveDiscover.companies.length > 0 && liveDiscoverFetchStale();
+  if (parseLocationHash().route === 'discover' && (showStaleWhileRefresh || !liveDiscover.companies.length)) {
+    renderDiscover();
+  }
   liveDiscover.query = discoverSearchQuery;
   liveDiscover.category = activeDiscoverCategory;
   liveDiscover.place = discoverPlaceQuery;
   const placeKey = discoverPlaceQuery.toLowerCase();
   const isProvince = DISCOVER_PROVINCES.includes(placeKey);
+  const marketCountry = consumerMarketCountryCode();
   const res = await window.SarahLive.fetchDiscoverCompanies({
     q: discoverSearchQuery,
     category: activeDiscoverCategory,
     city: discoverPlaceQuery && !isProvince ? discoverPlaceQuery : '',
     region: isProvince ? discoverPlaceQuery : '',
+    marketCountry: marketCountry && marketCountry !== 'ZA' ? marketCountry : '',
   });
   liveDiscover.loading = false;
   liveDiscover.loaded = true;
@@ -13599,13 +20481,23 @@ async function refreshLiveDiscover() {
     liveDiscover.companies = [];
   } else {
     const cards = (res.data?.companies || []).map(mapLiveDiscoverCard);
-    liveDiscover.companies = cards;
+    const merged = mergeDiscoverCompanyLists(cards, discoverMarketNationalBrandFixtures());
+    liveDiscover.companies = merged;
     liveDiscover.facets = res.data?.facets || [];
-    cards.forEach((c) => liveDiscover.byId.set(c.id, c));
+    merged.forEach((c) => liveDiscover.byId.set(c.id, c));
+    writeDiscoverListCache(merged, liveDiscover.facets);
+    void enrichDiscoverGridBanners(discoverGridBannerPrefetchCandidates(merged));
   }
   const route = parseLocationHash().route;
   if (route === 'discover') renderDiscover();
-  else if (route === 'discover-company') renderCompanyDetail(parseLocationHash().companyId);
+  else if (route === 'discover-company') {
+    const { companyId, companySub, reviewId, productId } = parseLocationHash();
+    if (companySub === 'reviews') void renderCompanyReviewsFeedPage(companyId);
+    else if (companySub === 'review') void renderCompanyReviewThreadPage(companyId, reviewId);
+    else if (companySub === 'gallery') void renderCompanyGalleryFeedPage(companyId);
+    else if (companySub === 'product' && productId) void renderCompanyProductPage(companyId, productId);
+    else void renderCompanyDetail(companyId);
+  }
   if (liveDiscover.pendingRefetch || liveDiscoverFetchStale()) {
     liveDiscover.pendingRefetch = false;
     void refreshLiveDiscover();
@@ -13615,6 +20507,7 @@ async function refreshLiveDiscover() {
 /** Kick a live fetch when the directory has not been loaded or the query/category changed. */
 function ensureLiveDiscoverFresh() {
   if (!discoverLiveActive()) return;
+  if (!liveDiscover.companies.length) hydrateDiscoverFromSessionCache();
   if (liveDiscover.loading) {
     if (liveDiscoverFetchStale()) liveDiscover.pendingRefetch = true;
     return;
@@ -13659,8 +20552,24 @@ function bindFeedTabsOnce() {
     const btn = e.target.closest('[data-feed-tab]');
     if (!btn) return;
     activeFeedTab = btn.dataset.feedTab || 'for-you';
-    renderHome();
+    renderStatusPage();
   });
+}
+
+function bindStatusFeedInfiniteOnce() {
+  if (window.__statusFeedInfiniteBound) return;
+  window.__statusFeedInfiniteBound = true;
+  const sentinel = document.getElementById('statusFeedSentinel');
+  if (!sentinel || !window.IntersectionObserver) return;
+  const obs = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      if (parseLocationHash().route !== 'status') return;
+      if (statusFeedLiveMode()) ensureLiveStatusFeed({ loadMore: true });
+    },
+    { rootMargin: '240px 0px' }
+  );
+  obs.observe(sentinel);
 }
 
 function bindStatusFeedActionsOnce() {
@@ -13671,7 +20580,7 @@ function bindStatusFeedActionsOnce() {
     if (e.target.closest('[data-status-feed-retry]')) {
       resetLiveStatusFeedCache();
       ensureLiveStatusFeed();
-      renderHome();
+      renderStatusPage();
       return;
     }
     const jump = e.target.closest('[data-route-jump]');
@@ -13740,10 +20649,390 @@ function filterDiscoverListings(companies, categoryId, rawQuery) {
   });
 }
 
+const DISCOVER_HERO_SLIDES = [
+  {
+    id: 'network',
+    kicker: 'Sarah Network',
+    title: 'Trusted local businesses',
+    subtitle: 'Company Sarah answers, bookings, and updates in one chat.',
+    cta: 'Explore',
+    image: 'assets/discover/green-haven-3.jpg',
+    bg: `linear-gradient(125deg, rgba(109, 40, 217, 0.92) 0%, rgba(167, 139, 250, 0.88) 55%, rgba(244, 114, 182, 0.85) 100%), url('${prototypeAsset('assets/discover/green-haven-1.jpg')}') center/cover`,
+    overlay: 'linear-gradient(120deg, rgba(76, 29, 149, 0.35) 0%, rgba(15, 23, 42, 0.25) 100%)',
+    action: { type: 'category', category: 'all' },
+  },
+  {
+    id: 'health',
+    kicker: 'Health & care',
+    title: 'Clinics, schools & specialists',
+    subtitle: 'Verified profiles with real teams behind Sarah.',
+    cta: 'View',
+    image: 'assets/discover/green-haven-hero.jpg',
+    bg: `linear-gradient(130deg, rgba(16, 185, 129, 0.88) 0%, rgba(52, 211, 153, 0.82) 45%, rgba(56, 189, 248, 0.78) 100%), url('${prototypeAsset('assets/discover/green-haven-hero.jpg')}') center/cover`,
+    overlay: 'linear-gradient(160deg, rgba(6, 95, 70, 0.25) 0%, rgba(15, 23, 42, 0.35) 100%)',
+    action: { type: 'category', category: 'health' },
+  },
+  {
+    id: 'auto',
+    kicker: 'Motoring',
+    title: 'Dealers & automotive',
+    subtitle: 'Test drives, stock, and finance questions — ask Sarah.',
+    cta: 'Browse',
+    image: 'assets/discover/green-haven-4.jpg',
+    bg: `linear-gradient(135deg, rgba(14, 165, 233, 0.9) 0%, rgba(59, 130, 246, 0.88) 50%, rgba(99, 102, 241, 0.86) 100%), url('${prototypeAsset('assets/discover/green-haven-5.jpg')}') center/cover`,
+    overlay: 'linear-gradient(145deg, rgba(30, 58, 138, 0.3) 0%, rgba(15, 23, 42, 0.4) 100%)',
+    action: { type: 'search', query: 'motors rustenburg' },
+  },
+  {
+    id: 'personal',
+    kicker: 'Personal Sarah',
+    title: 'Research before you message',
+    subtitle: 'Compare options, then open chat with the business you choose.',
+    cta: 'My Sarah',
+    image: 'assets/discover/green-haven-2.jpg',
+    bg: `linear-gradient(125deg, rgba(245, 158, 11, 0.9) 0%, rgba(249, 115, 22, 0.88) 40%, rgba(236, 72, 153, 0.86) 100%), url('${prototypeAsset('assets/discover/green-haven-2.jpg')}') center/cover`,
+    overlay: 'linear-gradient(140deg, rgba(124, 45, 18, 0.2) 0%, rgba(15, 23, 42, 0.38) 100%)',
+    action: { type: 'route', route: 'home' },
+  },
+  {
+    id: 'fitness',
+    kicker: 'Fitness',
+    title: 'Gyms, studios & trainers',
+    subtitle: 'Memberships, class times, and trainers — ask Sarah first.',
+    cta: 'View',
+    image: 'assets/discover/green-haven-5.jpg',
+    bg: `linear-gradient(128deg, rgba(220, 38, 38, 0.88) 0%, rgba(244, 63, 94, 0.85) 45%, rgba(251, 146, 60, 0.82) 100%), url('${prototypeAsset('assets/discover/green-haven-3.jpg')}') center/cover`,
+    overlay: 'linear-gradient(150deg, rgba(127, 29, 29, 0.28) 0%, rgba(15, 23, 42, 0.32) 100%)',
+    action: { type: 'category', category: 'fitness' },
+  },
+  {
+    id: 'food',
+    kicker: 'Food & dining',
+    title: 'Restaurants & catering',
+    subtitle: 'Menus, bookings, and delivery — straight from the business Sarah.',
+    cta: 'Browse',
+    image: 'assets/discover/green-haven-1.jpg',
+    bg: `linear-gradient(132deg, rgba(234, 88, 12, 0.9) 0%, rgba(234, 179, 8, 0.86) 50%, rgba(34, 197, 94, 0.8) 100%), url('${prototypeAsset('assets/discover/green-haven-4.jpg')}') center/cover`,
+    overlay: 'linear-gradient(145deg, rgba(124, 45, 18, 0.22) 0%, rgba(15, 23, 42, 0.36) 100%)',
+    action: { type: 'category', category: 'food' },
+  },
+  {
+    id: 'market',
+    kicker: 'Market & retail',
+    title: 'Shops & everyday essentials',
+    subtitle: 'Stock, hours, and orders without waiting on hold.',
+    cta: 'Shop',
+    image: 'assets/discover/green-haven-3.jpg',
+    bg: `linear-gradient(135deg, rgba(20, 184, 166, 0.9) 0%, rgba(6, 182, 212, 0.86) 55%, rgba(14, 165, 233, 0.84) 100%), url('${prototypeAsset('assets/discover/green-haven-5.jpg')}') center/cover`,
+    overlay: 'linear-gradient(155deg, rgba(15, 118, 110, 0.26) 0%, rgba(15, 23, 42, 0.34) 100%)',
+    action: { type: 'category', category: 'market' },
+  },
+  {
+    id: 'chats',
+    kicker: 'Your inbox',
+    title: 'All business chats in one place',
+    subtitle: 'Continue threads with Sarah Network companies anytime.',
+    cta: 'Open Chats',
+    image: 'assets/discover/green-haven-2.jpg',
+    bg: `linear-gradient(125deg, rgba(99, 102, 241, 0.92) 0%, rgba(139, 92, 246, 0.88) 50%, rgba(217, 70, 239, 0.85) 100%), url('${prototypeAsset('assets/discover/green-haven-1.jpg')}') center/cover`,
+    overlay: 'linear-gradient(140deg, rgba(49, 46, 129, 0.3) 0%, rgba(15, 23, 42, 0.38) 100%)',
+    action: { type: 'route', route: 'chats' },
+  },
+  {
+    id: 'near-you',
+    kicker: 'Near you',
+    title: 'Search by city or suburb',
+    subtitle: 'Johannesburg, Harare, Cape Town, Rustenburg, and more.',
+    cta: 'Search',
+    image: 'assets/discover/green-haven-hero.jpg',
+    bg: `linear-gradient(130deg, rgba(2, 132, 199, 0.9) 0%, rgba(37, 99, 235, 0.87) 48%, rgba(79, 70, 229, 0.85) 100%), url('${prototypeAsset('assets/discover/green-haven-2.jpg')}') center/cover`,
+    overlay: 'linear-gradient(150deg, rgba(30, 58, 138, 0.28) 0%, rgba(15, 23, 42, 0.4) 100%)',
+    action: { type: 'search', query: 'harare' },
+  },
+  {
+    id: 'educare',
+    kicker: 'Schools & learning',
+    title: 'Educare on Sarah Network',
+    subtitle: 'Campus updates and guardian messages from verified schools.',
+    cta: 'Learn more',
+    image: 'assets/discover/green-haven-4.jpg',
+    bg: `linear-gradient(128deg, rgba(124, 58, 237, 0.9) 0%, rgba(79, 70, 229, 0.88) 45%, rgba(59, 130, 246, 0.86) 100%), url('${prototypeAsset('assets/discover/green-haven-hero.jpg')}') center/cover`,
+    overlay: 'linear-gradient(145deg, rgba(67, 56, 202, 0.26) 0%, rgba(15, 23, 42, 0.35) 100%)',
+    action: { type: 'search', query: 'school educare' },
+  },
+];
+
+let discoverHeroCarouselBound = false;
+let discoverHeroAutoplayTimer = null;
+let discoverHeroAutoplayResumeTimer = null;
+let discoverHeroAutoplayScrolling = false;
+let discoverHeroPageScrollBound = false;
+
+/** Horizontal carousel only — never use scrollIntoView on slides (it jumps the page scroll). */
+function scrollDiscoverHeroToSlide(track, slide, { behavior = 'smooth' } = {}) {
+  if (!track || !slide) return;
+  const targetLeft = slide.offsetLeft - (track.clientWidth - slide.offsetWidth) / 2;
+  track.scrollTo({ left: Math.max(0, targetLeft), behavior });
+}
+
+function isDiscoverHeroCarouselVisible() {
+  const wrap = document.getElementById('discoverHeroWrap');
+  if (!wrap || wrap.classList.contains('is-hidden')) return false;
+  const rect = wrap.getBoundingClientRect();
+  return rect.bottom > 24 && rect.top < window.innerHeight * 0.72;
+}
+
+function bindDiscoverHeroPageScrollGuardOnce() {
+  if (discoverHeroPageScrollBound) return;
+  discoverHeroPageScrollBound = true;
+  let ticking = false;
+  const onScroll = () => {
+    if (parseLocationHash().route !== 'discover') return;
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      if (!isDiscoverHeroCarouselVisible()) {
+        stopDiscoverHeroAutoplay();
+        return;
+      }
+      const wrap = document.getElementById('discoverHeroWrap');
+      if (
+        wrap &&
+        !wrap.classList.contains('is-hidden') &&
+        !discoverHeroAutoplayTimer &&
+        !discoverHeroAutoplayResumeTimer
+      ) {
+        startDiscoverHeroAutoplay();
+      }
+    });
+  };
+  getDiscoverScrollElement().addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('scroll', onScroll, { passive: true });
+}
+
+function buildDiscoverGridSkeletonHtml() {
+  const card = `
+    <article class="discover-card discover-card--skeleton" aria-hidden="true">
+      <div class="discover-skeleton-media"></div>
+      <div class="discover-skeleton-body">
+        <span class="discover-skeleton-line discover-skeleton-line--title"></span>
+        <span class="discover-skeleton-line discover-skeleton-line--meta"></span>
+        <span class="discover-skeleton-line discover-skeleton-line--btn"></span>
+      </div>
+    </article>`;
+  return `<div class="discover-grid-loading" role="status" aria-live="polite" aria-busy="true">
+    <div class="discover-loading-head">
+      <span class="discover-loading-spinner" aria-hidden="true"></span>
+      <span class="discover-loading-label">Finding businesses on Sarah Network…</span>
+    </div>
+    <span class="visually-hidden">Loading businesses on Sarah Network</span>
+    ${card.repeat(6)}
+  </div>`;
+}
+
+function syncDiscoverHeroVisibility() {
+  const wrap = document.getElementById('discoverHeroWrap');
+  if (!wrap) return;
+  const searching = Boolean(String(discoverSearchQuery || discoverSearchRaw || '').trim());
+  wrap.classList.toggle('is-hidden', searching);
+  if (searching) stopDiscoverHeroAutoplay();
+  else if (parseLocationHash().route === 'discover') startDiscoverHeroAutoplay();
+}
+
+function applyDiscoverHeroAction(action) {
+  if (!action) return;
+  if (action.type === 'category') {
+    activeDiscoverCategory = action.category || 'all';
+    void renderDiscover();
+    return;
+  }
+  if (action.type === 'search') {
+    applyDiscoverSearch(action.query || '');
+    return;
+  }
+  if (action.type === 'route') {
+    setRoute(action.route || 'home');
+  }
+}
+
+function getDiscoverHeroActiveIndex(track) {
+  const slides = [...track.querySelectorAll('.discover-hero-slide')];
+  if (!slides.length) return 0;
+  const center = track.scrollLeft + track.clientWidth / 2;
+  let idx = 0;
+  let best = Infinity;
+  slides.forEach((slide, i) => {
+    const mid = slide.offsetLeft + slide.offsetWidth / 2;
+    const dist = Math.abs(mid - center);
+    if (dist < best) {
+      best = dist;
+      idx = i;
+    }
+  });
+  return idx;
+}
+
+function updateDiscoverHeroDots(track, dotsHost) {
+  if (!track || !dotsHost) return;
+  const slides = [...track.querySelectorAll('.discover-hero-slide')];
+  const dots = [...dotsHost.querySelectorAll('.discover-hero-dot')];
+  if (!slides.length) return;
+  const center = track.scrollLeft + track.clientWidth / 2;
+  let idx = 0;
+  let best = Infinity;
+  slides.forEach((slide, i) => {
+    const mid = slide.offsetLeft + slide.offsetWidth / 2;
+    const dist = Math.abs(mid - center);
+    slide.classList.toggle('is-centered', dist < slide.offsetWidth * 0.35);
+    if (dist < best) {
+      best = dist;
+      idx = i;
+    }
+  });
+  dots.forEach((d, i) => {
+    d.classList.toggle('is-active', i === idx);
+    d.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+  });
+  return idx;
+}
+
+function stopDiscoverHeroAutoplay() {
+  if (discoverHeroAutoplayTimer) {
+    window.clearInterval(discoverHeroAutoplayTimer);
+    discoverHeroAutoplayTimer = null;
+  }
+}
+
+function pauseDiscoverHeroAutoplay(ms = 7000) {
+  stopDiscoverHeroAutoplay();
+  if (discoverHeroAutoplayResumeTimer) window.clearTimeout(discoverHeroAutoplayResumeTimer);
+  discoverHeroAutoplayResumeTimer = window.setTimeout(() => {
+    discoverHeroAutoplayResumeTimer = null;
+    startDiscoverHeroAutoplay();
+  }, ms);
+}
+
+function startDiscoverHeroAutoplay() {
+  stopDiscoverHeroAutoplay();
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  const track = document.getElementById('discoverHeroTrack');
+  const dotsHost = document.getElementById('discoverHeroDots');
+  const wrap = document.getElementById('discoverHeroWrap');
+  if (!track || !dotsHost || wrap?.classList.contains('is-hidden')) return;
+  if (parseLocationHash().route !== 'discover') return;
+  if (!isDiscoverHeroCarouselVisible()) return;
+
+  discoverHeroAutoplayTimer = window.setInterval(() => {
+    if (parseLocationHash().route !== 'discover' || document.hidden) {
+      stopDiscoverHeroAutoplay();
+      return;
+    }
+    if (wrap.classList.contains('is-hidden') || !isDiscoverHeroCarouselVisible()) {
+      stopDiscoverHeroAutoplay();
+      return;
+    }
+    const slides = [...track.querySelectorAll('.discover-hero-slide')];
+    if (slides.length < 2) return;
+    const cur = getDiscoverHeroActiveIndex(track);
+    const next = (cur + 1) % slides.length;
+    discoverHeroAutoplayScrolling = true;
+    scrollDiscoverHeroToSlide(track, slides[next], { behavior: 'smooth' });
+    window.setTimeout(() => {
+      discoverHeroAutoplayScrolling = false;
+      updateDiscoverHeroDots(track, dotsHost);
+    }, 380);
+  }, 4500);
+}
+
+function initDiscoverHeroCarousel() {
+  const track = document.getElementById('discoverHeroTrack');
+  const dotsHost = document.getElementById('discoverHeroDots');
+  if (!track || !dotsHost || discoverHeroCarouselBound) return;
+  discoverHeroCarouselBound = true;
+
+  track.innerHTML = DISCOVER_HERO_SLIDES.map(
+    (slide, i) => `
+    <button type="button" class="discover-hero-slide${i === 0 ? ' is-centered' : ''}" data-hero-index="${i}" style="--discover-hero-bg: ${slide.bg}; --discover-hero-overlay: ${slide.overlay || 'transparent'}">
+      <span class="discover-hero-blob discover-hero-blob--a" aria-hidden="true"></span>
+      <span class="discover-hero-blob discover-hero-blob--b" aria-hidden="true"></span>
+      ${
+        slide.image
+          ? `<span class="discover-hero-art" aria-hidden="true"><img src="${escapeHtml(prototypeAsset(slide.image))}" alt="" loading="lazy" decoding="async" /></span>`
+          : ''
+      }
+      <span class="discover-hero-slide-inner">
+        <p class="discover-hero-kicker">${escapeHtml(slide.kicker)}</p>
+        <h2 class="discover-hero-title">${escapeHtml(slide.title)}</h2>
+        <p class="discover-hero-sub">${escapeHtml(slide.subtitle)}</p>
+      </span>
+      <span class="discover-hero-cta">${escapeHtml(slide.cta)}</span>
+    </button>`
+  ).join('');
+
+  dotsHost.innerHTML = DISCOVER_HERO_SLIDES.map(
+    (_, i) =>
+      `<button type="button" class="discover-hero-dot${i === 0 ? ' is-active' : ''}" data-hero-dot="${i}" role="tab" aria-label="Slide ${i + 1}" aria-selected="${i === 0 ? 'true' : 'false'}"></button>`
+  ).join('');
+
+  track.querySelectorAll('.discover-hero-slide').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-hero-index'));
+      const slide = DISCOVER_HERO_SLIDES[idx];
+      applyDiscoverHeroAction(slide?.action);
+    });
+  });
+
+  dotsHost.querySelectorAll('[data-hero-dot]').forEach((dot) => {
+    dot.addEventListener('click', () => {
+      const idx = Number(dot.getAttribute('data-hero-dot'));
+      const slide = track.querySelector(`[data-hero-index="${idx}"]`);
+      scrollDiscoverHeroToSlide(track, slide, { behavior: 'smooth' });
+    });
+  });
+
+  bindDiscoverHeroPageScrollGuardOnce();
+
+  const pauseOnGesture = () => pauseDiscoverHeroAutoplay();
+  track.addEventListener('pointerdown', pauseOnGesture, { passive: true });
+  track.addEventListener('touchstart', pauseOnGesture, { passive: true });
+  track.addEventListener('wheel', pauseOnGesture, { passive: true });
+
+  let scrollTimer = null;
+  track.addEventListener(
+    'scroll',
+    () => {
+      if (!discoverHeroAutoplayScrolling) pauseOnGesture();
+      if (scrollTimer) window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => updateDiscoverHeroDots(track, dotsHost), 80);
+      updateDiscoverHeroDots(track, dotsHost);
+    },
+    { passive: true }
+  );
+  requestAnimationFrame(() => {
+    const first = track.querySelector('.discover-hero-slide');
+    if (first) scrollDiscoverHeroToSlide(track, first, { behavior: 'auto' });
+    updateDiscoverHeroDots(track, dotsHost);
+    startDiscoverHeroAutoplay();
+  });
+  window.addEventListener(
+    'resize',
+    () => {
+      updateDiscoverHeroDots(track, dotsHost);
+    },
+    { passive: true }
+  );
+}
+
 function renderDiscover() {
   const catsHost = document.getElementById('discoverCats');
   const gridHost = document.getElementById('discoverGrid');
   if (!catsHost || !gridHost) return;
+
+  initDiscoverHeroCarousel();
+  syncDiscoverHeroVisibility();
 
   const searchInput = document.getElementById('discoverSearchInput');
   if (searchInput) {
@@ -13761,7 +21050,19 @@ function renderDiscover() {
 
   const live = discoverLiveActive();
   ensureLiveDiscoverFresh();
-  ensureLiveConnectionsFresh();
+  const signedInLive = live && window.SarahLive?.isSignedIn?.();
+  if (signedInLive && !liveConnections.loaded) {
+    void ensureLiveConnectionsLoaded().then(() => {
+      if (parseLocationHash().route === 'discover') renderDiscover();
+    });
+  }
+
+  if (discoverLiveGridPending()) {
+    gridHost.innerHTML = buildDiscoverGridSkeletonHtml();
+    gridHost.classList.add('is-loading');
+    startDiscoverHeroAutoplay();
+    return;
+  }
 
   catsHost.innerHTML = discoverCategoriesSource().map(
     (cat) => `
@@ -13770,15 +21071,15 @@ function renderDiscover() {
     </button>`
   ).join('');
 
-  // Live: server already searched/filtered. Fixtures: client-side filter.
-  const list = live
-    ? discoverCompaniesSource()
-    : filterDiscoverListings(discoverCompaniesSource(), activeDiscoverCategory, discoverSearchQuery);
+  let list = filterDiscoverListings(
+    discoverCompaniesSource(),
+    activeDiscoverCategory,
+    discoverSearchQuery
+  );
+  const browsing = !String(discoverSearchQuery || '').trim();
+  if (browsing) list = shuffleDiscoverCompanies(list);
 
-  if (live && liveDiscover.loading && !list.length) {
-    gridHost.innerHTML = '<p class="feed-empty-search">Loading businesses on Sarah Network…</p>';
-    return;
-  }
+  gridHost.classList.remove('is-loading');
   if (live && liveDiscover.error) {
     gridHost.innerHTML = `<p class="feed-empty-search">Couldn't load Discover: ${escapeHtml(liveDiscover.error)}</p>`;
     return;
@@ -13808,20 +21109,15 @@ function renderDiscover() {
         <button type="button" class="discover-card-fav" data-fav-toggle aria-label="Save">${DISCOVER_SVG.heart}</button>
       </div>
       <div class="discover-card-body">
-        <h2 class="discover-card-title">${escapeHtml(c.name)}</h2>
-        ${
-          c.live
-            ? `<p class="discover-card-meta">${DISCOVER_SVG.pin}<span>${escapeHtml(c.address || c.categoryLabel || 'Sarah Network')}</span></p>
-        ${c.snId ? `<p class="discover-card-snid" title="Sarah Network ID">${escapeHtml(c.snId)}</p>` : ''}`
-            : `<p class="discover-card-meta">
+        <h2 class="discover-card-title"><span class="discover-card-name">${escapeHtml(c.name)}</span>${c.verified ? verifiedBadge : ''}</h2>
+        <p class="discover-card-meta">
           ${DISCOVER_SVG.star}
-          <span>${c.rating}(${c.reviewCount})</span>
+          <span>${escapeHtml(String(c.rating ?? '—'))}(${escapeHtml(String(c.reviewCount ?? 0))})</span>
           <span class="discover-card-meta-sep" aria-hidden="true">|</span>
-          ${DISCOVER_SVG.pin}
-          <span>${escapeHtml(String(c.distanceKm))} km</span>
-        </p>`
-        }
+          <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(c.id)}">${escapeHtml(formatFollowerLabel(resolveCompanyFollowerCount(c.id)))}</span>
+        </p>
       </div>
+      <div class="discover-card-actions">
       <div class="discover-card-actions-row">
         <button type="button" class="discover-card-subscribe ${isOrgSubscribedSub01(c.id) ? 'is-active' : ''}" data-sub01-subscribe="${escapeHtml(c.id)}">
           ${isOrgSubscribedSub01(c.id) ? 'Manage' : 'Subscribe'}
@@ -13833,6 +21129,7 @@ function renderDiscover() {
       <button type="button" class="discover-card-profile" data-view-profile="${escapeHtml(c.id)}">
         View Profile
       </button>
+      </div>
     </article>`
     )
     .join('');
@@ -13881,12 +21178,927 @@ function renderDiscover() {
       openDiscoverCompany(btn.getAttribute('data-view-profile'));
     });
   });
+
+  restoreDiscoverListScrollState(gridHost);
+
+  if (live && liveDiscover.loaded) {
+    void enrichDiscoverGridBanners(discoverGridBannerPrefetchCandidates(list));
+  }
 }
 
-function renderCompanyDetail(companyId) {
+const tenantReviewsUi = { draftRating: 0, companyId: '' };
+/** @type {Map<string, { pack: object, at: number }>} */
+const tenantReviewsCache = new Map();
+let tenantReviewsPaintSeq = 0;
+let tenantReviewsPaintInflight = null;
+
+function readTenantReviewDraftRating(mount) {
+  if (!mount) return tenantReviewsUi.draftRating || 0;
+  const picker = mount.querySelector('#tenantReviewStarPicker');
+  const fromAttr = Number(picker?.getAttribute('data-draft-rating'));
+  if (Number.isFinite(fromAttr) && fromAttr >= 1) return fromAttr;
+  let max = 0;
+  picker?.querySelectorAll('.tenant-review-star.is-on').forEach((btn) => {
+    max = Math.max(max, Number(btn.getAttribute('data-star-value')) || 0);
+  });
+  return max || tenantReviewsUi.draftRating || 0;
+}
+
+function formatTenantReviewTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    const diff = Date.now() - d.getTime();
+    if (diff < 60_000) return 'Just now';
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+function renderTenantStarIcons(rating, { interactive = false } = {}) {
+  const r = Math.round(Number(rating) || 0);
+  const cls = interactive ? ' tenant-review-stars--interactive' : '';
+  let html = `<span class="tenant-review-stars${cls}" role="${interactive ? 'radiogroup' : 'img'}" aria-label="${r} out of 5 stars">`;
+  for (let i = 1; i <= 5; i++) {
+    html += `<button type="button" class="tenant-review-star${i <= r ? ' is-on' : ''}" data-star-value="${i}" aria-label="${i} stars"${interactive ? '' : ' tabindex="-1"'}>★</button>`;
+  }
+  return `${html}</span>`;
+}
+
+function renderTenantReviewReplyLine(reply) {
+  const avatar = resolveTenantAuthorPhotoUrl(reply.authorPhotoUrl, { forViewerUid: reply.authorUid });
+  const likeLabel = reply.likeCount ? `Like · ${reply.likeCount}` : 'Like';
+  return `<div class="feed-comment feed-comment--reply" data-reply-id="${escapeHtml(reply.replyId)}">
+    <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="28" height="28" loading="lazy" />
+    <div class="feed-comment-main">
+      <div class="feed-comment-bubble">
+        <div class="feed-comment-bubble-inner">
+          <span class="feed-comment-author text-comment-user">${escapeHtml(reply.authorName || 'Member')}</span>
+          <span class="feed-comment-text text-comment">${escapeHtml(reply.body || '')}</span>
+        </div>
+      </div>
+      <div class="feed-comment-actions text-action">
+        <button type="button" class="feed-engagement-btn feed-engagement-btn--like${reply.viewerLiked ? ' is-active' : ''}" data-tenant-reply-like="${escapeHtml(reply.replyId)}" aria-pressed="${reply.viewerLiked ? 'true' : 'false'}">${DISCOVER_SVG.heart}<span>${escapeHtml(likeLabel)}</span></button>
+        <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(reply.createdAt))}</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderTenantReviewCard(review, { feed = false, companyId = '' } = {}) {
+  const avatar = resolveTenantAuthorPhotoUrl(review.authorPhotoUrl, { forViewerUid: review.authorUid });
+  const likeLabel = review.likeCount ? `Like · ${review.likeCount}` : 'Like';
+  const repliesHtml = (review.replies || []).map((r) => renderTenantReviewReplyLine(r)).join('');
+  const threadLink =
+    feed && companyId
+      ? `<button type="button" class="tenant-review-thread-link" data-open-review-thread="${escapeHtml(review.reviewId)}">View this review</button>`
+      : '';
+  return `<article class="tenant-review-card${feed ? ' tenant-review-card--feed' : ''}" data-review-id="${escapeHtml(review.reviewId)}">
+    <div class="feed-comment">
+      <img class="avatar avatar-xs feed-comment-avatar" src="${avatar}" alt="" width="32" height="32" loading="lazy" />
+      <div class="feed-comment-main">
+        <div class="feed-comment-bubble">
+          <div class="feed-comment-bubble-inner">
+            <span class="feed-comment-author text-comment-user">${escapeHtml(review.authorName || 'Member')}</span>
+            ${renderTenantStarIcons(review.rating)}
+            <span class="feed-comment-text text-comment">${escapeHtml(review.body || '')}</span>
+          </div>
+        </div>
+        <div class="feed-comment-actions text-action">
+          <button type="button" class="feed-engagement-btn feed-engagement-btn--like${review.viewerLiked ? ' is-active' : ''}" data-tenant-review-like="${escapeHtml(review.reviewId)}" aria-pressed="${review.viewerLiked ? 'true' : 'false'}">${DISCOVER_SVG.heart}<span>${escapeHtml(likeLabel)}</span></button>
+          <button type="button" class="feed-engagement-btn feed-engagement-btn--reply" data-tenant-review-reply="${escapeHtml(review.reviewId)}">${DISCOVER_SVG.comment}<span>Reply</span></button>
+          <span class="tenant-review-time">${escapeHtml(formatTenantReviewTime(review.createdAt))}</span>
+        </div>
+        ${feed ? '' : repliesHtml}
+        ${!feed ? `<div class="tenant-review-reply-compose is-hidden" data-reply-compose-for="${escapeHtml(review.reviewId)}">
+          <input type="text" class="tenant-review-reply-input" placeholder="Write a reply…" maxlength="800" aria-label="Reply to review" />
+          <button type="button" class="btn btn-secondary btn-sm" data-tenant-review-reply-send="${escapeHtml(review.reviewId)}">Post</button>
+        </div>` : ''}
+        ${threadLink}
+      </div>
+    </div>
+  </article>`;
+}
+
+function applyTenantReviewStatsToCompany(companyId, stats) {
+  const company = discoverFind(companyId);
+  if (!company || !stats) return;
+  company.rating = stats.avgRating ?? company.rating;
+  company.reviewCount = stats.reviewCount ?? company.reviewCount;
+  if (discoverLiveActive()) liveDiscover.byId.set(company.id, company);
+}
+
+function bindTenantReviewInteractions(mount, companyId) {
+  if (!mount) return;
+  tenantReviewsUi.companyId = String(companyId || '');
+  mount.querySelectorAll('.tenant-review-stars--interactive [data-star-value]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tenantReviewsUi.draftRating = Number(btn.getAttribute('data-star-value')) || 0;
+      const host = mount.querySelector('#tenantReviewStarPicker');
+      if (host) {
+        host.setAttribute('data-draft-rating', String(tenantReviewsUi.draftRating));
+        host.innerHTML = renderTenantStarIcons(tenantReviewsUi.draftRating, { interactive: true });
+      }
+      bindTenantReviewInteractions(mount, companyId);
+    });
+  });
+
+  const submitBtn = mount.querySelector('#tenantReviewSubmit');
+  if (submitBtn && submitBtn.dataset.reviewSubmitBound !== '1') {
+    submitBtn.dataset.reviewSubmitBound = '1';
+    submitBtn.addEventListener('click', async () => {
+      if (!window.SarahLive?.submitTenantReview) {
+        showProtoToast?.('Sign in on production to post reviews.');
+        return;
+      }
+      if (!window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to post a review.');
+        return;
+      }
+      const rating = readTenantReviewDraftRating(mount);
+      const body = mount.querySelector('#tenantReviewBody')?.value?.trim() || '';
+      if (rating < 1) {
+        showProtoToast?.('Tap a star rating first.');
+        return;
+      }
+      if (!body) {
+        showProtoToast?.('Write a short comment for your review.');
+        return;
+      }
+      submitBtn.disabled = true;
+      const res = await window.SarahLive.submitTenantReview(companyId, { rating, body });
+      submitBtn.disabled = false;
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      tenantReviewsUi.draftRating = 0;
+      mount.querySelector('#tenantReviewStarPicker')?.setAttribute('data-draft-rating', '0');
+      showProtoToast?.('Review posted. Thank you!');
+      const stats = res.data?.stats || res.stats;
+      applyTenantReviewStatsToCompany(companyId, stats);
+      tenantReviewsCache.delete(String(companyId || ''));
+      void paintCompanyReviews(companyId, { force: true });
+    });
+  }
+
+  mount.querySelectorAll('[data-tenant-review-like]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.likeTenantReview || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to like reviews.');
+        return;
+      }
+      const reviewId = btn.getAttribute('data-tenant-review-like');
+      const res = await window.SarahLive.likeTenantReview(reviewId);
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      const liked = Boolean(res.data?.liked ?? res.liked ?? !btn.classList.contains('is-active'));
+      const count = res.data?.likeCount ?? res.likeCount;
+      btn.classList.toggle('is-active', liked);
+      btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+      const label = btn.querySelector('span');
+      if (label) label.textContent = count ? `Like · ${count}` : 'Like';
+    });
+  });
+
+  mount.querySelectorAll('[data-tenant-review-reply]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const reviewId = btn.getAttribute('data-tenant-review-reply');
+      const compose = mount.querySelector(`[data-reply-compose-for="${reviewId}"]`);
+      compose?.classList.toggle('is-hidden');
+      compose?.querySelector('input')?.focus();
+    });
+  });
+
+  mount.querySelectorAll('[data-tenant-review-reply-send]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.replyToTenantReview || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to reply.');
+        return;
+      }
+      const reviewId = btn.getAttribute('data-tenant-review-reply-send');
+      const input = mount.querySelector(`[data-reply-compose-for="${reviewId}"] input`);
+      const body = input?.value?.trim() || '';
+      if (!body) return;
+      const res = await window.SarahLive.replyToTenantReview(reviewId, { body });
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      input.value = '';
+      void paintCompanyReviews(companyId, { force: true });
+    });
+  });
+
+  mount.querySelectorAll('[data-tenant-reply-like]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.SarahLive?.likeTenantReviewReply || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast?.('Sign in to like replies.');
+        return;
+      }
+      const replyId = btn.getAttribute('data-tenant-reply-like');
+      const res = await window.SarahLive.likeTenantReviewReply(replyId);
+      if (res.error) {
+        showProtoToast?.(res.error);
+        return;
+      }
+      const count = res.data?.likeCount ?? res.likeCount;
+      btn.classList.toggle('is-active', !(res.data?.alreadyLiked ?? res.alreadyLiked));
+      btn.textContent = count ? `Like · ${count}` : 'Like';
+    });
+  });
+}
+
+const COMPANY_DETAIL_SHELL_VERSION = '4';
+
+function isCompanyDetailRendered(companyId) {
+  const root = document.getElementById('companyDetailRoot');
+  return Boolean(
+    root?.dataset?.companyId === String(companyId || '') &&
+    root?.dataset?.companyDetailVersion === COMPANY_DETAIL_SHELL_VERSION &&
+    root.querySelector('.company-detail-body .company-head') &&
+    root.querySelector('#companyReviewsMount h2')
+  );
+}
+
+function companyReviewsMountNeedsPaint(companyId) {
+  const mount = document.getElementById('companyReviewsMount');
+  const cid = String(companyId || '');
+  if (!mount) return true;
+  if (!mount.querySelector('h2')) return true;
+  if (mount.dataset.reviewsReady !== '1') return true;
+  if (mount.dataset.reviewsCompanyId !== cid) return true;
+  return false;
+}
+
+function ensureCompanyReviewsPainted(companyId) {
+  const cid = String(companyId || '');
+  if (!cid) return;
+  if (companyReviewsMountNeedsPaint(cid)) {
+    void paintCompanyReviews(cid, { force: true });
+  }
+}
+
+/** Update rating / followers on an open Discover profile without tearing down Reviews. */
+function patchCompanyDetailLiveFields(companyId) {
+  const company = discoverFind(companyId);
+  const root = document.getElementById('companyDetailRoot');
+  if (!company || !root || root.dataset.companyId !== String(companyId || '')) return;
+  const meta = root.querySelector('.company-meta--stats');
+  if (meta) {
+    const ratingEl = meta.querySelector('span:not(.discover-card-meta-sep):not(.discover-card-followers)');
+    if (ratingEl) {
+      ratingEl.textContent = `${company.rating ?? '—'} (${company.reviewCount ?? 0})`;
+    }
+  }
+  setCompanyFollowerCount(company.id, resolveCompanyFollowerCount(company.id));
+  ensureCompanyReviewsPainted(companyId);
+}
+
+function companyReviewsLoadingSkeletonHtml() {
+  return `<h2>Reviews</h2>
+    <div class="company-reviews-summary" aria-busy="true">
+      <span class="discover-skeleton-line discover-skeleton-line--title company-reviews-score"></span>
+      <span class="discover-skeleton-pill discover-skeleton-pill--wide"></span>
+    </div>
+    <p class="company-reviews-empty company-reviews-loading-hint" aria-busy="true">Loading reviews…</p>`;
+}
+
+function showCompanyReviewsFetchError(mount, message) {
+  if (!mount) return;
+  let errEl = mount.querySelector('.company-reviews-fetch-error');
+  if (!errEl) {
+    errEl = document.createElement('p');
+    errEl.className = 'company-reviews-fetch-error';
+    errEl.setAttribute('role', 'status');
+    const anchor = mount.querySelector('h2');
+    if (anchor?.nextSibling) mount.insertBefore(errEl, anchor.nextSibling);
+    else mount.prepend(errEl);
+  }
+  errEl.textContent = message || 'Reviews could not load. Check your connection and pull to refresh.';
+}
+
+function clearCompanyReviewsFetchError(mount) {
+  mount?.querySelector('.company-reviews-fetch-error')?.remove();
+}
+
+function tenantReviewComposeBlockHtml(companyId, signedIn) {
+  return signedIn
+    ? `<div class="tenant-review-compose-card">
+        <p class="company-section-lead">Rate this business and share your experience.</p>
+        <div id="tenantReviewStarPicker">${renderTenantStarIcons(tenantReviewsUi.draftRating || 0, { interactive: true })}</div>
+        <textarea id="tenantReviewBody" class="tenant-review-body-input" rows="3" placeholder="What was great? What could be better?" maxlength="2000"></textarea>
+        <div class="tenant-review-compose-actions">
+          <button type="button" class="btn btn-primary" id="tenantReviewSubmit">Post review</button>
+          <button type="button" class="btn btn-secondary" id="tenantReviewViewAll">View reviews</button>
+        </div>
+      </div>`
+    : `<p class="company-section-lead">Sign in to leave a star rating and comment.</p>
+       <button type="button" class="btn btn-secondary tenant-review-view-all-standalone" id="tenantReviewViewAll">View reviews</button>`;
+}
+
+function companyReviewsSectionInnerHtml(companyId, stats, latest, totalReviews, { loading = false } = {}) {
+  const signedIn = Boolean(window.SarahLive?.isSignedIn?.());
+  const total = Number(totalReviews) || 0;
+  const listInner = loading
+    ? '<p class="company-reviews-empty company-reviews-loading-hint" aria-busy="true">Loading reviews…</p>'
+    : `${latest ? renderTenantReviewCard(latest, { companyId }) : '<p class="company-reviews-empty">No reviews yet — be the first to share your experience.</p>'}${
+        total > 1
+          ? `<p class="company-reviews-more-hint"><button type="button" class="profile-link-btn" data-open-company-reviews="${escapeHtml(companyId)}">See all ${escapeHtml(String(total))} reviews</button></p>`
+          : ''
+      }`;
+  return `
+    <h2>Reviews</h2>
+    <div class="company-reviews-summary">
+      ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : '<span class="company-reviews-score">—</span>'}
+      <span class="company-reviews-count">${escapeHtml(String(total))} review${total === 1 ? '' : 's'}</span>
+    </div>
+    ${tenantReviewComposeBlockHtml(companyId, signedIn)}
+    <div class="tenant-review-list tenant-review-list--preview" data-reviews-list-host>
+      ${listInner}
+    </div>`;
+}
+
+function companyReviewsInitialMarkup(companyId, company) {
+  const stats = {
+    avgRating: company?.rating ?? null,
+    reviewCount: Number(company?.reviewCount ?? 0) || 0,
+  };
+  return companyReviewsSectionInnerHtml(companyId, stats, null, stats.reviewCount, { loading: true });
+}
+
+async function paintCompanyReviews(companyId, { soft = false, force = false, reviewsFetch = null } = {}) {
+  const mount = document.getElementById('companyReviewsMount');
+  if (!mount) return;
+  const cid = String(companyId || '');
+  const sameCompany = mount.dataset.reviewsCompanyId === cid;
+  const settled = mount.dataset.reviewsReady === '1';
+  if (soft) return;
+  if (settled && sameCompany && !force) {
+    const cached = tenantReviewsCache.get(cid);
+    if (cached && Date.now() - cached.at < 90_000) return;
+  }
+  if (tenantReviewsPaintInflight && tenantReviewsPaintInflight.cid === cid && !force) {
+    return tenantReviewsPaintInflight.promise;
+  }
+
+  const paintSeq = ++tenantReviewsPaintSeq;
+  const run = async () => {
+    const preservedBody = sameCompany && settled ? mount.querySelector('#tenantReviewBody')?.value || '' : '';
+    const preservedRating =
+      sameCompany && settled ? readTenantReviewDraftRating(mount) : tenantReviewsUi.draftRating || 0;
+    if (preservedRating) tenantReviewsUi.draftRating = preservedRating;
+
+    const primed = mount.dataset.reviewsPrimed === '1' && sameCompany && mount.querySelector('.company-reviews-summary');
+    if (!settled || !sameCompany) {
+      mount.dataset.reviewsCompanyId = cid;
+      mount.dataset.reviewsReady = '0';
+      mount.classList.remove('company-reviews-block--refreshing');
+      clearCompanyReviewsFetchError(mount);
+      if (!primed) mount.innerHTML = companyReviewsLoadingSkeletonHtml();
+    } else {
+      mount.classList.add('company-reviews-block--refreshing');
+    }
+
+    const liveReviews = Boolean(window.SarahLive?.fetchTenantReviews);
+    let pack = null;
+    if (liveReviews) {
+      let res;
+      try {
+        res = reviewsFetch ? await reviewsFetch : await window.SarahLive.fetchTenantReviews(companyId, { limit: 1, silent: true });
+      } catch (err) {
+        res = { error: err?.message || 'Reviews could not load' };
+      }
+      if (paintSeq !== tenantReviewsPaintSeq) return;
+      if (res.error) {
+        mount.classList.remove('company-reviews-block--refreshing');
+        if (settled && mount.querySelector('.company-reviews-summary')) {
+          showCompanyReviewsFetchError(mount, 'Reviews could not refresh — check your connection.');
+          return;
+        }
+        mount.innerHTML = `<h2>Reviews</h2><p class="company-reviews-empty">${escapeHtml(String(res.error))}</p>`;
+        mount.dataset.reviewsReady = '1';
+        return;
+      }
+      pack = res.data || res;
+      tenantReviewsCache.set(cid, { pack, at: Date.now() });
+    } else {
+      pack = { stats: { avgRating: null, reviewCount: 0 }, reviews: [] };
+    }
+    if (paintSeq !== tenantReviewsPaintSeq) return;
+    const stats = pack.stats || { avgRating: null, reviewCount: 0 };
+    const reviews = Array.isArray(pack.reviews) ? pack.reviews : [];
+    const latest = reviews[0] || null;
+    applyTenantReviewStatsToCompany(companyId, stats);
+    const totalReviews = Number(pack.total ?? stats.reviewCount ?? reviews.length) || 0;
+    clearCompanyReviewsFetchError(mount);
+    mount.innerHTML = companyReviewsSectionInnerHtml(companyId, stats, latest, totalReviews, { loading: false });
+    mount.dataset.reviewsPrimed = '0';
+    mount.dataset.reviewsCompanyId = cid;
+    mount.dataset.reviewsReady = '1';
+    mount.classList.remove('company-reviews-block--refreshing');
+    if (preservedBody) {
+      const bodyEl = mount.querySelector('#tenantReviewBody');
+      if (bodyEl) bodyEl.value = preservedBody;
+    }
+    if (preservedRating) {
+      const host = mount.querySelector('#tenantReviewStarPicker');
+      if (host) {
+        host.setAttribute('data-draft-rating', String(preservedRating));
+        host.innerHTML = renderTenantStarIcons(preservedRating, { interactive: true });
+      }
+    }
+    bindTenantReviewInteractions(mount, companyId);
+    mount.querySelectorAll('#tenantReviewViewAll, [data-open-company-reviews]').forEach((btn) => {
+      btn.addEventListener('click', () => openCompanyReviewsPage(companyId));
+    });
+  };
+
+  const promise = run();
+  tenantReviewsPaintInflight = { cid, promise };
+  try {
+    await promise;
+  } finally {
+    if (tenantReviewsPaintInflight?.promise === promise) tenantReviewsPaintInflight = null;
+  }
+}
+
+async function ensureCompanyForDiscoverPage(companyId) {
+  let company = discoverFind(companyId);
+  if (discoverLiveActive() && companyId) {
+    if (!company) await fetchLiveDiscoverCompanyDetail(companyId);
+    company = discoverFind(companyId);
+  }
+  return company;
+}
+
+function renderDiscoverSubpageHeader(company, { title, backHash }) {
+  const name = escapeHtml(company?.name || 'Business');
+  return `<header class="company-subpage-head">
+    <button type="button" class="ui-back-btn ui-back-btn--plain company-subpage-back" data-company-sub-back="${escapeHtml(backHash || '')}" aria-label="Back">
+      <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <div class="company-subpage-head-text">
+      <h1>${name}</h1>
+      <p>${escapeHtml(title)}</p>
+    </div>
+  </header>`;
+}
+
+async function renderCompanyReviewsFeedPage(companyId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId) return;
+  root.innerHTML = renderDiscoverSubpageSkeleton({ mode: 'reviews' });
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  if (!company) {
+    root.innerHTML = '<div class="company-detail-body"><p>Company not found.</p></div>';
+    return;
+  }
+  const backHash = companyDiscoverHash(companyId, 'profile');
+  const res = window.SarahLive?.fetchTenantReviews
+    ? await window.SarahLive.fetchTenantReviews(companyId, { limit: 12, offset: 0 })
+    : { data: { reviews: [], stats: {}, total: 0, nextOffset: null } };
+  const pack = res.error ? { reviews: [], stats: {}, total: 0, nextOffset: null } : res.data || res;
+  const stats = pack.stats || {};
+  applyTenantReviewStatsToCompany(companyId, stats);
+  const reviews = Array.isArray(pack.reviews) ? pack.reviews : [];
+  root.innerHTML = `<div class="company-detail-body company-subpage company-subpage--reviews">
+    ${renderDiscoverSubpageHeader(company, { title: 'Reviews', backHash })}
+    <div class="company-reviews-summary company-reviews-summary--feed">
+      ${stats.avgRating != null ? `<strong class="company-reviews-score">${escapeHtml(String(stats.avgRating))}</strong>${renderTenantStarIcons(stats.avgRating)}` : ''}
+      <span class="company-reviews-count">${escapeHtml(String(pack.total ?? reviews.length))} reviews</span>
+    </div>
+    <div class="tenant-review-feed" id="tenantReviewFeed" data-review-offset="${escapeHtml(String(pack.nextOffset ?? ''))}" data-company-id="${escapeHtml(companyId)}" data-review-exhausted="${pack.nextOffset == null ? '1' : '0'}">
+      ${reviews.length ? reviews.map((r) => renderTenantReviewCard(r, { feed: true, companyId })).join('') : '<p class="company-reviews-empty">No reviews yet.</p>'}
+    </div>
+    <div id="tenantReviewFeedSentinel" class="tenant-review-feed-sentinel" aria-hidden="true"></div>
+    <div class="tenant-review-feed-loading hidden" id="tenantReviewFeedLoading" role="status" aria-live="polite">
+      <span class="discover-skeleton-pill discover-skeleton-pill--wide tenant-review-feed-loading-bar"></span>
+    </div>
+  </div>`;
+  root.querySelector('[data-company-sub-back]')?.addEventListener('click', () => {
+    location.hash = backHash;
+  });
+  bindTenantReviewInteractions(root, companyId);
+  bindReviewThreadLinks(root, companyId);
+  bindTenantReviewFeedInfinite(root, companyId);
+}
+
+function bindReviewThreadLinks(root, companyId) {
+  if (!root) return;
+  root.querySelectorAll('[data-open-review-thread]').forEach((btn) => {
+    if (btn.dataset.threadBound === '1') return;
+    btn.dataset.threadBound = '1';
+    btn.addEventListener('click', () => {
+      openCompanyReviewsPage(companyId, btn.getAttribute('data-open-review-thread'));
+    });
+  });
+}
+
+async function appendTenantReviewFeedBatch(root, companyId) {
+  const feed = root.querySelector('#tenantReviewFeed');
+  if (!feed || feed.dataset.reviewExhausted === '1' || feed.dataset.loading === '1') return false;
+  const offsetRaw = feed.getAttribute('data-review-offset');
+  const offset = Number(offsetRaw);
+  if (!Number.isFinite(offset) || !window.SarahLive?.fetchTenantReviews) return false;
+  feed.dataset.loading = '1';
+  root.querySelector('#tenantReviewFeedLoading')?.classList.remove('hidden');
+  const more = await window.SarahLive.fetchTenantReviews(companyId, { limit: 12, offset });
+  feed.dataset.loading = '0';
+  root.querySelector('#tenantReviewFeedLoading')?.classList.add('hidden');
+  if (more.error) return false;
+  const p = more.data || more;
+  const batch = p.reviews || [];
+  if (batch.length) {
+    feed.querySelector('.company-reviews-empty')?.remove();
+    batch.forEach((r) => {
+      feed.insertAdjacentHTML('beforeend', renderTenantReviewCard(r, { feed: true, companyId }));
+    });
+  }
+  if (p.nextOffset != null) {
+    feed.setAttribute('data-review-offset', String(p.nextOffset));
+    feed.dataset.reviewExhausted = '0';
+  } else {
+    feed.dataset.reviewExhausted = '1';
+  }
+  bindTenantReviewInteractions(root, companyId);
+  bindReviewThreadLinks(root, companyId);
+  return batch.length > 0;
+}
+
+function bindTenantReviewFeedInfinite(root, companyId) {
+  const feed = root.querySelector('#tenantReviewFeed');
+  const sentinel = root.querySelector('#tenantReviewFeedSentinel');
+  if (!feed || !sentinel) return;
+  if (feed.dataset.infiniteBound === '1') return;
+  feed.dataset.infiniteBound = '1';
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      void appendTenantReviewFeedBatch(root, companyId);
+    },
+    { root: null, rootMargin: '280px 0px' }
+  );
+  io.observe(sentinel);
+}
+
+async function renderCompanyReviewThreadPage(companyId, reviewId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId || !reviewId) {
+    openCompanyReviewsPage(companyId);
+    return;
+  }
+  root.innerHTML = '<div class="company-detail-body"><p>Loading review…</p></div>';
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  const res = window.SarahLive?.fetchTenantReviews
+    ? await window.SarahLive.fetchTenantReviews(companyId, { reviewId })
+    : null;
+  const pack = res?.error ? null : res?.data || res;
+  const review = pack?.reviews?.[0];
+  if (!company || !review) {
+    root.innerHTML = '<div class="company-detail-body"><p>Review not found.</p></div>';
+    return;
+  }
+  const backHash = companyDiscoverHash(companyId, 'reviews');
+  root.innerHTML = `<div class="company-detail-body company-subpage company-subpage--review-thread">
+    ${renderDiscoverSubpageHeader(company, { title: 'Review', backHash })}
+    <div class="tenant-review-thread">
+      ${renderTenantReviewCard(review, { companyId })}
+    </div>
+    <button type="button" class="btn btn-ghost company-subpage-back-list" data-company-sub-back="${escapeHtml(backHash)}">← All reviews</button>
+  </div>`;
+  root.querySelectorAll('[data-company-sub-back]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      location.hash = btn.getAttribute('data-company-sub-back') || backHash;
+    });
+  });
+  bindTenantReviewInteractions(root, companyId);
+}
+
+async function renderCompanyProductPage(companyId, productId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId || !productId) return;
+  delete root.dataset.companyDetailVersion;
+  root.innerHTML =
+    '<div class="company-detail-body discover-subpage-skeleton" aria-busy="true"><p style="padding:16px">Loading product…</p></div>';
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  const match = findCompanyProduct(companyId, productId);
+  if (!company || !match) {
+    root.innerHTML = `<div class="company-detail-body"><p>Product not found.</p><button type="button" class="btn btn-primary" onclick="location.hash='${escapeHtml(companyDiscoverHash(companyId, 'profile'))}'">Back to business</button></div>`;
+    return;
+  }
+  const { product } = match;
+  const backHash = companyDiscoverHash(companyId, 'profile');
+  const images = getProductImageList(product, company);
+  const liked = isProductLiked(company.id, product.id);
+  const thumbsHtml = images
+    .map(
+      (src, i) =>
+        `<button type="button" class="product-detail-gallery-thumb ${i === 0 ? 'is-active' : ''}" data-product-img-idx="${i}" aria-label="Photo ${i + 1}">
+          <img src="${escapeHtml(src)}" alt="" loading="lazy" />
+        </button>`
+    )
+    .join('');
+  const heroSrc = images[0] || '';
+  root.dataset.companyId = String(companyId);
+  root.innerHTML = `<div class="company-detail-body company-subpage product-detail product-detail-page">
+    <div class="product-detail-hero">
+      <img id="productDetailHeroImg" src="${escapeHtml(heroSrc)}" alt="${escapeHtml(product.name)}" />
+      <button type="button" class="product-detail-back company-back" data-company-sub-back="${escapeHtml(backHash)}" aria-label="Back to ${escapeHtml(company.name)}">
+        <svg class="icon-svg icon-svg--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <div class="product-detail-hero-caption">
+        <p class="product-detail-hero-kicker">${escapeHtml(company.name)}</p>
+        <h1 class="product-detail-hero-title">${escapeHtml(product.name)}</h1>
+      </div>
+      ${product.promotion ? `<span class="product-card-promo product-detail-hero-promo">${escapeHtml(product.promotion)}</span>` : ''}
+    </div>
+    ${
+      images.length > 1
+        ? `<div class="product-detail-gallery" role="tablist" aria-label="More photos">${thumbsHtml}</div>`
+        : ''
+    }
+    <div class="product-detail-copy">
+      <p class="product-detail-price">${escapeHtml(formatDiscoverProductPrice(product.price))}</p>
+      ${product.description ? `<p class="product-detail-desc">${escapeHtml(product.description)}</p>` : ''}
+      <div class="product-detail-actions">
+        <button type="button" class="product-like ${liked ? 'is-active' : ''}" data-product-like="${escapeHtml(product.id)}" aria-label="Like product">${DISCOVER_SVG.heart}</button>
+        <button type="button" class="product-buy" data-product-buy="${escapeHtml(product.id)}">Buy</button>
+      </div>
+      <button type="button" class="company-chat-sarah product-detail-chat" data-chat-company="${escapeHtml(company.id)}">Chat With Sarah</button>
+    </div>
+  </div>`;
+
+  root.querySelectorAll('[data-company-sub-back]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      location.hash = btn.getAttribute('data-company-sub-back') || backHash;
+    });
+  });
+
+  const heroImg = root.querySelector('#productDetailHeroImg');
+  root.querySelectorAll('[data-product-img-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-product-img-idx')) || 0;
+      if (heroImg && images[idx]) {
+        heroImg.src = images[idx];
+        root.querySelectorAll('[data-product-img-idx]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      }
+    });
+  });
+
+  root.querySelector('[data-product-like]')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const on = toggleProductLike(company.id, product.id);
+    btn.classList.toggle('is-active', on);
+  });
+
+  root.querySelector('[data-product-buy]')?.addEventListener('click', (e) => {
+    feedbackDiscoverProductBuy(e.currentTarget);
+  });
+
+  const chatBtn = root.querySelector('[data-chat-company]');
+  if (chatBtn) {
+    bindAppPrimaryTap(chatBtn, () => {
+      openCompanySarahChat(chatBtn.getAttribute('data-chat-company'), chatBtn);
+    });
+  }
+}
+
+async function renderCompanyGalleryFeedPage(companyId) {
+  const root = document.getElementById('companyDetailRoot');
+  if (!root || !companyId) return;
+  root.innerHTML = renderDiscoverSubpageSkeleton({ mode: 'gallery' });
+  const company = await ensureCompanyForDiscoverPage(companyId);
+  if (!company) {
+    root.innerHTML = '<div class="company-detail-body"><p>Company not found.</p></div>';
+    return;
+  }
+  const backHash = companyDiscoverHash(companyId, 'profile');
+  const fallbackPosts = getCompanyGalleryItems(company).map((row, i) => ({
+    postId: `local_${i}`,
+    imageUrl: row.imageUrl,
+    caption: row.caption || null,
+    likeCount: 0,
+    commentCount: 0,
+    viewerLiked: false,
+  }));
+  let posts = fallbackPosts;
+  let nextOffset = fallbackPosts.length;
+  if (window.SarahLive?.fetchCompanyGalleryPosts) {
+    const res = await window.SarahLive.fetchCompanyGalleryPosts(companyId, { offset: 0, limit: 8 });
+    if (!res.error && (res.data?.posts || res.posts)) {
+      const p = res.data || res;
+      posts = p.posts || [];
+      nextOffset = p.nextOffset ?? posts.length;
+    }
+  }
+  const companyName = escapeHtml(company.name || 'Business');
+  root.innerHTML = `<div class="company-detail-body company-subpage company-subpage--gallery">
+    ${renderDiscoverSubpageHeader(company, { title: 'Photos', backHash })}
+    <div class="company-gallery-feed" id="companyGalleryFeed" data-gallery-offset="${escapeHtml(String(nextOffset))}" data-company-id="${escapeHtml(companyId)}">
+      ${posts.length ? posts.map((post) => renderGalleryFeedCard(post, companyName)).join('') : '<p class="company-reviews-empty">No photos yet.</p>'}
+    </div>
+    <div id="companyGalleryFeedSentinel" class="company-gallery-feed-sentinel" aria-hidden="true"></div>
+  </div>`;
+  root.querySelector('[data-company-sub-back]')?.addEventListener('click', () => {
+    location.hash = backHash;
+  });
+  bindGalleryFeedInteractions(root, companyId);
+  bindGalleryFeedInfinite(root, companyId);
+}
+
+function renderGalleryFeedCard(post, companyName) {
+  const img = escapeHtml(post.imageUrl || '');
+  const likes = Number(post.likeCount) || 0;
+  const comments = Number(post.commentCount) || 0;
+  const caption = post.caption ? String(post.caption).trim() : '';
+  const captionHtml = caption
+    ? `<p class="ig-feed-caption"><strong>${companyName}</strong> ${escapeHtml(caption)}</p>`
+    : '';
+  return `<article class="ig-feed-card" data-gallery-post="${escapeHtml(post.postId)}" data-gallery-img="${img}">
+    <header class="ig-feed-card-head">
+      <span class="ig-feed-card-brand">${companyName}</span>
+    </header>
+    <div class="ig-feed-card-media">
+      <img src="${img}" alt="" loading="lazy" decoding="async" />
+    </div>
+    <div class="ig-feed-card-actions">
+      <button type="button" class="ig-feed-like${post.viewerLiked ? ' is-active' : ''}" data-gallery-like="${escapeHtml(post.postId)}" aria-label="Like">${DISCOVER_SVG.heart}</button>
+      <button type="button" class="ig-feed-comment-btn" data-gallery-comment-toggle="${escapeHtml(post.postId)}" aria-label="Comment">${DISCOVER_SVG.comment}</button>
+      <span class="ig-feed-counts">${likes ? `${likes} like${likes === 1 ? '' : 's'}` : ''}${likes && comments ? ' · ' : ''}${comments ? `${comments} comment${comments === 1 ? '' : 's'}` : ''}</span>
+    </div>
+    ${captionHtml}
+    <section class="ig-feed-comments hidden" data-gallery-comments-for="${escapeHtml(post.postId)}">
+      <div class="ig-feed-comment-list" data-gallery-comment-list="${escapeHtml(post.postId)}"></div>
+      <div class="ig-feed-comment-compose">
+        <input type="text" class="ig-feed-comment-input" placeholder="Add a comment…" maxlength="600" data-gallery-comment-input="${escapeHtml(post.postId)}" />
+        <button type="button" class="btn btn-secondary btn-sm" data-gallery-comment-send="${escapeHtml(post.postId)}">Post</button>
+      </div>
+    </section>
+  </article>`;
+}
+
+function bindGalleryFeedInteractions(root, companyId) {
+  if (!root) return;
+  root.querySelectorAll('[data-gallery-like]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      const postId = btn.getAttribute('data-gallery-like');
+      if (!window.SarahLive?.likeGalleryPost) {
+        btn.classList.toggle('is-active');
+        return;
+      }
+      if (!window.SarahLive.isSignedIn?.()) {
+        showProtoToast('Sign in to like photos.');
+        return;
+      }
+      const res = await window.SarahLive.likeGalleryPost(postId);
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      const p = res.data || res;
+      btn.classList.toggle('is-active', Boolean(p.liked));
+      const card = btn.closest('.ig-feed-card');
+      const counts = card?.querySelector('.ig-feed-counts');
+      if (counts && p.likeCount != null) {
+        const parts = String(counts.textContent || '').split('·');
+        const commentPart = parts[1] ? parts[1].trim() : '';
+        counts.textContent = `${p.likeCount} like${p.likeCount === 1 ? '' : 's'}${commentPart ? ` · ${commentPart}` : ''}`;
+      }
+    });
+  });
+  root.querySelectorAll('[data-gallery-comment-toggle]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      const postId = btn.getAttribute('data-gallery-comment-toggle');
+      const panel = root.querySelector(`[data-gallery-comments-for="${postId}"]`);
+      const opening = panel?.classList.contains('hidden');
+      panel?.classList.toggle('hidden');
+      btn.classList.toggle('is-open', Boolean(opening && !panel?.classList.contains('hidden')));
+      if (panel && !panel.classList.contains('hidden') && window.SarahLive?.fetchGalleryComments) {
+        const list = panel.querySelector(`[data-gallery-comment-list="${postId}"]`);
+        if (list && !list.dataset.loaded) {
+          list.dataset.loaded = '1';
+          const res = await window.SarahLive.fetchGalleryComments(postId, { limit: 30 });
+          const rows = res.error ? [] : res.data?.comments || res.comments || [];
+          list.innerHTML = rows.length
+            ? rows
+                .map(
+                  (c) =>
+                    `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${resolveTenantAuthorPhotoUrl(c.authorPhotoUrl, { forViewerUid: c.authorUid })}" alt="" width="24" height="24" /><div><strong>${escapeHtml(c.authorName || 'Member')}</strong> <span>${escapeHtml(c.body || '')}</span></div></div>`
+                )
+                .join('')
+            : '<p class="ig-feed-comment-empty">No comments yet.</p>';
+        }
+      }
+    });
+  });
+  root.querySelectorAll('[data-gallery-comment-send]').forEach((btn) => {
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      const postId = btn.getAttribute('data-gallery-comment-send');
+      const input = root.querySelector(`[data-gallery-comment-input="${postId}"]`);
+      const body = input?.value?.trim() || '';
+      if (!body) return;
+      if (!window.SarahLive?.addGalleryComment || !window.SarahLive.isSignedIn?.()) {
+        showProtoToast('Sign in to comment.');
+        return;
+      }
+      const res = await window.SarahLive.addGalleryComment(postId, body);
+      if (res.error) {
+        showProtoToast(res.error);
+        return;
+      }
+      input.value = '';
+      const comment = res.data?.comment || res.comment;
+      const list = root.querySelector(`[data-gallery-comment-list="${postId}"]`);
+      if (list && comment) {
+        list.querySelector('.ig-feed-comment-empty')?.remove();
+        list.insertAdjacentHTML(
+          'beforeend',
+          `<div class="ig-feed-comment-row"><img class="avatar avatar-xs" src="${resolveTenantAuthorPhotoUrl(comment.authorPhotoUrl, { forViewerUid: comment.authorUid })}" alt="" width="24" height="24" /><div><strong>${escapeHtml(comment.authorName || 'Member')}</strong> <span>${escapeHtml(comment.body || '')}</span></div></div>`
+        );
+      }
+      showProtoToast('Comment posted');
+    });
+  });
+}
+
+function bindGalleryFeedInfinite(root, companyId) {
+  const host = root.querySelector('#companyGalleryFeed');
+  const sentinel = root.querySelector('#companyGalleryFeedSentinel');
+  if (!host || !sentinel || !window.SarahLive?.fetchCompanyGalleryPosts) return;
+  if (host.dataset.infiniteBound === '1') return;
+  host.dataset.infiniteBound = '1';
+  const scroller = root.closest('.discover-company-view') || root;
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting) || host.dataset.loading === '1') return;
+      void (async () => {
+        host.dataset.loading = '1';
+        const offset = Number(host.getAttribute('data-gallery-offset')) || 0;
+        const res = await window.SarahLive.fetchCompanyGalleryPosts(companyId, { offset, limit: 6 });
+        host.dataset.loading = '0';
+        if (res.error) return;
+        const p = res.data || res;
+        const posts = p.posts || [];
+        if (!posts.length) return;
+        const company = discoverFind(companyId);
+        const name = escapeHtml(company?.name || 'Business');
+        posts.forEach((post) => {
+          host.insertAdjacentHTML('beforeend', renderGalleryFeedCard(post, name));
+        });
+        host.setAttribute('data-gallery-offset', String(p.nextOffset ?? offset + posts.length));
+        bindGalleryFeedInteractions(root, companyId);
+      })();
+    },
+    { root: scroller.parentElement?.classList?.contains('app-shell') ? null : scroller, rootMargin: '240px' }
+  );
+  io.observe(sentinel);
+}
+
+async function renderCompanyDetail(companyId) {
   const root = document.getElementById('companyDetailRoot');
   if (!root) return;
-  const company = discoverFind(companyId);
+  const detailCompanyId = String(companyId || '');
+  if (isCompanyDetailRendered(detailCompanyId)) {
+    if (discoverLiveActive() && companyId) await fetchLiveDiscoverCompanyDetail(companyId);
+    const afterFetch = discoverFind(companyId);
+    const fp = companyPortalMediaFingerprint(afterFetch);
+    if (root.dataset.companyMediaFingerprint === fp) {
+      patchCompanyDetailLiveFields(detailCompanyId);
+      const reviewsMountEarly = document.getElementById('companyReviewsMount');
+      if (
+        reviewsMountEarly &&
+        (reviewsMountEarly.dataset.reviewsCompanyId !== detailCompanyId ||
+          reviewsMountEarly.dataset.reviewsReady !== '1' ||
+          !reviewsMountEarly.querySelector('h2'))
+      ) {
+        void paintCompanyReviews(detailCompanyId, { force: true });
+      }
+      return;
+    }
+    root.dataset.companyDetailVersion = '';
+    root.dataset.companyMediaFingerprint = '';
+  }
+  let company = discoverFind(companyId);
+  if (discoverLiveActive() && companyId) {
+    if (!company) {
+      root.innerHTML = '<div class="company-detail-body"><p>Loading business…</p></div>';
+    }
+    await fetchLiveDiscoverCompanyDetail(companyId);
+    if (!liveDiscover.loaded) await refreshLiveDiscover();
+    company = discoverFind(companyId);
+  }
   if (!company && discoverLiveActive() && !liveDiscover.loaded) {
     root.innerHTML = '<div class="company-detail-body"><p>Loading business…</p></div>';
     ensureLiveDiscoverFresh();
@@ -13916,7 +22128,13 @@ function renderCompanyDetail(companyId) {
   const contactRows = [
     contact.phone ? { label: 'Phone', value: contact.phone, href: `tel:${String(contact.phone).replace(/[^\d+]/g, '')}` } : null,
     contact.email ? { label: 'Email', value: contact.email, href: `mailto:${contact.email}` } : null,
-    contact.website ? { label: 'Website', value: contact.website, href: contact.website } : null,
+    contact.website
+      ? {
+          label: 'Website',
+          value: contact.website,
+          href: /^https?:\/\//i.test(contact.website) ? contact.website : `https://${contact.website}`,
+        }
+      : null,
   ].filter(Boolean);
   const contactHtml = contactRows
     .map(
@@ -13944,25 +22162,35 @@ function renderCompanyDetail(companyId) {
       const liked = isProductLiked(company.id, p.id);
       return `
       <article class="product-card">
-        <div class="product-card-media">
-          <img ${discoverImgAttrs(p.image || p.imageUrl, { imageFallback: p.imageFallback || 'assets/dental-products/fallback.svg' })} />
-        </div>
-        <div class="product-card-body">
-          <h3 class="product-card-title">${escapeHtml(p.name)}</h3>
-          ${p.description ? `<p class="product-card-desc">${escapeHtml(p.description)}</p>` : ''}
-          <p class="product-card-price">${escapeHtml(formatDiscoverProductPrice(p.price))}</p>
-          <div class="product-card-actions">
-            <button type="button" class="product-like ${liked ? 'is-active' : ''}" data-product-like="${escapeHtml(p.id)}" aria-label="Like product">${DISCOVER_SVG.heart}</button>
-            <button type="button" class="product-buy" data-product-buy="${escapeHtml(p.id)}">Buy</button>
+        <button type="button" class="product-card--nav" data-product-open="${escapeHtml(p.id)}" aria-label="View ${escapeHtml(p.name)}">
+          <div class="product-card-media">
+            ${p.promotion ? `<span class="product-card-promo">${escapeHtml(p.promotion)}</span>` : ''}
+            <img ${discoverImgAttrs(p.image || p.imageUrl, { imageFallback: p.imageFallback || 'assets/dental-products/fallback.svg' })} />
           </div>
+          <div class="product-card-body">
+            <h3 class="product-card-title">${escapeHtml(p.name)}</h3>
+            ${p.description ? `<p class="product-card-desc">${escapeHtml(p.description)}</p>` : ''}
+            <p class="product-card-price">${escapeHtml(formatDiscoverProductPrice(p.price))}</p>
+          </div>
+        </button>
+        <div class="product-card-actions">
+          <button type="button" class="product-like ${liked ? 'is-active' : ''}" data-product-like="${escapeHtml(p.id)}" aria-label="Like product">${DISCOVER_SVG.heart}</button>
+          <button type="button" class="product-buy" data-product-buy="${escapeHtml(p.id)}">Buy</button>
         </div>
       </article>`;
     })
     .join('');
 
-  ensureLiveConnectionsFresh();
+  let reviewsFetch = null;
+  if (discoverLiveActive() && window.SarahLive?.fetchTenantReviews) {
+    reviewsFetch = window.SarahLive.fetchTenantReviews(company.id, { limit: 1, silent: true });
+  }
   const following = isCompanyFollowed(company.id);
   const subbed = isOrgSubscribedSub01(company.id);
+
+  root.dataset.companyId = detailCompanyId;
+  root.dataset.companyDetailVersion = COMPANY_DETAIL_SHELL_VERSION;
+  root.dataset.companyMediaFingerprint = companyPortalMediaFingerprint(company);
 
   root.innerHTML = `
     <div class="company-hero">
@@ -13974,16 +22202,15 @@ function renderCompanyDetail(companyId) {
     <div class="company-detail-body">
       <header class="company-head">
         <div class="company-head-text">
-          <h1>${escapeHtml(company.name)}${company.verified ? ` ${verifiedBadge}` : ''}</h1>
+          <h1><span class="company-name-inline">${escapeHtml(company.name)}</span>${company.verified ? verifiedBadge : ''}</h1>
           <p class="company-tags">${escapeHtml(company.categoryLabel)}</p>
-          ${company.live ? (company.snId ? `<p class="company-meta company-snid" title="Sarah Network ID">${escapeHtml(company.snId)}</p>` : '') : `<p class="company-meta">
+          <p class="company-meta company-meta--stats">
             ${DISCOVER_SVG.star}
-            <span>${company.rating}(${company.reviewCount})</span>
-            <span class="discover-card-meta-sep">|</span>
-            ${DISCOVER_SVG.pin}
-            <span>${escapeHtml(String(company.distanceKm))} km</span>
-          </p>`}
-          ${company.address ? `<p class="company-address">${escapeHtml(company.address)}</p>` : company.locationLabel ? `<p class="company-address">${escapeHtml(company.locationLabel)}</p>` : ''}
+            <span>${escapeHtml(String(company.rating ?? '—'))} (${escapeHtml(String(company.reviewCount ?? 0))})</span>
+            <span class="discover-card-meta-sep" aria-hidden="true">|</span>
+            <span class="discover-card-followers" data-discover-followers-for="${escapeHtml(company.id)}">${escapeHtml(formatFollowerLabel(resolveCompanyFollowerCount(company.id)))}</span>
+          </p>
+          ${company.live && company.snId ? `<p class="company-meta company-snid" title="Sarah Network ID">${escapeHtml(company.snId)}</p>` : ''}
         </div>
         <button type="button" class="company-fav-lg" data-fav-toggle aria-label="Favorite">${DISCOVER_SVG.heart}</button>
       </header>
@@ -13999,6 +22226,8 @@ function renderCompanyDetail(companyId) {
 
       <button type="button" class="company-chat-sarah" data-chat-company="${escapeHtml(company.id)}">Chat With Sarah</button>
 
+      <section class="company-block company-section company-reviews-block" id="companyReviewsMount" data-reviews-company-id="${escapeHtml(detailCompanyId)}" data-reviews-ready="0" data-reviews-primed="1">${companyReviewsInitialMarkup(detailCompanyId, company)}</section>
+
       <section class="company-block company-section company-block--description">
         <h2>Description</h2>
         <p class="company-description-text is-clamped" id="companyDescText">${escapeHtml(company.description)}</p>
@@ -14010,7 +22239,10 @@ function renderCompanyDetail(companyId) {
           ? `<section class="company-block company-section company-gallery-block">
         <h2>Gallery</h2>
         <div class="company-gallery-grid company-gallery-grid--six">${galleryHtml}</div>
-        <p class="company-gallery-hint">Tap a photo to view, like, or swipe through the gallery.</p>
+        <div class="company-gallery-actions">
+          <button type="button" class="btn btn-secondary" id="companyGalleryViewMore" data-company-gallery-more="${escapeHtml(company.id)}">View more</button>
+        </div>
+        <p class="company-gallery-hint">Preview photos here — open <strong>View more</strong> for the full feed with likes and comments.</p>
       </section>`
           : ''
       }
@@ -14019,7 +22251,7 @@ function renderCompanyDetail(companyId) {
         products.length
           ? `<section class="company-block company-section company-products-block">
         <h2>Products</h2>
-        <p class="company-section-lead">Available to order — like items or buy through Sarah (mock checkout).</p>
+        <p class="company-section-lead">${company.live ? 'Services and offers published from this business on Sarah Network. Ask Company Sarah to order or book.' : 'Available to order — like items or buy through Sarah (mock checkout).'}</p>
         <div class="product-grid">${productsHtml}</div>
       </section>`
           : ''
@@ -14080,6 +22312,10 @@ function renderCompanyDetail(companyId) {
     });
   });
 
+  root.querySelector('#companyGalleryViewMore')?.addEventListener('click', () => {
+    openCompanyGalleryPage(company.id);
+  });
+
   document.getElementById('companyDescToggle')?.addEventListener('click', (e) => {
     const text = document.getElementById('companyDescText');
     const btn = e.currentTarget;
@@ -14088,8 +22324,16 @@ function renderCompanyDetail(companyId) {
     btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   });
 
-  root.querySelectorAll('[data-product-like]').forEach((btn) => {
+  root.querySelectorAll('[data-product-open]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const pid = btn.getAttribute('data-product-open');
+      if (pid) openDiscoverProduct(company.id, pid);
+    });
+  });
+
+  root.querySelectorAll('[data-product-like]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const pid = btn.getAttribute('data-product-like');
       if (!pid) return;
       const on = toggleProductLike(company.id, pid);
@@ -14098,15 +22342,11 @@ function renderCompanyDetail(companyId) {
   });
 
   root.querySelectorAll('[data-product-buy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const pid = btn.getAttribute('data-product-buy');
       const product = products.find((p) => p.id === pid);
-      if (product) {
-        btn.textContent = 'Added';
-        setTimeout(() => {
-          btn.textContent = 'Buy';
-        }, 1200);
-      }
+      if (product) feedbackDiscoverProductBuy(btn);
     });
   });
 
@@ -14118,27 +22358,116 @@ function renderCompanyDetail(companyId) {
     section?.classList.toggle('is-collapsed', Boolean(collapsed));
     btn?.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
   });
+
+  bindTenantReviewInteractions(root.querySelector('#companyReviewsMount'), company.id);
+  root.querySelectorAll('#tenantReviewViewAll, [data-open-company-reviews]').forEach((btn) => {
+    btn.addEventListener('click', () => openCompanyReviewsPage(company.id));
+  });
+  if (discoverLiveActive() && window.SarahLive?.isSignedIn?.()) {
+    void ensureLiveConnectionsLoaded().then(() => {
+      void refreshCompanyFollowerCountFromServer(company.id);
+      const followBtn = root.querySelector('[data-follow-company]');
+      if (followBtn) paintFollowButton(followBtn, isCompanyFollowed(company.id));
+    });
+  }
+  void paintCompanyReviews(company.id, { reviewsFetch });
 }
 
 function syncUserAvatars() {
   const av = getEffectiveUserAvatar();
   const avSrc = prototypeAsset(av);
   document.querySelectorAll('[data-user-avatar], .feed-comment-compose-avatar').forEach((img) => {
-    img.removeAttribute('data-fb');
-    img.src = avSrc;
+    setImgSrcIfChanged(img, av);
     img.alt = MOCK_USER.name;
     if (!/^data:/i.test(av)) {
       img.onerror = function onUserAvatarErr() {
         if (this.dataset.fb) return;
         this.dataset.fb = '1';
-        this.src = prototypeAsset(MOCK_PROFILE?.avatarFallback || 'assets/discover/green-haven-fallback.svg');
+        this.src = prototypeAsset(SARAH_AVATAR_SRC);
       };
     }
   });
 }
 
-function renderHome() {
-  return;
+function getProfileStatusPostCards() {
+  if (activeProfileViewUid && !isOwnPersonaProfileView()) {
+    const raw = publicProfileViewCache?.posts || [];
+    return raw.map((row) => mapLiveStatusPost(row));
+  }
+  let mine = collectViewerStatusPosts();
+  if (!mine.length && isLiveEnabled()) {
+    mine = getUserCreatedPosts();
+  }
+  if (!mine.length && isLiveEnabled() && statusFeedHasSession()) {
+    const uid = getViewerUid();
+    mine = (liveStatusPosts || []).filter(
+      (p) =>
+        p.authorUid === uid ||
+        (p.authorType === 'creator' &&
+          String(p.author || '').toLowerCase() === String(MOCK_USER.name || '').toLowerCase())
+    );
+  }
+  return mine;
+}
+
+function renderProfileStatusPosts() {
+  const host = document.getElementById('profileStatusPosts');
+  if (!host) return;
+  const own = isOwnPersonaProfileView();
+  if (!own && activeProfileViewUid && !publicProfileViewCache && publicProfileViewPromise) {
+    if (!host.querySelector('.profile-status-empty')) {
+      host.innerHTML = '<p class="profile-status-empty">Loading posts…</p>';
+      host.removeAttribute('data-feed-fingerprint');
+    }
+    return;
+  }
+  const mine = getProfileStatusPostCards();
+  if (!mine.length) {
+    const empty = own
+      ? '<p class="profile-status-empty">No posts yet. Tap <strong>Write a status update</strong> above to share on Status.</p>'
+      : '<p class="profile-status-empty">No public posts yet.</p>';
+    if (host.dataset.feedFingerprint !== 'empty' || host.innerHTML !== empty) {
+      host.dataset.feedFingerprint = 'empty';
+      host.innerHTML = empty;
+    }
+    return;
+  }
+  const fingerprint = statusFeedTimelineFingerprint(mine);
+  if (host.dataset.feedFingerprint === fingerprint && host.querySelector('.feed-card')) {
+    refreshStatusFeedEngagementInPlace(mine);
+    return;
+  }
+  host.dataset.feedFingerprint = fingerprint;
+  host.innerHTML = mine.map((p, i) => renderFeedCard(p, { feedIndex: i })).join('');
+  wireFeedEngageButtons(host);
+}
+
+function prefetchStatusFeedMedia(posts, { limit = 96 } = {}) {
+  if (typeof Image === 'undefined') return;
+  const seen = new Set();
+  const batch = (posts || []).slice(0, limit);
+  for (const p of batch) {
+    const rawMedia = p?.video || p?.image;
+    if (rawMedia) {
+      const src = resolveFeedMediaSrc(rawMedia) || prototypeAsset(rawMedia);
+      if (src && !seen.has(src)) {
+        seen.add(src);
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = src;
+      }
+    }
+    const av = resolveFeedPostAvatarSrc(p);
+    if (av && !seen.has(av)) {
+      seen.add(av);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = av;
+    }
+  }
+}
+
+function renderStatusPage() {
   syncSarahTimeGreetings();
 
   syncUserAvatars();
@@ -14147,61 +22476,74 @@ function renderHome() {
     img.src = SARAH_AVATAR_SRC;
   });
 
-  const tabsHost = document.getElementById('feedTabs');
-  if (tabsHost) {
-    tabsHost.innerHTML = MOCK_FEED_TABS.map(
-      (t) =>
-        `<button type="button" class="feed-tab ${t.id === activeFeedTab ? 'is-active' : ''}" data-feed-tab="${t.id}">${escapeHtml(t.label)}</button>`
-    ).join('');
-  }
+  syncStatusFeedTabsActive();
 
   const feedHost = document.getElementById('feedList');
   if (!feedHost) return;
 
-  ensureLiveStatusFeed();
+  if (statusFeedLiveMode() && liveStatusPosts === null) {
+    applyStatusFeedSessionCacheIfEmpty();
+  }
+  if (statusFeedLiveMode() && !statusFeedLive.loaded && !liveStatusFeedPromise) {
+    ensureLiveStatusFeed({ reset: false });
+  }
 
   const liveMode = statusFeedLiveMode();
-  const display = liveMode ? [] : statusFeedMockForTab(activeFeedTab);
-  const userOnTab = liveMode
-    ? []
-    : getUserCreatedPosts().filter((p) => userPostVisibleOnFeedTab(p, activeFeedTab));
-  const liveItems = (liveStatusPosts || []).filter((p) => {
-    if (activeFeedTab === 'companies') return p.authorType === 'company';
-    if (activeFeedTab === 'creators') return p.authorType === 'creator' || p.authorType === 'user';
-    if (activeFeedTab === 'videos') return Boolean(p.image || p.video);
-    if (activeFeedTab === 'following') return p.tab === 'following';
-    return true;
-  });
   const q = statusFeedQuery.trim().toLowerCase();
-  const merged = [...userOnTab, ...liveItems, ...display].filter((p) => feedMatchesQuery(p, q));
+  let merged = getStatusTimelinePosts(activeFeedTab);
+  const authBoot = window.SarahLive?.isAuthReady?.() === false;
+  const waitingFirstFetch =
+    liveMode &&
+    !statusFeedLive.loaded &&
+    !liveStatusPosts?.length &&
+    (statusFeedLive.loading || authBoot);
 
   if (!merged.length && q) {
     feedHost.innerHTML =
       '<p class="feed-empty-search">No posts match your search. Open search and clear the field to see everything again.</p>';
-  } else if (!merged.length) {
-    const session = statusFeedHasSession();
-    const authBoot = window.SarahLive?.isAuthReady?.() === false;
-    if (liveMode && !session) {
-      feedHost.innerHTML = statusFeedEmptyMarkup(authBoot ? { loading: true } : { signedOut: true });
-    } else if (liveMode && (statusFeedLive.loading || authBoot) && liveStatusPosts === null) {
-      feedHost.innerHTML = statusFeedEmptyMarkup({ loading: true });
-    } else if (liveMode && statusFeedLive.error) {
-      feedHost.innerHTML = statusFeedEmptyMarkup({ error: statusFeedLive.error });
-    } else if (liveMode) {
-      feedHost.innerHTML = statusFeedEmptyMarkup();
-    } else {
-      feedHost.innerHTML =
-        '<p class="feed-empty-search">No posts on this tab yet.</p>';
-    }
+  } else if (waitingFirstFetch && merged.length < 3) {
+    feedHost.innerHTML = statusFeedSkeletonMarkup(3);
+  } else if (!merged.length && liveMode && !statusFeedHasSession() && !statusFeedLive.loaded) {
+    feedHost.innerHTML = statusFeedEmptyMarkup(authBoot ? { loading: true } : { signedOut: true });
+  } else if (!merged.length && liveMode && statusFeedLive.error) {
+    feedHost.innerHTML = statusFeedEmptyMarkup({ error: statusFeedLive.error });
   } else {
     try {
-      feedHost.innerHTML = merged.map((p) => renderFeedCard(p)).join('');
-      wireFeedEngageButtons(feedHost);
+      if (!merged.length) {
+        const fallback = statusFeedShowcasePosts(activeFeedTab, { target: 12 });
+        merged = fallback.length ? fallback : (Array.isArray(MOCK_FEED) ? MOCK_FEED : []).slice(0, 12);
+      }
+      const fingerprint = statusFeedTimelineFingerprint(merged);
+      const hasCards = Boolean(feedHost.querySelector('.feed-card'));
+      const canSoftUpdate =
+        !q && hasCards && feedHost.dataset.feedFingerprint === fingerprint && merged.length > 0;
+      if (canSoftUpdate) {
+        refreshStatusFeedEngagementInPlace(merged);
+      } else {
+        if (!q && merged.length) prefetchStatusFeedMedia(merged);
+        feedHost.dataset.feedFingerprint = fingerprint;
+        feedHost.innerHTML = merged.length
+          ? merged.map((p, i) => renderFeedCard(p, { feedIndex: i, priorityLoad: true })).join('')
+          : '<p class="feed-empty-search">No posts yet. Follow people or businesses, or check back soon.</p>';
+        wireFeedEngageButtons(feedHost);
+      }
+      feedHost.setAttribute(
+        'aria-busy',
+        statusFeedLive.loading && !feedHost.querySelector('.feed-card') ? 'true' : 'false'
+      );
     } catch (err) {
       console.warn('[Status] feed render failed', err);
-      feedHost.innerHTML = statusFeedEmptyMarkup({ error: 'Could not display posts. Refresh and try again.' });
+      const fallback = statusFeedShowcasePosts(activeFeedTab, { target: 12 });
+      feedHost.innerHTML = fallback.length
+        ? fallback.map((p, i) => renderFeedCard(p, { feedIndex: i })).join('')
+        : statusFeedEmptyMarkup({ error: 'Could not display posts. Refresh and try again.' });
+      wireFeedEngageButtons(feedHost);
+      feedHost.dataset.feedFingerprint = statusFeedTimelineFingerprint(fallback);
     }
   }
+
+  const loader = document.getElementById('statusFeedLoadingMore');
+  if (loader) loader.classList.toggle('hidden', !statusFeedLive.loadingMore);
 
   syncNotificationBadge();
 }
@@ -14216,8 +22558,10 @@ function initAuthTabs() {
       const which = tab.dataset.authTab;
       signIn?.classList.toggle('hidden', which !== 'signin');
       signUp?.classList.toggle('hidden', which !== 'signup');
+      if (which === 'signup') ensureSignUpGeoPickers();
     });
   });
+  ensureSignUpGeoPickers();
 }
 
 function setAuthStatus(message) {
@@ -14254,26 +22598,40 @@ function bindSarahLiveAuth() {
 
   document.getElementById('signUpPanel')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const form = e.target;
+    const fd = new FormData(form);
     if (!fd.get('popia')) {
       setAuthStatus('Please accept the privacy terms.');
       return;
     }
+    const validated = window.SarahRegistrationGeo?.validateConsumerRegistrationForm?.(form);
+    if (!validated?.ok) {
+      setAuthStatus(validated?.error || 'Please complete all required fields.');
+      return;
+    }
+    const email = String(fd.get('email') || '').trim();
+    const password = String(fd.get('password') || '');
+    if (!email || !password) {
+      setAuthStatus('Email and password are required.');
+      return;
+    }
     setAuthStatus('Creating account…');
-    const res = await window.SarahLive.signUp({
-      email: fd.get('email'),
-      password: fd.get('password'),
-      firstName: fd.get('firstName'),
-      lastName: fd.get('lastName'),
-      city: fd.get('city'),
-      country: fd.get('country'),
-    });
+    const res = await window.SarahLive.signUp({ email, password });
     if (res.error) {
       setAuthStatus(res.error);
       return;
     }
+    setAuthStatus('Saving your details…');
+    const saved = await saveConsumerRegistrationFromForm(form, { statusEl: null });
+    if (saved.error) {
+      setAuthStatus(saved.error);
+      setRoute('register-details');
+      return;
+    }
     setAuthStatus('');
-    await routeAfterConsumerAuth(res.profile);
+    showProtoToast('Account created.');
+    setRoute('home');
+    void renderSarahHomeIntelligence();
   });
 
   document.getElementById('registerDetailsForm')?.addEventListener('submit', async (e) => {
@@ -14283,71 +22641,63 @@ function bindSarahLiveAuth() {
       return;
     }
     const status = document.getElementById('registerDetailsStatus');
-    const fd = new FormData(e.target);
-    const firstName = String(fd.get('firstName') || '').trim();
-    const lastName = String(fd.get('lastName') || '').trim();
-    const city = String(fd.get('city') || '').trim();
-    const country = String(fd.get('country') || '').trim();
-    const locationNote = String(fd.get('locationNote') || '').trim();
-    const preferredLanguage = String(fd.get('preferredLanguage') || '').trim();
-    if (!firstName || !lastName || !city || !country) {
-      if (status) status.textContent = 'Please complete all required fields.';
-      return;
-    }
-    if (status) status.textContent = 'Saving…';
-    const patch = {
-      firstName,
-      lastName,
-      preferredName: firstName,
-      fullName: [firstName, lastName].join(' '),
-      city,
-      country,
-      onboardingCompletedAt: new Date().toISOString(),
-    };
-    const res = await window.SarahLive.patchConsumerProfile(patch);
-    if (res.error) {
-      if (status) status.textContent = res.error;
-      return;
-    }
-    const profile = res.data?.profile || window.SarahLive.getConsumerProfile();
-    applyConsumerProfileToUi(profile);
-    await syncConsumerProfileToPersonalKnowledge(profile, { locationNote, preferredLanguage });
-    if (status) status.textContent = '';
+    const saved = await saveConsumerRegistrationFromForm(e.target, { statusEl: status });
+    if (saved.error) return;
     showProtoToast('Your details are saved.');
     setRoute('home');
     void renderSarahHomeIntelligence();
   });
 
-  window.SarahLive.onAuthChange(async (user, profile) => {
-    if (user && profile) applyConsumerProfileToUi(profile);
-    if (!user) {
-      clearLivePersonalSarahState();
-    }
-    resetLiveConnections();
-    if (user) ensureLiveConnectionsFresh();
-    else sub01RefreshSurfaces();
-    updatePersonalSarahLiveUi();
-    if (user) {
-      await window.SarahLive.refreshConsumerProfile?.();
-      const remotePhoto = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
-      if (remotePhoto) {
-        saveCachedProfilePhotoUrl(remotePhoto);
-        saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
-      }
-      applyStoredProfileMedia();
-      await pullSnaPrefsFromServer();
-      await syncPersonalSarahSessionsFromServer({ force: true });
-      const route = parseLocationHash().route;
-      if (route === 'auth' || route === 'welcome') {
-        if (!consumerRegistrationComplete(profile)) setRoute('register-details');
-        else setRoute('home');
-      }
-      if (route === 'chats') renderChatsList();
-    }
+  let sarahAuthChangeTail = Promise.resolve();
+
+  window.SarahLive.onAuthChange((user, profile) => {
+    sarahAuthChangeTail = sarahAuthChangeTail
+      .then(async () => {
+        const prof = profile || window.SarahLive.getConsumerProfile?.() || null;
+        if (user && prof) applyConsumerProfileToUi(prof);
+        invalidateNetworkPersonProfileCache();
+        publicNetworkPersonCache = null;
+        if (!user) {
+          clearLivePersonalSarahState();
+        } else {
+          resetChatsListForAuthChange(user.uid || user.id);
+        }
+        resetLiveConnections();
+        if (user) {
+          void refreshConsumerFollowingUids();
+          void window.SarahLive?.fetchPersonalVoiceConfig?.();
+          void ensureLiveConnectionsLoaded().then(() => {
+            sub01RefreshSurfaces();
+            if (parseLocationHash().route === 'discover') renderDiscover();
+          });
+        } else sub01RefreshSurfaces();
+        updatePersonalSarahLiveUi();
+        if (user) void bindSarahCallUi();
+        if (user) {
+          const remotePhoto = String(window.SarahLive.getConsumerProfile?.()?.photoURL || '').trim();
+          if (remotePhoto) {
+            saveCachedProfilePhotoUrl(remotePhoto);
+            saveStoredProfileDataUrl(PROFILE_AVATAR_STORAGE_KEY, '');
+          }
+          applyStoredProfileMedia();
+          const route = parseLocationHash().route;
+          if (route === 'chats') void renderChatsList({ force: false });
+          await pullSnaPrefsFromServer();
+          await syncPersonalSarahSessionsFromServer({ force: true });
+          const regProfile = window.SarahLive.getConsumerProfile?.() || prof;
+          if (route === 'auth' || route === 'welcome') {
+            setRoute(consumerDefaultAppRoute(regProfile));
+          }
+          if (route === 'chats') void renderChatsList({ force: false });
+          if (statusFeedLiveMode() && statusFeedHasSession()) void ensureLiveStatusFeed();
+        }
+      })
+      .catch((err) => console.warn('[SarahApp] auth change', err));
   });
 }
 
 function init() {
+  bindProfileImgFallbacks();
   window.__sarahActivate = activateView;
 
   document.getElementById('btnWelcomeContinue')?.addEventListener('click', () => setRoute('auth'));
@@ -14370,16 +22720,8 @@ function init() {
       markControlTapPending(btn);
       const target = btn.dataset.route || 'welcome';
       if (target === 'home') {
-        let panel = 'home';
-        try {
-          panel = sessionStorage.getItem(MS_LAST_PANEL_KEY) || 'home';
-        } catch {
-          /* ignore */
-        }
-        if (panel === 'tasks') {
-          showWorkTasksHub('');
-          return;
-        }
+        goToMySarahHome('');
+        return;
       }
       setRoute(target);
     });
@@ -14413,35 +22755,61 @@ function init() {
     if (ctx.kind === 'company' && ctx.api && consumerChatLiveActive()) {
       const companyId = resolveLiveCompanySarahId(ctx.companyId || ctx.id);
       if (!companyId) return;
-      const attachments = await uploadComposePending(threadComposePending);
-      if (!text && !attachments.length) return;
+      const pendingSnapshot = [...threadComposePending.items];
+      if (!text && !pendingSnapshot.length) return;
       const thread = ensureActiveCompanyThreadRecord(companyId);
-      thread.messages.push({ role: 'user', content: text, attachments: [...attachments] });
+      thread.messages.push({
+        role: 'user',
+        content: text,
+        attachments: optimisticUserAttachmentsFromPendingItems(pendingSnapshot),
+      });
       pushThinkingToThread(companyId);
       if (input) input.value = '';
       clearComposePending(threadComposePending, 'threadComposePending');
       renderThread();
       setPersonalSarahComposeBusy(true);
       try {
-        const res = await window.SarahLive.sendCompanyMessage(companyId, { message: text, attachments });
+        const attachments = await uploadComposePendingItems(pendingSnapshot);
+        if (!text && !attachments.length) {
+          removeThinkingBubble(companyId);
+          showProtoToast('Voice note could not be uploaded. Try again.');
+          renderThread();
+          return;
+        }
+        let outboundText = text;
+        const voiceTranscript = attachments
+          .map((a) => String(a?.transcript || '').trim())
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        if (voiceTranscript && !outboundText) outboundText = voiceTranscript;
+        const res = await window.SarahLive.sendCompanyMessage(companyId, { message: outboundText, attachments });
         removeThinkingBubble(companyId);
         if (res.error) {
           showProtoToast(res.error);
           thread.messages.push({
             role: 'assistant',
             markdown: `**Could not reach Sarah** — ${res.error}`,
+            deliveryMode: 'read',
           });
           renderThread();
           return;
         }
         const payload = res.data || {};
         applyCompanySarahUiHints(payload.uiHints, companyId);
-        const rt = getSarahRuntime();
-        if (payload.messages && rt.threads[companyId]) {
-          rt.threads[companyId].messages = mapApiMessagesToThread(payload.messages);
-        } else {
+        applyCompanySarahSendResult(companyId, res);
+        if (!res.data?.messages?.length && !res.data?.reply) {
           await loadCompanyThreadFromApiIfNeeded();
         }
+        renderThread();
+      } catch (err) {
+        removeThinkingBubble(companyId);
+        thread.messages.push({
+          role: 'assistant',
+          markdown: `**Could not reach Sarah** — ${err?.message || 'Send failed'}`,
+          deliveryMode: 'read',
+        });
+        showProtoToast(err?.message || 'Send failed');
         renderThread();
       } finally {
         setPersonalSarahComposeBusy(false);
@@ -14486,6 +22854,10 @@ function init() {
     .then((m) => m.initSarahReminders())
     .catch((err) => console.warn('[Sarah] reminders module', err));
 
+  document.getElementById('msWorkNewReminderBtn')?.addEventListener('click', () => {
+    goToMySarahWork('Remind me in 15 minutes — ');
+  });
+
   document.getElementById('msTryReminderDemo')?.addEventListener('click', async () => {
     const dueAt = new Date(Date.now() + 60_000).toISOString();
     if (personalSarahLiveActive() && window.SarahLive?.createPersonalReminder) {
@@ -14502,6 +22874,12 @@ function init() {
       if (rem?.dueAt) {
         import('./sna-reminders.mjs')
           .then((m) => {
+            m.syncServerReminderSchedule({
+              id: rem.id,
+              title: rem.title,
+              body: rem.notes,
+              dueAt: rem.dueAt,
+            });
             m.scheduleReminder({
               id: rem.id || `srv-${Date.now()}`,
               title: rem.title || 'Reminder',
@@ -14555,16 +22933,15 @@ function init() {
           markPushStarred(item.id);
           const title = item.title || 'Reminder';
           const body = item.notes || item.body || title;
-          if (prefs.reminders !== false) tryOsPushAlert(title, body);
-          if (!document.hidden) {
-            alarm.triggerServerReminderAlarm({ id: item.id, title, body });
-          }
+          if (prefs.reminders !== false) void tryOsPushAlert('Sarah Reminder', body || title);
+          alarm.triggerServerReminderAlarm({ id: item.id, title, body });
         }
       } catch {
         showProtoToast(`${res.delivered} reminder(s) due — check My Notifications.`);
       }
       syncNotificationBadge();
       if (isMyNotificationsOpen()) renderMyNotificationsPanel();
+      void refreshSarahTasksPanelIfOpen();
     };
     void pollServerReminders();
     setInterval(pollServerReminders, 15000);
@@ -14633,6 +23010,12 @@ function init() {
     window.__sarahGreetingClock = window.setInterval(syncSarahTimeGreetings, 60_000);
   }
 
+  bindCreatePostUi();
+  bindFeedTabsOnce();
+  bindStatusFeedActionsOnce();
+  bindStatusFeedInfiniteOnce();
+  document.getElementById('statusSearchOpen')?.addEventListener('click', () => openProtoSearchSheet('feed'));
+
 }
 
 async function bootSarahAppShell() {
@@ -14642,12 +23025,23 @@ async function bootSarahAppShell() {
     init();
   }
   bindSarahLiveAuth();
-  await resolveInitialRouteForBoot();
   if (!location.hash) {
-    const signedIn = personalSarahLiveActive() && window.SarahLive?.isSignedIn?.();
-    location.hash = signedIn ? 'home' : 'welcome';
+    location.hash = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
   }
+  ensureConsumerNotOnAuthMarketingRoute();
   activateView();
+  await resolveInitialRouteForBoot();
+  ensureConsumerNotOnAuthMarketingRoute();
+  activateView();
+  try {
+    const pendingTask = sessionStorage.getItem(SARAH_PENDING_TASK_DEEPLINK_KEY);
+    if (pendingTask) {
+      sessionStorage.removeItem(SARAH_PENDING_TASK_DEEPLINK_KEY);
+      void openSarahTaskFromDeepLink(pendingTask);
+    }
+  } catch {
+    /* ignore */
+  }
   window.addEventListener('hashchange', persistRouteFromHash);
   persistRouteFromHash();
   void maybeCompleteCheckoutReturn();
@@ -14657,17 +23051,31 @@ async function bootSarahAppShell() {
     document.getElementById('authMockContinue')?.classList.remove('hidden');
   }
   updatePersonalSarahLiveUi();
+  void maybeSyncLocalProfileAvatarToServer();
+}
+
+async function dismissBootSplashAfterAuth() {
+  if (sarahConsumerLiveApiEnabled()) {
+    const hadSession = localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1';
+    await waitForSarahAuthReady({ timeoutMs: hadSession ? 22_000 : 10_000 });
+    ensureConsumerNotOnAuthMarketingRoute();
+    activateView();
+  }
+  window.dismissAppBootSplash?.();
 }
 
 function bootSarahApp() {
   void bootSarahAppShell()
     .catch((err) => {
       console.warn('[SarahApp] boot', err);
-      if (!location.hash) location.hash = 'welcome';
+      if (!location.hash) {
+        location.hash = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
+      }
+      ensureConsumerNotOnAuthMarketingRoute();
       activateView();
     })
     .finally(() => {
-      window.dismissAppBootSplash?.();
+      void dismissBootSplashAfterAuth();
     });
 }
 

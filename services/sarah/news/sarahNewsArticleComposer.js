@@ -1,17 +1,129 @@
 /**
- * SN-02 — in-app reader copy in Sarah's voice (from RSS facts, no outbound read required).
+ * SN-02 — Sarah-authored reader copy (rewritten from RSS facts, no outlet names in copy).
  */
 
 import { decodeEntities } from "./sarahNewsRss.js";
+import {
+    detectSarahBreaking,
+    sarahNewsTopicLabel,
+    SOCCER_SIGNAL,
+    storyHaystack,
+} from "./sarahNewsEditorialPolicy.js";
 
 export const MIN_STORY_DETAIL_CHARS = 80;
-const MAX_DETAIL_FOR_BODY = 1400;
-const MAX_BODY_SENTENCES = 4;
+const MAX_DETAIL_FOR_BODY = 900;
+const MAX_BODY_SENTENCES = 5;
+const MAX_DETAIL_FOR_READER = 2_800;
+const MAX_READER_BODY_SENTENCES = 10;
+
+const ROUNDUP_BREAK_RE =
+    /\n\s*(Also,|Meanwhile,|In other news|Elsewhere,|More on this story|Read more:|Related:|Watch:|Video:|Gallery:|Slideshow:)/i;
+
+const IMAGE_REF_RE =
+    /\b(photo|picture|image|images|slideshow|gallery|see (the )?picture|shown above|as pictured|file photo|getty images|reuters photo)\b[^.!?]*[.!?]?/gi;
 
 function splitSentences(text) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (!clean) return [];
     return clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map((s) => s.trim()) || [clean];
+}
+
+function formatTimeStamp(publishedAt) {
+    if (!publishedAt) return "";
+    try {
+        return new Date(publishedAt).toLocaleString("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+            day: "numeric",
+            month: "short",
+            timeZone: "Africa/Johannesburg",
+        });
+    } catch {
+        return "";
+    }
+}
+
+function softenSentence(sentence) {
+    let s = String(sentence || "").trim();
+    s = s.replace(/^[\s—–-]+/, "");
+    s = s.replace(/\b(said|says|according to reports|reports say)\b/gi, "noted");
+    return s;
+}
+
+function openingHook(story, leadSentence) {
+    const topic = sarahNewsTopicLabel(story);
+    const ts = formatTimeStamp(story.publishedAt);
+    const hay = storyHaystack(story);
+    if (detectSarahBreaking(story) && SOCCER_SIGNAL.test(hay) && ts) {
+        return `${ts} — ${softenSentence(leadSentence)}`;
+    }
+    if (topic.startsWith("Soccer")) {
+        return softenSentence(leadSentence);
+    }
+    if (story.region === "zw") {
+        return softenSentence(leadSentence);
+    }
+    if (story.region === "za") {
+        return softenSentence(leadSentence);
+    }
+    return softenSentence(leadSentence);
+}
+
+function closingEditorialNote() {
+    return "Sarah News is edited for clarity and context inside the app — not legal or financial advice.";
+}
+
+function headlineTokens(headline) {
+    return String(headline || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length > 3 && !["with", "from", "that", "this", "after", "over"].includes(w));
+}
+
+function sentenceHeadlineScore(sentence, tokens) {
+    if (!tokens.length) return 1;
+    const hay = String(sentence || "").toLowerCase();
+    let score = 0;
+    for (const t of tokens) {
+        if (hay.includes(t)) score += 1;
+    }
+    return score;
+}
+
+/**
+ * Keep one RSS story — drop roundups, unrelated sentences, and image captions.
+ * @param {string} headline
+ * @param {string} detail
+ */
+export function extractSingleStoryDetail(headline, detail) {
+    let text = decodeEntities(detail || "");
+    text = text.replace(/<img[^>]*>/gi, " ");
+    text = text.replace(/<[^>]+>/g, " ");
+    const breakAt = text.search(ROUNDUP_BREAK_RE);
+    if (breakAt > 120) text = text.slice(0, breakAt).trim();
+    const alsoParts = text.split(/\s+Also[, ]/i);
+    if (alsoParts.length > 1 && alsoParts[0].length > 24) text = `${alsoParts[0].trim()}.`;
+    text = text.replace(IMAGE_REF_RE, " ").replace(/\s+/g, " ").trim();
+
+    const tokens = headlineTokens(headline);
+    const sentences = splitSentences(text);
+    if (sentences.length <= MAX_READER_BODY_SENTENCES) {
+        return text.slice(0, MAX_DETAIL_FOR_READER);
+    }
+
+    const scored = sentences.map((s, i) => ({ s, i, score: sentenceHeadlineScore(s, tokens) }));
+    const maxScore = Math.max(...scored.map((x) => x.score), 0);
+    const threshold = maxScore > 0 ? Math.max(1, maxScore - 1) : 0;
+    const picked = [];
+    for (const row of scored) {
+        if (row.score >= threshold || (picked.length && row.i - picked[picked.length - 1].i <= 1)) {
+            picked.push(row);
+        }
+        if (picked.length >= MAX_READER_BODY_SENTENCES) break;
+    }
+    if (!picked.length) return sentences.slice(0, MAX_READER_BODY_SENTENCES).join(" ");
+    return picked.map((x) => x.s).join(" ").slice(0, MAX_DETAIL_FOR_READER);
 }
 
 /**
@@ -29,44 +141,84 @@ export function storyHasPublishableDetail(story) {
 
     const sentences = splitSentences(summary);
     if (!sentences.length) return false;
-    const longest = sentences.reduce((a, s) => Math.max(a, s.length), 0);
+    const longest = sentences.reduce((a, x) => Math.max(a, x.length), 0);
     if (longest < 50 && summary.length < MIN_STORY_DETAIL_CHARS + 20) return false;
 
     return true;
 }
 
 /**
- * @param {{ headline?: string, summary?: string, region?: string|null }} story
- * @returns {string|null} null when feed detail is too thin to publish
+ * Card / digest teaser from Sarah article text.
+ * @param {string} articleBody
+ * @param {number} maxLen
+ */
+export function teaserFromSarahArticle(articleBody, maxLen = 200) {
+    const first = String(articleBody || "")
+        .split(/\n\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean)[0];
+    const clean = first?.replace(/^\d{1,2}\s\w{3},?\s*\d{1,2}:\d{2}\s*—\s*/i, "").trim() || "";
+    if (clean.length <= maxLen) return clean;
+    const slice = clean.slice(0, maxLen);
+    const lastSpace = slice.lastIndexOf(" ");
+    return `${(lastSpace > maxLen * 0.55 ? slice.slice(0, lastSpace) : slice).trim()}…`;
+}
+
+/**
+ * @param {{ headline?: string, summary?: string, region?: string|null, publishedAt?: number }} story
+ * @returns {string|null}
  */
 export function composeSarahArticleBody(story) {
-    if (!storyHasPublishableDetail(story)) return null;
+    const focused =
+        story.focusedDetail ||
+        extractSingleStoryDetail(story.headline, story.summary || story.description || "");
+    if (!storyHasPublishableDetail({ ...story, summary: focused })) return null;
 
-    const headline = decodeEntities(story.headline || "Today's story");
-    let summary = decodeEntities(story.summary || "");
+    let summary = focused;
     if (summary.length > MAX_DETAIL_FOR_BODY) {
         summary = `${summary.slice(0, MAX_DETAIL_FOR_BODY).replace(/\s+\S*$/, "").trim()}…`;
     }
     const sentences = splitSentences(summary).slice(0, MAX_BODY_SENTENCES);
-    const lead = sentences[0] || summary;
-    const rest = sentences.slice(1, 3).join(" ");
+    const lead = openingHook(story, sentences[0] || summary);
+    const mid = sentences.slice(1, 4).map(softenSentence).join(" ");
 
-    const regionNote =
-        story.region === "za"
-            ? "For South African readers, I'll keep the local angle in mind as this develops."
-            : story.region === "zw"
-              ? "This one matters for Zimbabwe and the wider region — I'll watch for follow-up reporting."
-              : "";
+    const paragraphs = [lead];
+    if (mid.length >= 50) paragraphs.push(mid);
+    paragraphs.push(closingEditorialNote());
+    return paragraphs.join("\n\n");
+}
 
-    const paragraphs = [`Here's what I'm seeing: ${lead}`];
-    if (rest && rest.length >= 40) {
-        paragraphs.push(`What else is known so far: ${rest}`);
+/**
+ * @param {{ headline?: string, summary?: string, description?: string, region?: string|null, publishedAt?: number }} story
+ */
+export function storySourceDetail(story) {
+    return decodeEntities(story.sourceDetail ?? story.summary ?? story.description ?? "");
+}
+
+export function composeSarahArticleBodyFull(story) {
+    const raw = storySourceDetail(story);
+    const fullDetail =
+        story.focusedDetail || extractSingleStoryDetail(story.headline || "", raw);
+    if (!storyHasPublishableDetail({ ...story, summary: fullDetail })) return null;
+
+    let summary = fullDetail;
+    if (summary.length > MAX_DETAIL_FOR_READER) {
+        summary = `${summary.slice(0, MAX_DETAIL_FOR_READER).replace(/\s+\S*$/, "").trim()}…`;
     }
-    if (regionNote) paragraphs.push(regionNote);
-    paragraphs.push(
-        "This briefing is Sarah's summary of verified reporting. It is not legal or financial advice; use your judgment before you act on any of it."
-    );
+    const sentences = splitSentences(summary).slice(0, MAX_READER_BODY_SENTENCES);
+    if (!sentences.length) return composeSarahArticleBody(story);
 
+    const paragraphs = [];
+    if (sentences[0]) paragraphs.push(openingHook(story, sentences[0]));
+    const body = sentences.slice(1);
+    if (body.length) {
+        const chunkSize = 3;
+        for (let i = 0; i < body.length; i += chunkSize) {
+            const chunk = body.slice(i, i + chunkSize).map(softenSentence).join(" ");
+            if (chunk.length >= 40) paragraphs.push(chunk);
+        }
+    }
+    paragraphs.push(closingEditorialNote());
     return paragraphs.join("\n\n");
 }
 

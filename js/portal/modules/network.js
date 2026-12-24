@@ -27,6 +27,7 @@ import {
 } from '../api.js';
 import {
   imageUploadControlHtml,
+  galleryImageUploadControlHtml,
   bindImageUploads,
   readImageUploadUrl,
   isAcceptedListingMediaUrl,
@@ -102,22 +103,19 @@ function brandingMediaField(id, label, urlValue, { disabled = false, hint = '', 
 }
 
 function galleryRowHtml(g, ro) {
-  return `<div class="snet-repeat-row snet-repeat-row--gallery" data-gal-row>
-    <div class="snet-repeat-img">${imageUploadControlHtml(g.imageUrl || '', { disabled: ro, variant: 'tile' })}</div>
-    <input type="text" data-gal-caption value="${escapeHtml(g.caption || '')}" placeholder="Caption (optional)" ${ro ? 'disabled' : ''} />
-    ${ro ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-gal-remove>Remove</button>`}
-  </div>`;
-}
-
-function productRowHtml(pr, ro) {
-  return `<div class="snet-repeat-row snet-repeat-row--product" data-prd-row>
-    <input type="text" data-prd-name value="${escapeHtml(pr.name || '')}" placeholder="Name" ${ro ? 'disabled' : ''} />
-    <input type="text" data-prd-price value="${escapeHtml(pr.price || '')}" placeholder="Price" ${ro ? 'disabled' : ''} />
-    <input type="text" data-prd-promo value="${escapeHtml(pr.promotion || '')}" placeholder="Promotion (optional)" ${ro ? 'disabled' : ''} />
-    <div class="snet-repeat-img">${imageUploadControlHtml(pr.imageUrl || '', { disabled: ro, variant: 'compact' })}</div>
-    <textarea data-prd-desc rows="2" placeholder="Description" ${ro ? 'disabled' : ''}>${escapeHtml(pr.description || '')}</textarea>
-    ${ro ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-prd-remove>Remove</button>`}
-  </div>`;
+  return `<article class="snet-gallery-item snet-repeat-row snet-repeat-row--gallery" data-gal-row>
+    <div class="snet-gallery-photo">
+      ${galleryImageUploadControlHtml(g.imageUrl || '', { disabled: ro })}
+      ${
+        ro
+          ? ''
+          : `<button type="button" class="snet-gallery-remove" data-gal-remove aria-label="Remove photo" title="Remove">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>`
+      }
+    </div>
+    <input type="text" class="snet-gallery-caption" data-gal-caption value="${escapeHtml(g.caption || '')}" placeholder="Caption (optional)" ${ro ? 'disabled' : ''} />
+  </article>`;
 }
 
 function sectionCard({ icon, title, hint = '', body, tone = '' }) {
@@ -197,26 +195,16 @@ function presenceMetricsHtml(metrics, canEdit = false) {
     </section>`;
 }
 
-function galleryProductsHtml(p, ro) {
+function gallerySectionHtml(p, ro) {
   const gallery = lines(p.gallery);
-  const products = lines(p.products);
   const galRows = gallery.map((g) => galleryRowHtml(g, ro)).join('');
-  const prodRows = products.map((pr) => productRowHtml(pr, ro)).join('');
-  return `
-    ${sectionCard({
-      icon: 'fa-images',
-      title: 'Gallery',
-      hint: 'Extra photos customers see on your Discover profile.',
-      body: `<div id="nlGalleryList" class="snet-repeat-list">${galRows || '<div class="snet-empty snet-empty--inline">No gallery images yet.</div>'}</div>
-        ${ro ? '' : '<button type="button" class="btn btn-secondary btn-sm" id="nlGalleryAdd">Add image</button>'}`,
-    })}
-    ${sectionCard({
-      icon: 'fa-box',
-      title: 'Products & services',
-      hint: 'Highlight what you sell — name, optional price, image, and short description.',
-      body: `<div id="nlProductList" class="snet-repeat-list">${prodRows || '<div class="snet-empty snet-empty--inline">No products yet.</div>'}</div>
-        ${ro ? '' : '<button type="button" class="btn btn-secondary btn-sm" id="nlProductAdd">Add product</button>'}`,
-    })}`;
+  return sectionCard({
+    icon: 'fa-images',
+    title: 'Gallery',
+    hint: 'Extra photos customers see on your Discover profile.',
+    body: `<div id="nlGalleryList" class="snet-gallery-grid">${galRows || '<div class="snet-gallery-empty">No gallery images yet. Add photos to show a mosaic on your Discover profile.</div>'}</div>
+        ${ro ? '' : '<div class="snet-gallery-toolbar"><button type="button" class="btn btn-secondary btn-sm" id="nlGalleryAdd"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add image</button></div>'}`,
+  });
 }
 
 function subscriberDeliveryStrip(summary) {
@@ -418,7 +406,7 @@ function formHtml(listing, { showPresenceExtras = false } = {}) {
       body: profileBody,
     })}
     ${sectionCard({ icon: 'fa-address-book', title: 'Contact', hint: 'How customers can reach you outside of Sarah.', body: contactBody })}
-    ${showPresenceExtras ? galleryProductsHtml(p, ro) : ''}
+    ${showPresenceExtras ? gallerySectionHtml(p, ro) : ''}
 
     <div class="snet-actionbar">
       ${
@@ -574,21 +562,6 @@ function normalizeWebsiteField(raw) {
   return `https://${v.replace(/^\/\//, '')}`;
 }
 
-function readProducts(container) {
-  return [...container.querySelectorAll('#nlProductList .snet-repeat-row--product')]
-    .map((row) => {
-      const imageUrl = readImageUploadUrl(row.querySelector('[data-img-upload]'));
-      return {
-        name: row.querySelector('[data-prd-name]')?.value?.trim() || '',
-        price: row.querySelector('[data-prd-price]')?.value?.trim() || '',
-        promotion: row.querySelector('[data-prd-promo]')?.value?.trim() || '',
-        ...(imageUrl && isAcceptedListingMediaUrl(imageUrl) ? { imageUrl } : {}),
-        description: row.querySelector('[data-prd-desc]')?.value?.trim() || '',
-      };
-    })
-    .filter((p) => p.name);
-}
-
 function brandingMediaUrl(container, fieldId) {
   const wrapper = container.querySelector(`#${fieldId}`)?.closest('[data-img-upload]');
   const raw = readImageUploadUrl(wrapper) || container.querySelector(`#${fieldId}`)?.value?.trim() || '';
@@ -634,7 +607,6 @@ function readProfile(container) {
     legalName: v('nlLegalName'),
     registrationNumber: v('nlRegNo'),
     gallery: readGallery(container),
-    products: readProducts(container),
   };
 }
 
@@ -682,7 +654,7 @@ export async function renderNetwork(container, opts = {}) {
       ${pageHeader(
         discover ? 'Discover profile' : 'Sarah Network',
         discover
-          ? `Create and update ${escapeHtml(companyName)} on Sarah Discover — info, images, and products.`
+          ? `Create and update ${escapeHtml(companyName)} on Sarah Discover — info and gallery images.`
           : `How ${escapeHtml(companyName)} appears on Sarah Discover and who has verified it.`
       )}
       ${statusCardHtml(listing, verification, companyName)}
@@ -851,29 +823,14 @@ function bind(container, companyId, listing, opts = {}) {
     const wrap = document.createElement('div');
     wrap.innerHTML = galleryRowHtml({ imageUrl: '', caption: '' }, false);
     const row = wrap.firstElementChild;
-    host.querySelector('.snet-empty')?.remove();
+    host.querySelector('.snet-gallery-empty, .snet-empty')?.remove();
     host.appendChild(row);
     row.querySelector('[data-gal-remove]')?.addEventListener('click', () => row.remove());
     wireUploads();
   });
 
-  container.querySelector('#nlProductAdd')?.addEventListener('click', () => {
-    const host = container.querySelector('#nlProductList');
-    if (!host) return;
-    const wrap = document.createElement('div');
-    wrap.innerHTML = productRowHtml({ name: '', price: '', imageUrl: '', description: '' }, false);
-    const row = wrap.firstElementChild;
-    host.querySelector('.snet-empty')?.remove();
-    host.appendChild(row);
-    row.querySelector('[data-prd-remove]')?.addEventListener('click', () => row.remove());
-    wireUploads();
-  });
-
   container.querySelectorAll('[data-gal-remove]').forEach((btn) => {
     btn.addEventListener('click', () => btn.closest('.snet-repeat-row')?.remove());
-  });
-  container.querySelectorAll('[data-prd-remove]').forEach((btn) => {
-    btn.addEventListener('click', () => btn.closest('.snet-repeat-row--product')?.remove());
   });
 
   wireUploads();

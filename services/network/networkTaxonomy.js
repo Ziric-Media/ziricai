@@ -7,7 +7,11 @@
 
 export const DISCOVER_CATEGORIES = Object.freeze([
     { id: "health", label: "Health", keywords: ["health", "dental", "dentist", "clinic", "medical", "hospital", "pharmacy", "doctor", "physio", "optometr"] },
-    { id: "food", label: "Food", keywords: ["food", "restaurant", "cafe", "coffee", "bakery", "catering", "takeaway", "bistro", "eatery"] },
+    { id: "food", label: "Food", keywords: ["food", "restaurant", "cafe", "coffee", "bakery", "catering", "takeaway", "bistro", "eatery", "chicken", "kfc", "fast food"] },
+    { id: "banking", label: "Banking", keywords: ["bank", "banking", "finance", "account", "loan", "credit", "capitec", "fnb", "absa"] },
+    { id: "telecom", label: "Telecom", keywords: ["telecom", "mobile", "data", "vodacom", "mtn", "cell", "prepaid", "fibre", "network"] },
+    { id: "clothing", label: "Clothing", keywords: ["clothing", "fashion", "apparel", "retail", "shoes", "sneakers", "sportswear", "wear"] },
+    { id: "hotels", label: "Hotels", keywords: ["hotel", "hotels", "resort", "hospitality", "stay", "accommodation", "lodge"] },
     { id: "fitness", label: "Fitness", keywords: ["fitness", "gym", "yoga", "hiit", "pilates", "sport", "wellness", "spa"] },
     { id: "market", label: "Market", keywords: ["market", "retail", "grocery", "groceries", "shop", "store", "produce", "supermarket"] },
     { id: "auto", label: "Auto", keywords: ["auto", "automotive", "motor", "motors", "vehicle", "car", "dealership", "mechanic", "garage", "tyre"] },

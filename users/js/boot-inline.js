@@ -3,7 +3,7 @@
  * Defines boot splash dismiss early so it cannot be blocked by deferred app.js or SarahLive.
  */
 (function () {
-  var SARAH_SHELL_BUILD = 'v97-fb0609e';
+  var SARAH_SHELL_BUILD = 'v98-auth-boot-2026-12-17';
   try {
     var prevShellBuild = localStorage.getItem('sarah.shell.build');
     if (prevShellBuild !== SARAH_SHELL_BUILD) {
@@ -75,6 +75,10 @@
   var VIEWS = ['welcome', 'auth', 'home', 'status', 'discover', 'discover-company', 'chats', 'chat-thread', 'profile'];
 
   function basicNav(raw) {
+    var splash = document.getElementById('appBootSplash');
+    if (splash && !window.__appBootSplashDismissed && !splash.hidden && !splash.classList.contains('is-hidden')) {
+      return;
+    }
     var route = raw.split('/')[0];
     if (raw.indexOf('discover/') === 0 && raw.length > 'discover/'.length) route = 'discover-company';
     if (raw === 'knowledge' || raw.indexOf('home/') === 0 || raw.indexOf('my-sarah/') === 0) route = 'home';

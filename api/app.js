@@ -233,6 +233,7 @@ import { initEventSystem } from "../services/events/index.js";
 import { applyApiVersionHeader } from "../services/api/routeRegistry.js";
 import { mountCustomerOpsRoutes } from "../services/api/customerOpsRoutes.js";
 import { mountConsumerRoutes } from "../services/api/consumerRoutes.js";
+import { mountPublicGeoRoutes } from "../services/api/publicGeoRoutes.js";
 import { mountProfilePhotoRoutes } from "../services/api/profilePhotoRoutes.js";
 import { mountRevenueRoutes } from "../services/api/revenueRoutes.js";
 import { mountPlatformRevenueRoutes } from "../services/api/platformRevenueRoutes.js";
@@ -248,7 +249,9 @@ import { mountNetworkConnectionRoutes } from "../services/api/networkConnectionR
 import { mountNetworkPlatformRoutes } from "../services/api/networkPlatformRoutes.js";
 import { mountNetworkTrustRoutes } from "../services/api/networkTrustRoutes.js";
 import { mountNetworkPresenceRoutes } from "../services/api/networkPresenceRoutes.js";
+import { mountNetworkPersonRoutes } from "../services/api/networkPersonRoutes.js";
 import { mountEducationRoutes } from "../services/api/educationRoutes.js";
+import { mountPlatformEducationRoutes } from "../services/api/platformEducationRoutes.js";
 import { mountSachAccountingRoutes } from "../services/api/sachAccountingRoutes.js";
 import { mountUserConversationRoutes } from "../services/api/userConversationRoutes.js";
 import { mountChatPersonRoutes } from "../services/api/chatPersonRoutes.js";
@@ -259,6 +262,7 @@ import { mountChatWorkRoutes } from "../services/api/chatWorkRoutes.js";
 import { mountChatUxRoutes } from "../services/api/chatUxRoutes.js";
 import { mountDealerImageRoutes } from "../services/api/dealerImageRoutes.js";
 import { mountPersonalSarahRoutes } from "../services/api/personalSarahRoutes.js";
+import { mountSarahCallRoutes } from "../services/api/sarahCallRoutes.js";
 import { mountPersonalKnowledgeRoutes } from "../services/api/personalKnowledgeRoutes.js";
 import { mountAutomotiveRoutes } from "../services/api/automotiveRoutes.js";
 import { mountFinanceAcceptanceRoutes } from "../services/api/financeAcceptanceRoutes.js";
@@ -2760,6 +2764,7 @@ if (isFinanceAcceptanceRuntimeActive()) {
     console.error("[startup] Finance acceptance loopback mode active (memory + mock auth)");
 }
 
+mountPublicGeoRoutes(app);
 mountConsumerRoutes(app);
 mountProfilePhotoRoutes(app);
 mountRevenueRoutes(app);
@@ -2776,7 +2781,9 @@ mountNetworkConnectionRoutes(app);
 mountNetworkPlatformRoutes(app);
 mountNetworkTrustRoutes(app);
 mountNetworkPresenceRoutes(app);
+mountNetworkPersonRoutes(app);
 mountEducationRoutes(app);
+mountPlatformEducationRoutes(app);
 mountSachAccountingRoutes(app);
 mountUserConversationRoutes(app);
 mountChatPersonRoutes(app);
@@ -2787,6 +2794,7 @@ mountChatWorkRoutes(app);
 mountChatUxRoutes(app);
 mountDealerImageRoutes(app);
 mountPersonalSarahRoutes(app);
+mountSarahCallRoutes(app);
 mountPersonalKnowledgeRoutes(app);
 mountCustomerOpsRoutes(app);
 mountAutomotiveRoutes(app);
@@ -2890,6 +2898,24 @@ export async function runBackgroundInit() {
             setTimeout(runNews, 45_000);
             setInterval(runNews, sarahNewsSchedulerMs);
             console.error("[startup] Sarah News scheduler every", sarahNewsSchedulerMs, "ms");
+        }
+
+        const personalReminderSchedulerMs = Number(process.env.PERSONAL_SARAH_REMINDER_SCHEDULER_INTERVAL_MS || 60_000);
+        if (
+            personalReminderSchedulerMs > 0 &&
+            String(process.env.PERSONAL_SARAH_REMINDER_SCHEDULER_ENABLED || "true").toLowerCase() !== "false"
+        ) {
+            const { runPersonalSarahReminderSchedulerTick } = await import(
+                "../services/sarah/personal/personalSarahReminderScheduler.js"
+            );
+            const runReminders = () => {
+                runPersonalSarahReminderSchedulerTick().catch((err) => {
+                    console.warn("[personalSarahReminders] scheduler tick:", err?.message || err);
+                });
+            };
+            setTimeout(runReminders, 30_000);
+            setInterval(runReminders, personalReminderSchedulerMs);
+            console.error("[startup] Personal Sarah reminder scheduler every", personalReminderSchedulerMs, "ms");
         }
 
         const worldMonitorMs = Number(process.env.SARAH_WORLD_MONITOR_INTERVAL_MS || 0);

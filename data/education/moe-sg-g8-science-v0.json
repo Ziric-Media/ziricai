@@ -1,0 +1,62 @@
+{
+  "curriculumId": "moe-sg-2024",
+  "title": "Singapore MOE — Secondary 2 Science (pilot seed)",
+  "country": "SG",
+  "authority": "Singapore Ministry of Education (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "8",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "moe-sg-2024:S2:science:cells",
+      "subject": "Science",
+      "topic": "Cells",
+      "title": "Cell structure and function",
+      "learningObjectives": [
+        "Compare specialised animal and plant cells.",
+        "Relate organelles to functions.",
+        "Interpret micrographs at syllabus depth."
+      ],
+      "assessmentHints": "Label diagrams clearly; use Singapore spelling conventions."
+    },
+    {
+      "nodeId": "moe-sg-2024:S2:science:forces",
+      "subject": "Science",
+      "topic": "Forces",
+      "title": "Forces and motion",
+      "learningObjectives": [
+        "Calculate speed from distance and time.",
+        "Draw and interpret distance-time graphs.",
+        "Describe effects of forces qualitatively."
+      ],
+      "assessmentHints": "Show units (m, s, N) in calculations."
+    },
+    {
+      "nodeId": "moe-sg-2024:S2:science:elements",
+      "subject": "Science",
+      "topic": "Elements and compounds",
+      "title": "Elements, compounds and mixtures",
+      "learningObjectives": [
+        "Distinguish elements, compounds, and mixtures.",
+        "Use symbols and simple formulae.",
+        "Describe separation techniques."
+      ],
+      "assessmentHints": "State observation before inference in practical-style items."
+    },
+    {
+      "nodeId": "moe-sg-2024:S2:science:ecosystems",
+      "subject": "Science",
+      "topic": "Interactions within ecosystems",
+      "title": "Ecosystem interactions",
+      "learningObjectives": [
+        "Describe food chains and webs.",
+        "Explain interdependence in local ecosystems.",
+        "Discuss human impact and conservation basics."
+      ],
+      "assessmentHints": "Use SEA-relevant examples where helpful."
+    }
+  ]
+}

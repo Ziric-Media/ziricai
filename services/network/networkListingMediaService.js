@@ -10,8 +10,17 @@ import { putChatMediaBlob, readChatMediaBlob } from "../users/chatMediaBlobStore
 const uploads = createNetworkCollection(NETWORK_COLLECTIONS.LISTING_MEDIA_UPLOADS);
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const STATUS_POST_MAX_BYTES = 10 * 1024 * 1024;
 const UPLOAD_TTL_MS = 30 * 60 * 1000;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+const STATUS_POST_MIME = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+]);
 
 function err(status, code, message) {
     return Object.assign(new Error(message), { status, code });
@@ -59,18 +68,32 @@ export function buildListingMediaAbsoluteUrl(uploadId, token, origin = null) {
 }
 
 export async function createListingMediaUpload(companyId, input = {}) {
+    const kind = String(input.kind || "listing").trim().toLowerCase() === "status" ? "status" : "listing";
+    const maxBytes = kind === "status" ? STATUS_POST_MAX_BYTES : MAX_BYTES;
+    const allowed = kind === "status" ? STATUS_POST_MIME : ALLOWED_MIME;
     const mimeType = String(input.mimeType || "").trim().toLowerCase();
-    if (!ALLOWED_MIME.has(mimeType)) {
-        throw err(415, "UPLOAD_TYPE_NOT_ALLOWED", "Use JPEG, PNG, or WebP.");
+    if (!allowed.has(mimeType)) {
+        throw err(
+            415,
+            "UPLOAD_TYPE_NOT_ALLOWED",
+            kind === "status" ? "Use JPEG, PNG, WebP, GIF, MP4, or WebM." : "Use JPEG, PNG, or WebP."
+        );
     }
     const byteLength = Number(input.byteLength || 0);
-    if (byteLength > MAX_BYTES) throw err(400, "FILE_TOO_LARGE", "Image must be 5 MB or smaller.");
+    if (byteLength > maxBytes) {
+        throw err(
+            400,
+            "FILE_TOO_LARGE",
+            kind === "status" ? "Status media must be 10 MB or smaller." : "Image must be 5 MB or smaller."
+        );
+    }
     const uploadId = `lmed_${randomUUID()}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
     const token = signToken(uploadId, companyId);
     const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS).toISOString();
     const doc = {
         uploadId,
         companyId,
+        kind,
         mimeType,
         fileName: input.fileName ? String(input.fileName).slice(0, 200) : null,
         byteLength: byteLength || null,
@@ -80,7 +103,7 @@ export async function createListingMediaUpload(companyId, input = {}) {
         createdAt: new Date().toISOString(),
     };
     await uploads.put(uploadId, doc, { merge: false });
-    return { uploadId, token, expiresAt, mimeType, maxBytes: MAX_BYTES };
+    return { uploadId, token, expiresAt, mimeType, maxBytes, kind };
 }
 
 export async function completeListingMediaUpload(companyId, uploadId, token, body) {
@@ -92,7 +115,10 @@ export async function completeListingMediaUpload(companyId, uploadId, token, bod
     if (new Date(doc.expiresAt).getTime() < Date.now()) throw err(410, "UPLOAD_EXPIRED", "Upload token expired.");
     const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body || []);
     if (!bytes.length) throw err(400, "FILE_EMPTY", "File is empty.");
-    if (bytes.length > MAX_BYTES) throw err(400, "FILE_TOO_LARGE", "Image must be 5 MB or smaller.");
+    const maxBytes = doc.kind === "status" ? STATUS_POST_MAX_BYTES : MAX_BYTES;
+    if (bytes.length > maxBytes) {
+        throw err(400, "FILE_TOO_LARGE", doc.kind === "status" ? "Status media must be 10 MB or smaller." : "Image must be 5 MB or smaller.");
+    }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     await putChatMediaBlob(
         {

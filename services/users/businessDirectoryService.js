@@ -6,10 +6,14 @@
  * before listing so entries survive restarts / multiple replicas.
  */
 import { buildPilotSeedEntries } from "../network/pilotListings.js";
+import { buildAllMarketNationalBrandDirectoryEntries } from "../discover/marketNationalBrandCatalog.js";
+import { pickBestDiscoverCoverUrl } from "../discover/discoverMediaPriority.js";
+import { effectiveDiscoverDirectoryEntry } from "../discover/discoverPortalEntryMerge.js";
 import { isHardBlockedFromPublicDirectory } from "../network/networkEligibility.js";
 import { deriveCategories, getCategories } from "../network/networkTaxonomy.js";
 import { hydrateSearchConfig } from "../network/searchConfigService.js";
 import { clampRadiusKm, haversineKm, locateEntry, matchesCity, matchesRegion, parseNear } from "../network/networkGeo.js";
+import { discoverListingMatchesConsumerMarket, normalizeCountryCode } from "./consumerMarketContext.js";
 import { rankCards } from "../network/networkSearchScoring.js";
 import { recordSearch } from "../network/networkSearchStats.js";
 import {
@@ -48,6 +52,12 @@ let store = firestoreDirectoryStore;
 
 function seedPilotCompanies() {
     for (const entry of buildPilotSeedEntries()) {
+        if (!directory.has(entry.companyId)) {
+            seeded.add(entry.companyId);
+            directory.set(entry.companyId, entry);
+        }
+    }
+    for (const entry of buildAllMarketNationalBrandDirectoryEntries()) {
         if (!directory.has(entry.companyId)) {
             seeded.add(entry.companyId);
             directory.set(entry.companyId, entry);
@@ -160,6 +170,34 @@ function publicLocation(entry) {
     return { geo: loc.geo, geoSource: loc.geoSource, region: loc.region };
 }
 
+/** Portal-published profile fields exposed on Discover (no draft / restricted). */
+function publicDiscoverProfileFields(entry) {
+    const contact =
+        entry?.contact && typeof entry.contact === "object"
+            ? {
+                  phone: entry.contact.phone || null,
+                  email: entry.contact.email || null,
+                  website: entry.contact.website || null,
+              }
+            : null;
+    return {
+        address: entry?.address || null,
+        hours: Array.isArray(entry?.hours) ? entry.hours : [],
+        contact,
+        gallery: Array.isArray(entry?.gallery) ? entry.gallery : [],
+        products: Array.isArray(entry?.products) ? entry.products : [],
+        languages: Array.isArray(entry?.languages) ? entry.languages : [],
+    };
+}
+
+function resolveDiscoverCoverUrl(entry) {
+    return pickBestDiscoverCoverUrl({
+        companyId: entry?.companyId,
+        coverUrl: entry?.coverUrl,
+        gallery: entry?.gallery,
+    });
+}
+
 /** Public card shape for Discover (never includes restricted/private fields). */
 export function toDiscoverCard(entry, entity) {
     return {
@@ -168,18 +206,47 @@ export function toDiscoverCard(entry, entity) {
         displayName: entry.displayName || entry.companyId,
         industry: entry.industry || null,
         location: entry.location || null,
-        verified: Boolean(entry.verified),
-        verification: verificationBadge(entry),
+        // Discover only lists approved businesses — show verified badge on every card.
+        verified: true,
+        verification: (() => {
+            const badge = verificationBadge(entry);
+            return badge.state === "verified"
+                ? badge
+                : {
+                      state: "verified",
+                      checks: ["listed_on_discover"],
+                      source: "discover_listing",
+                      verifiedAt: badge.verifiedAt || null,
+                  };
+        })(),
         shortDescription:
             entry.shortDescription || "Chat with this business using Company Sarah on Sarah App.",
         categories: deriveCategories(entry),
         tags: Array.isArray(entry.tags) ? entry.tags : [],
         logoUrl: entry.logoUrl || null,
-        coverUrl: entry.coverUrl || null,
+        coverUrl: resolveDiscoverCoverUrl(entry),
         serviceAreas: Array.isArray(entry.serviceAreas) ? entry.serviceAreas : [],
         ...publicLocation(entry),
+        ...publicDiscoverProfileFields(entry),
         hasCompanySarah: true,
     };
+}
+
+/**
+ * Single listed company for Discover detail (fresh portal listing; same shape as list cards).
+ * @param {string} companyId
+ */
+export async function getDiscoverCompanyPublicCard(companyId) {
+    await hydrateBusinessDirectory();
+    const entry = effectiveDiscoverDirectoryEntry(await assertCompanyDiscoverableAsync(companyId));
+    const entity = await resolveEntity(entry);
+    if (entity?.status === "suspended") {
+        throw Object.assign(new Error("This business is not available on Sarah Discover yet."), {
+            status: 404,
+            code: "COMPANY_NOT_DISCOVERABLE",
+        });
+    }
+    return toDiscoverCard(entry, entity);
 }
 
 /**
@@ -195,7 +262,7 @@ export async function listDiscoverCards() {
         if (isHardBlockedFromPublicDirectory(entry.companyId, entry.displayName)) continue; // demo / test / acceptance
         const entity = await resolveEntity(entry);
         if (entity?.status === "suspended") continue;
-        cards.push(toDiscoverCard(entry, entity));
+        cards.push(toDiscoverCard(effectiveDiscoverDirectoryEntry(entry), entity));
     }
     return cards;
 }
@@ -217,7 +284,7 @@ function decodeCursor(cursor) {
 /**
  * Ranked Discover search (SNET-05): name/category/keyword/location scoring with synonyms, verified boost,
  * cursor pagination. Facets are computed over the text-matched set (before category/verified filters).
- * @param {{ q?: string, category?: string, verifiedOnly?: boolean, limit?: number, cursor?: string }} [opts]
+ * @param {{ q?: string, category?: string, verifiedOnly?: boolean, limit?: number, cursor?: string, marketCountry?: string }} [opts]
  */
 export async function searchDiscoverCompanies({
     q = "",
@@ -230,6 +297,7 @@ export async function searchDiscoverCompanies({
     near = "",
     radiusKm,
     sort = "",
+    marketCountry = "",
 } = {}) {
     const cards = await listDiscoverCards();
     const ranked = rankCards(cards, q);
@@ -239,11 +307,13 @@ export async function searchDiscoverCompanies({
     const radius = clampRadiusKm(radiusKm);
     const cityFilter = String(city || "").trim().slice(0, 80);
     const regionFilter = String(region || "").trim().slice(0, 80);
+    const marketFilter = normalizeCountryCode(marketCountry);
     let filtered = ranked
         .filter((r) => !cat || cat === "all" || r.card.categories.includes(cat))
         .filter((r) => !verifiedOnly || r.card.verified)
         .filter((r) => !cityFilter || matchesCity(r.card, cityFilter))
-        .filter((r) => !regionFilter || matchesRegion(r.card, regionFilter));
+        .filter((r) => !regionFilter || matchesRegion(r.card, regionFilter))
+        .filter((r) => !marketFilter || discoverListingMatchesConsumerMarket(r.card, marketFilter));
     if (origin) {
         filtered = filtered
             .map((r) => ({ ...r, distanceKm: r.card.geo ? Math.round(haversineKm(origin, r.card.geo) * 10) / 10 : null }))
@@ -261,8 +331,16 @@ export async function searchDiscoverCompanies({
         nextCursor: offset + max < filtered.length ? encodeCursor(offset + max) : null,
         facets: discoverCategoryFacets(ranked.map((r) => r.card)),
         query: String(q || ""),
-        ...(origin || cityFilter || regionFilter
-            ? { geo: { near: origin ? { lat: origin.lat, lng: origin.lng, label: origin.label } : null, radiusKm: origin ? radius : null, city: cityFilter || null, region: regionFilter || null } }
+        ...(origin || cityFilter || regionFilter || marketFilter
+            ? {
+                  geo: {
+                      near: origin ? { lat: origin.lat, lng: origin.lng, label: origin.label } : null,
+                      radiusKm: origin ? radius : null,
+                      city: cityFilter || null,
+                      region: regionFilter || null,
+                      marketCountry: marketFilter || null,
+                  },
+              }
             : {}),
     };
 }

@@ -12,6 +12,8 @@ import {
 import { getConsumerEntitlements } from "./entitlementEngine.js";
 import { getEnforcementMode } from "./revenueConfig.js";
 import { estimateSarahCredits, monthlyCreditsForSkuId } from "./sarahCreditEstimator.js";
+import { estimatePersonalSarahChatGateCredits } from "./personalSarahCreditEstimate.js";
+import { getConsumerDailyCreditsMicro, addConsumerDailyCreditsMicro } from "./consumerDailyChatUsage.js";
 import { getConsumerCreditPeriodKey } from "./consumerUsagePeriod.js";
 import { getConsumerSubscription } from "./consumerSubscriptionService.js";
 
@@ -54,6 +56,7 @@ function usageAlertLevel(usagePercent, enforcementMode, availableMicro, topUpMic
     }
     if (usagePercent >= 95) return "approaching_95";
     if (usagePercent >= 80) return "approaching_80";
+    if (usagePercent >= 50) return "approaching_50";
     return null;
 }
 
@@ -215,7 +218,20 @@ export async function assertConsumerSarahCreditsForRequest(uid, estimateInput = 
         throw err;
     }
     const enforcementMode = await getEnforcementMode("rs02Limits");
-    const estimate = estimateSarahCredits(estimateInput);
+    const archetypeUpper = String(estimateInput.archetype || "").toUpperCase();
+    const useDynamicEstimate =
+        estimateInput.message &&
+        archetypeUpper !== "WORK-STEP" &&
+        archetypeUpper !== "WORK-SUBMIT" &&
+        archetypeUpper !== "DOC-SMALL";
+    const estimate = useDynamicEstimate
+        ? estimatePersonalSarahChatGateCredits(String(estimateInput.message), {
+              mode: estimateInput.mode || estimateInput.surface,
+          })
+        : estimateSarahCredits(estimateInput);
+    const entitlements = await getConsumerEntitlements(uid);
+    const dailySoftCap = Math.max(0, Number(entitlements?.sarahLimits?.dailyCreditSoftCap) || 0);
+    const dailyCreditsMicro = dailySoftCap > 0 ? await getConsumerDailyCreditsMicro(uid) : 0;
     const balances = await computeConsumerCreditBalances(uid);
     const usagePercent =
         balances.monthlyAllowanceMicro > 0
@@ -239,7 +255,16 @@ export async function assertConsumerSarahCreditsForRequest(uid, estimateInput = 
         ...balances,
     };
     if (enforcementMode !== "enforce") {
-        return base;
+        return { ...base, dailySoftCap, dailyCreditsUsed: dailyCreditsMicro / 100 };
+    }
+    if (dailySoftCap > 0 && dailyCreditsMicro + estimate.creditsMicro > dailySoftCap * 100) {
+        return {
+            ...base,
+            allowed: false,
+            code: "DAILY_CREDIT_SOFT_CAP",
+            dailySoftCap,
+            dailyCreditsUsed: dailyCreditsMicro / 100,
+        };
     }
     if (balances.availableMicro < estimate.creditsMicro) {
         return {
@@ -249,7 +274,7 @@ export async function assertConsumerSarahCreditsForRequest(uid, estimateInput = 
             resumeHint: "top_up_or_renewal",
         };
     }
-    return base;
+    return { ...base, dailySoftCap, dailyCreditsUsed: dailyCreditsMicro / 100 };
 }
 
 async function consumeSarahCredits(uid, periodKey, est, meta, event) {
@@ -307,7 +332,22 @@ export async function recordShadowSarahCredits(uid, estimateInput = {}) {
     if (!uid) return null;
     const est = estimateSarahCredits(estimateInput);
     const periodKey = await getConsumerCreditPeriodKey(uid);
+    const enforcementMode = await getEnforcementMode("rs02Limits");
+    const entitlements = await getConsumerEntitlements(uid);
+    const dailySoftCap = Math.max(0, Number(entitlements?.sarahLimits?.dailyCreditSoftCap) || 0);
+    const dailyCreditsMicro = dailySoftCap > 0 ? await getConsumerDailyCreditsMicro(uid) : 0;
+    if (
+        enforcementMode === "enforce" &&
+        dailySoftCap > 0 &&
+        dailyCreditsMicro + est.creditsMicro > dailySoftCap * 100
+    ) {
+        const err = new Error("Daily credit soft cap reached for your plan. Try again tomorrow.");
+        err.code = "DAILY_CREDIT_SOFT_CAP";
+        err.status = 429;
+        throw err;
+    }
     const preview = String(estimateInput.messagePreview || estimateInput.displayMessage || "").trim();
+    const usageSummary = estimateInput.usageTurnSummary || null;
     const event = {
         credits: est.credits,
         archetype: est.archetype,
@@ -316,11 +356,26 @@ export async function recordShadowSarahCredits(uid, estimateInput = {}) {
         sessionId: estimateInput.sessionId ? String(estimateInput.sessionId) : null,
         interaction: estimateInput.interaction || null,
         messagePreview: preview ? preview.slice(0, 100) : null,
+        turnId: estimateInput.turnId || usageSummary?.turnId || null,
+        usageSummary: usageSummary
+            ? {
+                  inputTokens: usageSummary.inputTokens,
+                  outputTokens: usageSummary.outputTokens,
+                  modelCalls: usageSummary.modelCalls,
+                  toolRounds: usageSummary.toolRounds,
+                  searchCalls: usageSummary.searchCalls,
+                  searchCallsCacheHit: usageSummary.searchCallsCacheHit,
+                  pageExtractions: usageSummary.pageExtractions,
+                  researchDepth: usageSummary.researchDepth,
+                  modelTier: usageSummary.modelRouting || usageSummary.modelTier,
+              }
+            : null,
     };
     const recorded = await consumeSarahCredits(uid, periodKey, est, {
         archetype: est.archetype,
         surface: estimateInput.surface,
     }, event);
+    await addConsumerDailyCreditsMicro(uid, est.creditsMicro);
     void import("./consumerSarahUsageAlertService.js")
         .then((m) => m.maybeNotifySarahCreditUsageAlert(uid))
         .catch((err) => console.warn("[consumerSarahCreditMeter] usage alert:", err?.message || err));
@@ -395,6 +450,9 @@ export async function getConsumerSarahCreditShadowSummary(uid) {
         monthlyRemainingMicro
     );
 
+    const flexUsageBilling =
+        Boolean(entitlements?.sarahLimits?.flexUsageBilling) || String(entitlements?.skuId || "").includes(".flex.");
+
     return {
         meteringMode: enforcementMode === "enforce" ? "enforce" : "shadow",
         enforcementMode,
@@ -402,6 +460,7 @@ export async function getConsumerSarahCreditShadowSummary(uid) {
         periodStart: sub?.periodStart || null,
         periodEnd: sub?.periodEnd || null,
         renewalDate: sub?.periodEnd || null,
+        flexUsageBilling,
         monthlyAllowanceCredits,
         monthlyUsedCredits: usedCredits,
         monthlyUsedCreditsMicro: usedMicro,

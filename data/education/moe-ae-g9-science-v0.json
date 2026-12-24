@@ -1,0 +1,62 @@
+{
+  "curriculumId": "moe-ae-2024",
+  "title": "UAE MoE — Grade 9 General Science (pilot seed)",
+  "country": "AE",
+  "authority": "UAE Ministry of Education (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "moe-ae-2024:G9:science:cells",
+      "subject": "General Science",
+      "topic": "Cells and organisation",
+      "title": "Cells and organisation",
+      "learningObjectives": [
+        "Compare plant and animal cell structures.",
+        "Relate specialised cells to functions in the body.",
+        "Describe levels of organisation in multicellular organisms."
+      ],
+      "assessmentHints": "Use correct terminology; labelled diagrams encouraged."
+    },
+    {
+      "nodeId": "moe-ae-2024:G9:science:energy",
+      "subject": "General Science",
+      "topic": "Energy transformations",
+      "title": "Energy transformations",
+      "learningObjectives": [
+        "Identify forms of energy in systems.",
+        "Apply conservation of energy qualitatively.",
+        "Interpret simple energy flow diagrams."
+      ],
+      "assessmentHints": "Include units (J, kWh) in quantitative items."
+    },
+    {
+      "nodeId": "moe-ae-2024:G9:science:matter",
+      "subject": "General Science",
+      "topic": "Matter and chemical change",
+      "title": "Matter and chemical change",
+      "learningObjectives": [
+        "Distinguish physical and chemical changes.",
+        "Balance simple chemical equations.",
+        "Relate particle model to states of matter."
+      ],
+      "assessmentHints": "State observations before conclusions in practical-style items."
+    },
+    {
+      "nodeId": "moe-ae-2024:G9:science:earth",
+      "subject": "General Science",
+      "topic": "Earth systems",
+      "title": "Earth systems and resources",
+      "learningObjectives": [
+        "Describe rock cycle basics and UAE-relevant resource context.",
+        "Explain weather vs climate at introductory level.",
+        "Discuss sustainable resource use in local terms."
+      ],
+      "assessmentHints": "Connect examples to Gulf environment where appropriate."
+    }
+  ]
+}

@@ -2,6 +2,7 @@
  * SN-04 — conservative breaking detection (RSS edition, MVP).
  */
 import { storiesAreRelated } from "./sarahNewsSlotPolicy.js";
+import { detectSarahBreaking, SOCCER_SIGNAL, storyHaystack } from "./sarahNewsEditorialPolicy.js";
 import { compileSarahNewsEdition } from "./sarahNewsEditionService.js";
 import { DEFAULT_SARAH_NEWS_PROFILE } from "./sarahNewsProfileService.js";
 
@@ -27,10 +28,12 @@ export function detectBreakingInEdition(edition) {
     const seen = new Set();
     for (const story of pool) {
         if (!story?.storyId || seen.has(story.storyId)) continue;
-        const hay = `${story.headline || ""} ${story.summary || ""}`;
-        if (!BREAKING_SIGNAL.test(hay)) continue;
+        const hay = storyHaystack(story);
+        const soccerBreak = SOCCER_SIGNAL.test(hay) && detectSarahBreaking(story);
+        if (!soccerBreak && !BREAKING_SIGNAL.test(hay)) continue;
         const pub = story.publishedAt || 0;
-        if (pub && Date.now() - pub > MAX_AGE_MS) continue;
+        const maxAge = soccerBreak ? 4 * 60 * 60 * 1000 : MAX_AGE_MS;
+        if (pub && Date.now() - pub > maxAge) continue;
         let sourceCount = 1;
         for (const other of pool) {
             if (other.storyId === story.storyId) continue;
