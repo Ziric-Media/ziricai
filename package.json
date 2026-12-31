@@ -12,6 +12,7 @@
         "test:vox": "node --test test/vox-pronunciation.test.mjs",
         "test:swi": "node --test test/swi-entity-research.test.mjs test/swi-local-service-research.test.mjs test/swi-exa-provider.test.mjs test/swi-music-intelligence.test.mjs",
         "test:cost-01": "node --test test/sarah-cost-01-turn-usage.test.mjs test/sarah-cost-02-phase1.test.mjs test/sarah-cost-programme.test.mjs",
+        "test:sc-01kb-firestore": "node scripts/run-sc-01kb-firestore-emulator.mjs",
         "uat:cost-accept-01": "node scripts/sarah-cost-accept-01-uat.mjs",
         "deploy:app": "node scripts/prepare-sites.js app && cd app && netlify deploy --prod --dir . --no-build",
         "deploy:admin": "node scripts/prepare-sites.js admin && cd admin && npx netlify-cli deploy --prod --dir . --no-build",
@@ -170,5 +171,8 @@
         "pdfkit": "^0.17.2",
         "pg": "^8.23.0",
         "vite": "^8.1.3"
+    },
+    "devDependencies": {
+        "firebase-tools": "^14.7.0"
     }
 }
