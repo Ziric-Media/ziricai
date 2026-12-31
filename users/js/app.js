@@ -37,7 +37,9 @@ const verifiedBadge = (window.SARAH_ICONS && window.SARAH_ICONS.verifiedBadge) |
 /** Stable per session — time-based reshuffle used to reorder the feed and force full re-renders. */
 const STATUS_FEED_SHOWCASE_TARGET = 24;
 const STATUS_FEED_PILOT_SHOW_ALL_USER_POSTS = true;
-let statusFeedShuffleSession = 0;
+let statusFeedShuffleSession = Date.now();
+let statusFeedShuffleTimer = null;
+let statusFeedLastSuccessAt = 0;
 let activeProfileViewUid = null;
 let activeProfileViewHandle = null;
 let publicProfileViewCache = null;
@@ -753,7 +755,8 @@ const statusFeedLive = { loading: false, loaded: false, error: '', loadingMore: 
 const feedAuthorAvatarByUid = new Map();
 const STATUS_FEED_PAGE_SIZE = 50;
 const STATUS_FEED_SESSION_KEY = 'sarah.status.feed.cache.v1';
-const STATUS_FEED_SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const STATUS_FEED_SESSION_MAX_AGE_MS = 45 * 60 * 1000;
+const STATUS_FEED_VISIT_REFRESH_MS = 90_000;
 
 function statusPostTimeLabel(iso) {
   if (!iso) return 'Just now';
@@ -964,7 +967,38 @@ function applyStatusFeedSessionCacheIfEmpty() {
 }
 
 function statusFeedTimelineFingerprint(posts) {
-  return (posts || []).map((p) => String(p.id || '')).join('|');
+  const order = (posts || []).map((p) => String(p.id || '')).join('|');
+  return `${statusFeedShuffleSession}|${activeFeedTab}|${order}`;
+}
+
+function reseedStatusFeedShuffle({ forceRender = false } = {}) {
+  statusFeedShuffleSession = Date.now();
+  const feedHost = document.getElementById('feedList');
+  feedHost?.removeAttribute('data-feed-fingerprint');
+  if (forceRender && parseLocationHash().route === 'status') renderStatusPage();
+}
+
+function manageStatusFeedShuffleTimer(route) {
+  if (route === 'status') {
+    if (!statusFeedShuffleTimer) {
+      statusFeedShuffleTimer = setInterval(() => {
+        if (parseLocationHash().route !== 'status' || document.hidden) return;
+        if (statusFeedQuery.trim()) return;
+        reseedStatusFeedShuffle({ forceRender: true });
+      }, 5 * 60 * 1000);
+    }
+  } else if (statusFeedShuffleTimer) {
+    clearInterval(statusFeedShuffleTimer);
+    statusFeedShuffleTimer = null;
+  }
+}
+
+function maybeRefreshStatusFeedOnVisit() {
+  if (!statusFeedLiveMode() || !statusFeedHasSession()) return;
+  const age = statusFeedLastSuccessAt ? Date.now() - statusFeedLastSuccessAt : Infinity;
+  if (age < STATUS_FEED_VISIT_REFRESH_MS) return;
+  if (statusFeedLive.loading || liveStatusFeedPromise) return;
+  ensureLiveStatusFeed({ reset: false });
 }
 
 function refreshStatusFeedEngagementInPlace(posts) {
@@ -1391,6 +1425,7 @@ function ensureLiveStatusFeed({ reset = false, loadMore = false } = {}) {
         liveStatusPosts = mapped;
       }
       statusFeedLive.error = '';
+      statusFeedLastSuccessAt = Date.now();
       saveStatusFeedSessionCache();
       hydrateFeedAuthorAvatars(mapped);
       const route = parseLocationHash().route;
@@ -1786,7 +1821,7 @@ function renderFeedCard(item, { instagram = true, feedIndex = 99, priorityLoad =
   if (item.video) {
     const videoSrc = escapeHtml(resolveFeedMediaSrc(item.video) || prototypeAsset(item.video));
     const preload = eagerMedia ? 'auto' : 'metadata';
-    media = `<div class="feed-media feed-media--video"><video src="${videoSrc}" controls playsinline preload="${preload}"></video></div>`;
+    media = `<div class="feed-media feed-media--video"><video class="feed-video" src="${videoSrc}" muted playsinline loop preload="${preload}" data-feed-video tabindex="0" aria-label="Status video — tap to unmute"></video></div>`;
   } else if (item.image) {
     const imgSrc = escapeHtml(resolveFeedMediaSrc(item.image) || prototypeAsset(item.image));
     const loadAttr = eagerMedia ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
@@ -1956,7 +1991,7 @@ function renderProtoSearchResults(query) {
       if (activeFeedTab === 'following') return p.tab === 'following';
       if (activeFeedTab === 'companies') return p.authorType === 'company';
       if (activeFeedTab === 'creators') return p.authorType === 'creator';
-      if (activeFeedTab === 'videos') return Boolean(p.image);
+      if (activeFeedTab === 'videos') return Boolean(p.video || p.image);
       return true;
     });
     const display = mockItems.length ? mockItems : MOCK_FEED.filter((p) => p.tab === 'for-you');
@@ -2084,19 +2119,33 @@ function scanNewLiveNotifications(items) {
 
 async function refreshLiveNotifications() {
   if (!notifLiveActive() || liveNotifs.loading) return;
-  liveNotifs.loading = true;
-  const res = await window.SarahLive.fetchMyNotifications(30);
-  liveNotifs.loading = false;
-  liveNotifs.loaded = true;
-  if (res.error) {
-    liveNotifs.error = res.error;
+  if (!window.SarahLive?.isSignedIn?.()) {
+    if (window.SarahLive?.isAuthReady?.() === false) return;
+    liveNotifs.loaded = true;
+    liveNotifs.error = '';
     liveNotifs.items = [];
     liveNotifs.unread = 0;
-  } else {
-    liveNotifs.error = '';
-    liveNotifs.items = res.notifications || [];
-    liveNotifs.unread = Number(res.unread) || 0;
-    scanNewLiveNotifications(liveNotifs.items);
+    return;
+  }
+  liveNotifs.loading = true;
+  try {
+    const res = await window.SarahLive.fetchMyNotifications(30);
+    liveNotifs.loaded = true;
+    if (res.error) {
+      liveNotifs.error = res.error;
+      liveNotifs.items = [];
+      liveNotifs.unread = 0;
+    } else {
+      liveNotifs.error = '';
+      liveNotifs.items = res.notifications || [];
+      liveNotifs.unread = Number(res.unread) || 0;
+      scanNewLiveNotifications(liveNotifs.items);
+    }
+  } catch (err) {
+    liveNotifs.loaded = true;
+    liveNotifs.error = err?.message || 'Notifications unavailable';
+  } finally {
+    liveNotifs.loading = false;
   }
   syncNotificationBadge();
   if (!document.getElementById('protoNotifSheet')?.classList.contains('hidden')) renderProtoNotifications();
@@ -2107,8 +2156,8 @@ function startLiveNotificationPolling() {
   if (liveNotifs.timer || !notifLiveActive()) return;
   void refreshLiveNotifications();
   liveNotifs.timer = setInterval(() => {
-    if (!document.hidden) void refreshLiveNotifications();
-  }, 30000);
+    void refreshLiveNotifications();
+  }, document.hidden ? 120_000 : 45_000);
 }
 
 /** Phase 2.1/2.2 — FCM token when available; else stable web_* token for server fan-out. */
@@ -3064,6 +3113,41 @@ function wireFeedEngageButtons(root) {
     });
   });
   wireFeedMoreButtons(root);
+  bindFeedVideoAutoplay(root);
+}
+
+let feedVideoAutoplayObserver = null;
+
+function bindFeedVideoAutoplay(root) {
+  if (!root || typeof IntersectionObserver === 'undefined') return;
+  if (!feedVideoAutoplayObserver) {
+    feedVideoAutoplayObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const video = entry.target;
+          if (!(video instanceof HTMLVideoElement)) continue;
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+            video.muted = video.dataset.feedUnmuted !== '1';
+            const playPromise = video.play();
+            if (playPromise?.catch) playPromise.catch(() => {});
+          } else {
+            video.pause();
+          }
+        }
+      },
+      { threshold: [0, 0.5, 0.75] }
+    );
+  }
+  root.querySelectorAll('.feed-media--video video[data-feed-video]').forEach((video) => {
+    if (video.dataset.feedVideoBound === '1') return;
+    video.dataset.feedVideoBound = '1';
+    video.addEventListener('click', () => {
+      const unmute = video.dataset.feedUnmuted !== '1';
+      video.dataset.feedUnmuted = unmute ? '1' : '0';
+      video.muted = !unmute;
+    });
+    feedVideoAutoplayObserver.observe(video);
+  });
 }
 
 function wireFeedMoreButtons(root) {
@@ -4578,9 +4662,47 @@ function sarahConsumerLiveApiEnabled() {
   return Boolean(window.SarahLive?.isLiveEnabled?.());
 }
 
-/** Live Sarah app: splash → home only; never welcome/auth sign-in screens. */
+/** Live Sarah requires Firebase sign-in before app routes (U1). */
 function consumerSkipAuthMarketingScreens() {
-  return sarahConsumerLiveApiEnabled();
+  return false;
+}
+
+const CONSUMER_PRE_AUTH_ROUTES = new Set(['welcome', 'auth', 'register-details']);
+
+function consumerMayUseAppRoute(route) {
+  return CONSUMER_PRE_AUTH_ROUTES.has(route);
+}
+
+/** Redirect unsigned or incomplete registrations away from the main app. */
+function enforceConsumerSignInGate(routeIn) {
+  if (!sarahConsumerLiveApiEnabled()) return routeIn;
+  let route = routeIn;
+  const authReady = window.SarahLive?.isAuthReady?.() !== false;
+  const signedIn = Boolean(window.SarahLive?.isSignedIn?.() || window.SarahLive?.hasLiveSession?.());
+  const profile = window.SarahLive?.getConsumerProfile?.() || null;
+
+  if (!authReady) {
+    const restoring =
+      localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' || window.SarahLive?.hasLiveSession?.();
+    if (restoring && (route === 'welcome' || route === 'auth')) return 'home';
+    if (!consumerMayUseAppRoute(route) && !restoring) return 'welcome';
+    return route;
+  }
+
+  if (!signedIn) {
+    if (route === 'register-details') return 'auth';
+    if (!consumerMayUseAppRoute(route)) return 'welcome';
+    return route;
+  }
+
+  if (!consumerRegistrationComplete(profile)) {
+    if (route === 'welcome' || route === 'auth') return 'register-details';
+    if (route !== 'register-details') return 'register-details';
+    return route;
+  }
+
+  if (route === 'welcome' || route === 'auth') return consumerDefaultAppRoute(profile);
+  return route;
 }
 
 function consumerDefaultAppRoute(profile) {
@@ -4592,11 +4714,10 @@ function consumerDefaultAppRoute(profile) {
 }
 
 function ensureConsumerNotOnAuthMarketingRoute() {
-  if (!consumerSkipAuthMarketingScreens()) return;
+  if (!sarahConsumerLiveApiEnabled()) return;
   const { route } = parseLocationHash();
-  if (route !== 'welcome' && route !== 'auth') return;
-  const dest = consumerDefaultAppRoute();
-  if (location.hash.replace(/^#/, '') !== dest) {
+  const dest = enforceConsumerSignInGate(route);
+  if (dest && location.hash.replace(/^#/, '') !== dest) {
     location.hash = dest;
   }
 }
@@ -4620,6 +4741,9 @@ async function resolveInitialRouteForBoot() {
     }
   }
   ensureConsumerNotOnAuthMarketingRoute();
+  if (!signedIn) {
+    return;
+  }
   const { route } = parseLocationHash();
   if (signedIn && (route === 'home' || route === 'register-details' || route === 'welcome' || route === 'auth')) {
     let dest = consumerDefaultAppRoute(profile);
@@ -4635,10 +4759,7 @@ async function resolveInitialRouteForBoot() {
     if (location.hash.replace(/^#/, '') !== dest) {
       location.hash = dest.replace(/^#/, '');
     }
-    await Promise.race([
-      syncPersonalSarahSessionsFromServer({ force: true, silent: true }),
-      new Promise((resolve) => setTimeout(resolve, 8000)),
-    ]);
+    prefetchConsumerSurfaces();
   }
 }
 
@@ -4682,10 +4803,10 @@ function setRoute(route) {
     setMySarahPanel('knowledge');
     return;
   }
-  if (consumerSkipAuthMarketingScreens() && (route === 'welcome' || route === 'auth')) {
-    route = consumerDefaultAppRoute();
+  if (sarahConsumerLiveApiEnabled()) {
+    route = enforceConsumerSignInGate(route);
   }
-  if (!VIEWS.includes(route)) route = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
+  if (!VIEWS.includes(route)) route = 'welcome';
   rememberSignedInRoute(route);
   const prev = parseLocationHash();
   if (route === 'chat-thread' && prev.route !== 'chat-thread') {
@@ -5335,7 +5456,7 @@ async function attachCreatePostMediaFile(file) {
   }
   const limit = isVideo ? CREATE_POST_VIDEO_MAX_BYTES : CREATE_POST_IMAGE_MAX_BYTES;
   if (file.size > limit) {
-    showProtoToast(`File is too large for the prototype (max ${Math.round(limit / 1_000_000)} MB).`);
+    showProtoToast(`File is too large (max ${Math.round(limit / 1_000_000)} MB).`);
     return;
   }
   try {
@@ -7003,8 +7124,29 @@ async function syncPersonalSarahSessionsFromServer({ force = false, silent = fal
   rt.personalThreadOrder = (res.sessions || []).map((s) => s.id).filter(Boolean);
   renderMsDrawerRecents();
   renderMySarahHistoryFromThreads();
+  refreshChatsSarahRowsIfVisible();
   const msPanel = document.querySelector('.my-sarah-view')?.dataset.msPanel;
   if (msPanel === 'tasks') void refreshSarahTasksPanelIfOpen();
+}
+
+function refreshChatsSarahRowsIfVisible() {
+  if (parseLocationHash().route !== 'chats') return;
+  const q = (document.getElementById('chatsTabSearchInput')?.value || '').trim();
+  if (q) return;
+  const host = document.getElementById('chatsList');
+  if (!host || !chatsListPanelCache) return;
+  const businessChats = chatsListPanelCache.businessChats || [];
+  const sarahChatRows = mergeSarahChatRows([], listPersonalThreads({ chatOnly: true }));
+  chatsListPanelCache = { ...chatsListPanelCache, sarahChatRows };
+  host.innerHTML = buildChatsPanelHtml(
+    activeChatsPanel,
+    businessChats,
+    sarahChatRows,
+    chatsListPanelCache.orgSection || '',
+    { hydrated: true }
+  );
+  host.dataset.chatsPanel = activeChatsPanel;
+  bindChatsListInteractions(host);
 }
 
 async function loadPersonalThreadFromServer(threadId) {
@@ -10505,13 +10647,20 @@ async function renderChatsList(opts = {}) {
     !q &&
     chatsListLastFetchAt &&
     now - chatsListLastFetchAt < CHATS_LIST_FETCH_MIN_MS &&
-    host.querySelector('.chat-row:not(.chat-row--skeleton), .chats-list-empty') &&
     host.dataset.chatsPanel === activeChatsPanel &&
     (!liveApp || chatsListHydratedUid === uid)
   ) {
-    return;
+    if (chatsListPanelCache || host.querySelector('.chat-row:not(.chat-row--skeleton), .chats-list-empty')) {
+      paintChatsPanelFromCache();
+      return;
+    }
   }
   const gen = ++chatsListLoadGen;
+
+  if (discoverLiveActive()) hydrateDiscoverFromSessionCache();
+  if (!opts.force && !q && chatsListPanelCache && host.dataset.chatsPanel === activeChatsPanel) {
+    paintChatsPanelFromCache();
+  }
 
   let chats = liveApp && consumerChatLiveActive() ? [] : filterHiddenChatRows(getAllChats());
   let showSkeleton = false;
@@ -10520,7 +10669,6 @@ async function renderChatsList(opts = {}) {
     const cached = consumerChatLiveActive() ? loadChatsListSessionCache() : [];
     const hasStaleMockRows = host.querySelector('.chat-row:not([data-conv-id])');
     if (cached.length && !hasStaleMockRows) {
-      if (discoverLiveActive()) await ensureLiveDiscoverFresh();
       const businessCached = cached.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
       const sarahCached = mergeSarahChatRows(cached, listPersonalThreads({ chatOnly: true }));
       syncChatsPanelChrome(false);
@@ -10566,13 +10714,8 @@ async function renderChatsList(opts = {}) {
   let sarahChatRows = [];
   let businessChats = chats;
   if (!q) {
-    if (discoverLiveActive()) await ensureLiveDiscoverFresh();
     if (personalSarahLiveActive()) {
-      await syncPersonalSarahSessionsFromServer({ silent: true });
-      if (gen !== chatsListLoadGen) {
-        if (paintChatsPanelFromCache()) return;
-        return;
-      }
+      void syncPersonalSarahSessionsFromServer({ silent: true });
     }
     sarahChatRows = mergeSarahChatRows(chats, listPersonalThreads({ chatOnly: true }));
     businessChats = chats.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
@@ -11546,6 +11689,93 @@ function mkNewEduCourseId() {
   return `edu-c-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/** Server-backed Sarah Learning level/curriculum (market options from API). */
+let __mkLearnerMarketOptions = null;
+
+function mkLearnerCurriculumGradeOptionsHtml(opts, levelId, selectedGrade) {
+  const levelDef =
+    (opts?.levels || []).find((l) => l.id === levelId) || opts?.levels?.[1] || opts?.levels?.[0];
+  const bands = levelDef?.gradeBands || [];
+  if (!bands.length) return '<option value="">Select</option>';
+  return bands
+    .map((g) => `<option value="${escapeHtml(g)}"${g === selectedGrade ? ' selected' : ''}>${escapeHtml(g)}</option>`)
+    .join('');
+}
+
+function renderMkLearnerCurriculumControls(opts, profile) {
+  const level = profile?.educationLevel || 'secondary';
+  const grade = profile?.gradeBand || '';
+  const curriculum = profile?.curriculumLabel || opts?.curriculumLabel || '';
+  const levelRows = (opts?.levels || [])
+    .map(
+      (l) =>
+        `<option value="${escapeHtml(l.id)}"${l.id === level ? ' selected' : ''}>${escapeHtml(l.label)}</option>`
+    )
+    .join('');
+  const marketLine = [opts?.marketName, curriculum].filter(Boolean).join(' · ');
+  return `
+    <section class="sl-learner-setup sl-learner-setup--mk" id="mkLearnerCurriculumPanel">
+      ${marketLine ? `<p class="ms-knowledge-detail-note sl-learner-setup-market">${escapeHtml(marketLine)}</p>` : ''}
+      <div class="sl-learner-setup-grid">
+        <div class="ms-knowledge-field-row">
+          <label class="ms-knowledge-label" for="mkLearnerLevel">School level</label>
+          <select class="ms-knowledge-input" id="mkLearnerLevel" name="mkLearnerLevel">${levelRows}</select>
+        </div>
+        <div class="ms-knowledge-field-row">
+          <label class="ms-knowledge-label" for="mkLearnerGrade">Grade / year</label>
+          <select class="ms-knowledge-input" id="mkLearnerGrade" name="mkLearnerGrade">${mkLearnerCurriculumGradeOptionsHtml(opts, level, grade)}</select>
+        </div>
+      </div>
+    </section>`;
+}
+
+function bindMkLearnerCurriculumLevelChange(root) {
+  const levelSel = root?.querySelector('#mkLearnerLevel');
+  const gradeSel = root?.querySelector('#mkLearnerGrade');
+  if (!levelSel || !gradeSel || levelSel.dataset.mkLearnerBound === '1') return;
+  levelSel.dataset.mkLearnerBound = '1';
+  levelSel.addEventListener('change', () => {
+    const opts = __mkLearnerMarketOptions;
+    if (!opts) return;
+    gradeSel.innerHTML = mkLearnerCurriculumGradeOptionsHtml(opts, levelSel.value, '');
+  });
+}
+
+async function hydrateMkLearnerCurriculumSection(scope) {
+  const mount = scope?.querySelector('#mkLearnerCurriculumMount');
+  if (!mount) return;
+  const market = window.SarahLive?.getConsumerMarketCountryCode?.() || 'ZA';
+  const [optRes, profRes] = await Promise.all([
+    window.SarahLive?.fetchEducationMarketOptions?.(market),
+    window.SarahLive?.fetchLearnerProfile?.(),
+  ]);
+  const opts = optRes?.options || optRes?.data?.options || null;
+  const profile = profRes?.profile || profRes?.data?.profile || null;
+  if (!opts) {
+    mount.innerHTML =
+      '<p class="ms-knowledge-detail-note">Sign in to set your school level for Sarah Learning. Curriculum options load from your market country.</p>';
+    return;
+  }
+  __mkLearnerMarketOptions = opts;
+  mount.innerHTML = renderMkLearnerCurriculumControls(opts, profile);
+  bindMkLearnerCurriculumLevelChange(mount);
+}
+
+async function saveMkLearnerCurriculumFromForm(form) {
+  const levelEl = form.querySelector('#mkLearnerLevel');
+  if (!levelEl || !window.SarahLive?.saveLearnerProfile) return;
+  const gradeEl = form.querySelector('#mkLearnerGrade');
+  const opts = __mkLearnerMarketOptions;
+  const body = {
+    educationLevel: levelEl.value || 'secondary',
+    gradeBand: gradeEl?.value || '',
+    curriculumId: opts?.defaultCurriculumId,
+    curriculumLabel: opts?.curriculumLabel,
+  };
+  const res = await window.SarahLive.saveLearnerProfile(body);
+  if (res?.error) showProtoToast(res.error);
+}
+
 function renderMkEducationForm(data) {
   const formalPrograms = data?.formalPrograms || [];
   const coursesAndCerts = data?.coursesAndCerts || [];
@@ -11651,6 +11881,14 @@ function renderMkEducationForm(data) {
       <p class="ms-knowledge-detail-note">
         Helps Sarah tune explanations to your level and remember what you are studying. ${MK_FORM_SYNC_LEAD}
       </p>
+
+      <fieldset class="ms-knowledge-fieldset" id="mkLearnerCurriculumFieldset">
+        <legend class="ms-knowledge-legend">Your level &amp; curriculum</legend>
+        <p class="ms-knowledge-detail-note">Sarah Learning uses this to teach at the right grade and follow your local curriculum.</p>
+        <div id="mkLearnerCurriculumMount" class="mk-learner-curriculum-mount" aria-live="polite">
+          <p class="ms-knowledge-detail-note">Loading your learning profile…</p>
+        </div>
+      </fieldset>
 
       <fieldset class="ms-knowledge-fieldset">
         <legend class="ms-knowledge-legend">Formal education</legend>
@@ -13777,6 +14015,7 @@ async function openMkSectionModal(categoryKey) {
   window.__mkActiveCategory = String(categoryKey);
   body.innerHTML = renderMkCategoryFormBody(categoryKey);
   syncMkFormReadonlyState(body, categoryKey);
+  if (categoryKey === 'education') void hydrateMkLearnerCurriculumSection(body);
   if (!mkIsCategoryLocked(categoryKey)) body.querySelector('input, select, textarea')?.focus();
 }
 
@@ -14453,6 +14692,7 @@ function bindMkCategoryDetailOnce() {
       const snapshot = collectEducationLearningFromForm(form);
       saveEducationLearning(snapshot);
       mkSavedRemote('education', snapshot);
+      void saveMkLearnerCurriculumFromForm(form);
       showProtoToast('Education saved');
       return;
     }
@@ -16160,6 +16400,7 @@ const sarahCallHooks = () => ({
   endCall: (id, body) => window.SarahLive?.endSarahCallSession?.(id, body),
   fetchHistory: () => window.SarahLive?.fetchSarahCallHistory?.(),
   fetchCall: (id) => window.SarahLive?.fetchSarahCallDetail?.(id),
+  invokeCallTool: (callId, body) => window.SarahLive?.invokeSarahCallTool?.(callId, body),
   openPersonalChat: (sessionId) => {
     if (sessionId) void openPersonalSarahThread(sessionId);
     else goToMySarahHome('');
@@ -18203,8 +18444,7 @@ function renderThread() {
 let lastActivatedRoute = '';
 
 function consumerAuthGateBypass() {
-  if (consumerSkipAuthMarketingScreens()) return true;
-  if (!personalSarahLiveActive() || !window.SarahLive) return false;
+  if (!sarahConsumerLiveApiEnabled() || !window.SarahLive) return false;
   if (window.SarahLive.isSignedIn?.() || window.SarahLive.hasLiveSession?.()) return true;
   try {
     if (localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' && window.SarahLive.isAuthReady?.() === false) {
@@ -18220,7 +18460,15 @@ function activateView() {
   let { route, msPanel } = parseLocationHash();
   const reopeningChatsFromThread = route === 'chats' && lastActivatedRoute === 'chat-thread';
 
-  if (consumerAuthGateBypass() && (route === 'welcome' || route === 'auth')) {
+  if (sarahConsumerLiveApiEnabled()) {
+    const gated = enforceConsumerSignInGate(route);
+    if (gated !== route) {
+      route = gated;
+      if (location.hash.replace(/^#/, '') !== route) {
+        location.hash = route;
+      }
+    }
+  } else if (consumerAuthGateBypass() && (route === 'welcome' || route === 'auth')) {
     route = consumerDefaultAppRoute();
     if (location.hash.replace(/^#/, '') !== route) {
       location.hash = route;
@@ -18228,7 +18476,7 @@ function activateView() {
   }
 
   const authRestorePending =
-    consumerSkipAuthMarketingScreens() &&
+    sarahConsumerLiveApiEnabled() &&
     !window.SarahLive?.isAuthReady?.() &&
     (localStorage.getItem(SARAH_HAD_SESSION_KEY) === '1' || Boolean(window.SarahLive?.hasLiveSession?.()));
 
@@ -18304,9 +18552,15 @@ function activateView() {
       bindFeedTabsOnce();
       bindStatusFeedActionsOnce();
       bindStatusFeedInfiniteOnce();
+      reseedStatusFeedShuffle();
+      maybeRefreshStatusFeedOnVisit();
+      manageStatusFeedShuffleTimer('status');
       renderStatusPage();
+    } else {
+      manageStatusFeedShuffleTimer(route);
     }
     if (route === 'discover') {
+      if (discoverLiveActive()) hydrateDiscoverFromSessionCache();
       renderDiscover();
       startDiscoverHeroAutoplay();
     } else {
@@ -19139,8 +19393,13 @@ async function handleProfileAccountAction(action) {
       if (window.SarahLive?.signOut) {
         await window.SarahLive.signOut();
         clearLivePersonalSarahState();
+        try {
+          localStorage.removeItem(SARAH_HAD_SESSION_KEY);
+        } catch {
+          /* ignore */
+        }
         updatePersonalSarahLiveUi();
-        setRoute('auth');
+        setRoute('welcome');
         showProtoToast('Signed out.');
       }
       break;
@@ -20517,6 +20776,56 @@ function ensureLiveDiscoverFresh() {
   }
 }
 
+/** Warm Discover, Status, and Chats caches in the background (stale-while-revalidate). */
+function prefetchConsumerSurfaces() {
+  if (!window.SarahLive?.isLiveEnabled?.() || !window.SarahLive?.isSignedIn?.()) return;
+  if (discoverLiveActive()) {
+    hydrateDiscoverFromSessionCache();
+    ensureLiveDiscoverFresh();
+  }
+  if (statusFeedLiveMode()) {
+    applyStatusFeedSessionCacheIfEmpty();
+    if (statusFeedHasSession()) ensureLiveStatusFeed({ reset: false });
+  }
+  if (consumerChatLiveActive()) {
+    const uid = String(window.SarahLive?.getAuthUid?.() || '').trim();
+    const cached = loadChatsListSessionCache();
+    if (cached.length && uid) {
+      chatsListMemoryCache = cached;
+      if (!chatsListPanelCache) {
+        hydrateDiscoverFromSessionCache();
+        const businessCached = cached.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+        const sarahCached = mergeSarahChatRows(cached, listPersonalThreads({ chatOnly: true }));
+        chatsListPanelCache = { businessChats: businessCached, sarahChatRows: sarahCached, orgSection: '' };
+      }
+    }
+    if (window.SarahLive?.fetchChatConversations && (!chatsListLastFetchAt || Date.now() - chatsListLastFetchAt > 12_000)) {
+      void window.SarahLive.fetchChatConversations('all').then((res) => {
+        if (res?.error) return;
+        const conversations = res.data?.conversations;
+        if (!Array.isArray(conversations)) return;
+        const chats = filterHiddenChatRows(conversations.map(mapFederatedConversationToChatRow));
+        saveChatsListSessionCache(chats);
+        chatsListLastFetchAt = Date.now();
+        if (uid) chatsListHydratedUid = uid;
+        hydrateDiscoverFromSessionCache();
+        const businessChats = chats.filter(isBusinessChatRow).map(enrichBusinessChatRowAvatar);
+        const sarahChatRows = mergeSarahChatRows(chats, listPersonalThreads({ chatOnly: true }));
+        chatsListPanelCache = { businessChats, sarahChatRows, orgSection: '' };
+        if (parseLocationHash().route === 'chats' && !document.getElementById('chatsTabSearchInput')?.value?.trim()) {
+          paintChatsPanelFromCache();
+        }
+      });
+    }
+  }
+  void syncPersonalSarahSessionsFromServer({ silent: true });
+  if (notifLiveActive()) {
+    bindPushDeliveryChannels();
+    startLiveNotificationPolling();
+    void refreshLiveNotifications();
+  }
+}
+
 /** One search box: optional "… in Gauteng" or a province name sets city/region for live Discover. */
 function splitDiscoverSearchInput(raw) {
   const q = String(raw || '').trim();
@@ -20552,6 +20861,7 @@ function bindFeedTabsOnce() {
     const btn = e.target.closest('[data-feed-tab]');
     if (!btn) return;
     activeFeedTab = btn.dataset.feedTab || 'for-you';
+    reseedStatusFeedShuffle();
     renderStatusPage();
   });
 }
@@ -22484,7 +22794,7 @@ function renderStatusPage() {
   if (statusFeedLiveMode() && liveStatusPosts === null) {
     applyStatusFeedSessionCacheIfEmpty();
   }
-  if (statusFeedLiveMode() && !statusFeedLive.loaded && !liveStatusFeedPromise) {
+  if (statusFeedLiveMode() && !liveStatusFeedPromise) {
     ensureLiveStatusFeed({ reset: false });
   }
 
@@ -22493,10 +22803,7 @@ function renderStatusPage() {
   let merged = getStatusTimelinePosts(activeFeedTab);
   const authBoot = window.SarahLive?.isAuthReady?.() === false;
   const waitingFirstFetch =
-    liveMode &&
-    !statusFeedLive.loaded &&
-    !liveStatusPosts?.length &&
-    (statusFeedLive.loading || authBoot);
+    liveMode && !liveStatusPosts?.length && (statusFeedLive.loading || authBoot) && !statusFeedLive.loaded;
 
   if (!merged.length && q) {
     feedHost.innerHTML =
@@ -22630,8 +22937,7 @@ function bindSarahLiveAuth() {
     }
     setAuthStatus('');
     showProtoToast('Account created.');
-    setRoute('home');
-    void renderSarahHomeIntelligence();
+    await routeAfterConsumerAuth(window.SarahLive.getConsumerProfile?.());
   });
 
   document.getElementById('registerDetailsForm')?.addEventListener('submit', async (e) => {
@@ -22659,6 +22965,14 @@ function bindSarahLiveAuth() {
         publicNetworkPersonCache = null;
         if (!user) {
           clearLivePersonalSarahState();
+          try {
+            localStorage.removeItem(SARAH_HAD_SESSION_KEY);
+          } catch {
+            /* ignore */
+          }
+          if (sarahConsumerLiveApiEnabled() && !consumerMayUseAppRoute(parseLocationHash().route)) {
+            setRoute('welcome');
+          }
         } else {
           resetChatsListForAuthChange(user.uid || user.id);
         }
@@ -22666,6 +22980,7 @@ function bindSarahLiveAuth() {
         if (user) {
           void refreshConsumerFollowingUids();
           void window.SarahLive?.fetchPersonalVoiceConfig?.();
+          prefetchConsumerSurfaces();
           void ensureLiveConnectionsLoaded().then(() => {
             sub01RefreshSurfaces();
             if (parseLocationHash().route === 'discover') renderDiscover();
@@ -22682,14 +22997,19 @@ function bindSarahLiveAuth() {
           applyStoredProfileMedia();
           const route = parseLocationHash().route;
           if (route === 'chats') void renderChatsList({ force: false });
-          await pullSnaPrefsFromServer();
-          await syncPersonalSarahSessionsFromServer({ force: true });
+          void pullSnaPrefsFromServer();
+          void syncPersonalSarahSessionsFromServer({ force: true });
           const regProfile = window.SarahLive.getConsumerProfile?.() || prof;
           if (route === 'auth' || route === 'welcome') {
             setRoute(consumerDefaultAppRoute(regProfile));
           }
-          if (route === 'chats') void renderChatsList({ force: false });
           if (statusFeedLiveMode() && statusFeedHasSession()) void ensureLiveStatusFeed();
+          if (notifLiveActive()) {
+            bindPushDeliveryChannels();
+            startLiveNotificationPolling();
+            void refreshLiveNotifications();
+            void maybeRegisterWebPush();
+          }
         }
       })
       .catch((err) => console.warn('[SarahApp] auth change', err));
@@ -22699,6 +23019,15 @@ function bindSarahLiveAuth() {
 function init() {
   bindProfileImgFallbacks();
   window.__sarahActivate = activateView;
+  if (window.SarahLive?.isLiveEnabled?.()) {
+    bindPushDeliveryChannels();
+  }
+  if (!window.__sarahVisibilityNotifBound) {
+    window.__sarahVisibilityNotifBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && notifLiveActive()) void refreshLiveNotifications();
+    });
+  }
 
   document.getElementById('btnWelcomeContinue')?.addEventListener('click', () => setRoute('auth'));
   document.getElementById('authMockContinue')?.addEventListener('click', () => setRoute('home'));
@@ -23026,7 +23355,7 @@ async function bootSarahAppShell() {
   }
   bindSarahLiveAuth();
   if (!location.hash) {
-    location.hash = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
+    location.hash = sarahConsumerLiveApiEnabled() ? 'welcome' : 'welcome';
   }
   ensureConsumerNotOnAuthMarketingRoute();
   activateView();
@@ -23069,7 +23398,7 @@ function bootSarahApp() {
     .catch((err) => {
       console.warn('[SarahApp] boot', err);
       if (!location.hash) {
-        location.hash = consumerSkipAuthMarketingScreens() ? 'home' : 'welcome';
+        location.hash = 'welcome';
       }
       ensureConsumerNotOnAuthMarketingRoute();
       activateView();

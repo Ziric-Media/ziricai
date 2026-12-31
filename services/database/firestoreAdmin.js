@@ -90,6 +90,18 @@ function buildCertFromEnv() {
 function initializeAdminApp() {
     if (admin.apps.length > 0) return admin.app();
 
+    if (process.env[EMULATOR_MODE_FLAG] === "1") {
+        try {
+            const emulator = getFirebaseEmulatorConfig();
+            if (emulator?.projectId) {
+                return admin.initializeApp({ projectId: emulator.projectId });
+            }
+        } catch (err) {
+            initError = err.message;
+            return null;
+        }
+    }
+
     const jsonCreds = parseServiceAccountJson();
     const envCreds = buildCertFromEnv();
 

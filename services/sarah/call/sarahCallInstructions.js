@@ -1,7 +1,7 @@
 /**
  * SC-03 — Realtime session instructions (Personal + Company).
  */
-import { buildPersonalSarahSystemPrompt } from "../personal/personalSarahContext.js";
+import { buildPersonalSarahSystemPrompt, buildPersonalSarahContext } from "../personal/personalSarahContext.js";
 import { buildCompanyReceptionContext } from "../network/companyReceptionContext.js";
 import { COMPANY_SARAH_SALES_AGENT_RULES } from "../company/companySarahSalesAgentGuidance.js";
 
@@ -19,9 +19,12 @@ export async function buildPersonalCallInstructions(ctx) {
     const profile = ctx.profile || {};
     let base = "";
     try {
-        base = buildPersonalSarahSystemPrompt({
+        const personalCtx = await buildPersonalSarahContext({
             uid: ctx.uid,
-            profile,
+            consumerProfile: profile,
+        });
+        base = buildPersonalSarahSystemPrompt({
+            ...personalCtx,
             entitlements: ctx.entitlements,
         });
     } catch {

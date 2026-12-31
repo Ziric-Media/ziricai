@@ -57,7 +57,7 @@ function isSarahCallApiPath(path) {
   return p === '/api/sarah-call/config'
     || p === '/api/sarah-call/history'
     || p === '/api/sarah-call/sessions'
-    || /^\/api\/sarah-call\/sessions\/[^/]+(\/heartbeat|\/end)?$/.test(p);
+    || /^\/api\/sarah-call\/sessions\/[^/]+(\/heartbeat|\/end|\/tools\/invoke)?$/.test(p);
 }
 
 /** Status / chat attachments — bypass Netlify proxy (~26s cap) for faster parallel image loads. */
@@ -689,6 +689,20 @@ export async function fetchSarahCallDetail(callId) {
   const res = await apiRequest(path, { silent: true });
   if (res.error) return { error: res.error, code: res.code };
   return { call: res.data?.call };
+}
+
+export async function invokeSarahCallTool(callId, body) {
+  const blocked = await requireSignedInConsumer();
+  if (blocked) return blocked;
+  const path = `/api/sarah-call/sessions/${encodeURIComponent(callId)}/tools/invoke`;
+  const res = await apiRequest(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+    timeoutMs: 45_000,
+  });
+  if (res.error) return { error: res.error, code: res.code, status: res.status };
+  return res.data || { result: res.result };
 }
 
 export async function fetchPersonalVoiceConfig() {
@@ -1591,9 +1605,10 @@ export async function saveSarahNewsProfile(profile) {
 
 export async function fetchSarahNewsAds() {
   const res = await apiRequest('/api/personal-sarah/news/ads', { silent: true, timeoutMs: 20000 });
-  if (res.error) return { ads: [] };
+  if (res.error) return { error: res.error, ads: [] };
   const body = res.data || {};
-  return { ads: body.ads || res.ads || [] };
+  const ads = body.ads ?? body.data?.ads ?? res.ads ?? [];
+  return { ads: Array.isArray(ads) ? ads : [] };
 }
 
 export async function fetchSarahNewsEdition(slot = '', { refresh = false } = {}) {
@@ -2670,6 +2685,7 @@ function mountPublicApi() {
     endSarahCallSession,
     fetchSarahCallHistory,
     fetchSarahCallDetail,
+    invokeSarahCallTool,
     fetchPersonalWorkApprovals,
     resolvePersonalWorkApproval,
     fetchPersonalWorkEstimate,

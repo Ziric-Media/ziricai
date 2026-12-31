@@ -7,6 +7,7 @@ import { getSarahCallConfig } from "./sarahCallConfig.js";
 import { safetyIdentifierForUid } from "./sarahCallStore.js";
 import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
 import { getRealtimeModelCandidates } from "../../ai/hybridModelCatalog.js";
+import { buildSarahCallRealtimeToolDefinitions } from "./sarahCallRealtimeToolSchemas.js";
 
 bootstrapEnv();
 
@@ -104,8 +105,8 @@ async function postRealtimeCall(offerSdp, sessionConfig, apiKey, safetyId) {
 }
 
 /**
- * @param {{ uid: string, offerSdp: string, instructions: string }} input
- * @returns {Promise<{ answerSdp: string, sessionRef?: string|null }>}
+ * @param {{ uid: string, offerSdp: string, instructions: string, scope?: string }} input
+ * @returns {Promise<{ answerSdp: string, sessionRef?: string|null, model?: string|null }>}
  */
 export async function negotiateRealtimeCall(input) {
     const apiKey = String(process.env.OPENAI_API_KEY || "").trim();
@@ -117,6 +118,9 @@ export async function negotiateRealtimeCall(input) {
     }
     const cfg = getSarahCallConfig();
     const modelCandidates = getRealtimeModelCandidates();
+    const callScope = input.scope === "company" ? "company" : "personal";
+    const providerTools =
+        cfg.realtimeProviderTools && buildSarahCallRealtimeToolDefinitions(callScope);
 
     const offerSdp = String(input.offerSdp || "").trim();
     if (!offerSdp.includes("v=0")) {
@@ -128,7 +132,7 @@ export async function negotiateRealtimeCall(input) {
 
     let lastError = null;
     for (const model of modelCandidates) {
-        const sessionConfig = JSON.stringify({
+        const sessionBody = {
             type: "realtime",
             model,
             instructions: String(input.instructions || "").slice(0, 12000),
@@ -137,7 +141,12 @@ export async function negotiateRealtimeCall(input) {
                 input: { turn_detection: { type: "server_vad" } },
                 output: { voice: normalizeRealtimeVoice(cfg.voice) },
             },
-        });
+        };
+        if (providerTools?.length) {
+            sessionBody.tools = providerTools;
+            sessionBody.tool_choice = "auto";
+        }
+        const sessionConfig = JSON.stringify(sessionBody);
         const posted = await postRealtimeCall(
             offerSdp,
             sessionConfig,
@@ -150,6 +159,7 @@ export async function negotiateRealtimeCall(input) {
                 answerSdp: normalizeSdpForWebRtc(answerSdp),
                 sessionRef:
                     posted.headers?.get("Location") || posted.headers?.get("OpenAI-Session-Id") || null,
+                model,
             };
         }
 

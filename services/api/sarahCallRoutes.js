@@ -11,6 +11,7 @@ import {
     getSarahCallHistory,
     getSarahCallDetail,
 } from "../sarah/call/sarahCallService.js";
+import { invokeSarahCallTool } from "../sarah/call/sarahCallToolGateway.js";
 
 const callRateLimit = authRateLimit("auth");
 
@@ -71,6 +72,20 @@ export async function handleSarahCallHistory(req, res) {
     }
 }
 
+export async function handleSarahCallToolInvoke(req, res) {
+    try {
+        const uid = req.consumerAuth.uid;
+        const profile = req.consumerAuth.profile || {};
+        const payload = await invokeSarahCallTool(uid, req.params.callId, req.body || {}, profile);
+        res.json(payload);
+    } catch (err) {
+        res.status(err.status || 500).json({
+            error: err.message || "Tool invoke failed",
+            code: err.code || "SARAH_CALL_TOOL_FAILED",
+        });
+    }
+}
+
 export async function handleSarahCallGet(req, res) {
     try {
         const uid = req.consumerAuth.uid;
@@ -95,4 +110,5 @@ export function mountSarahCallRoutes(app) {
     app.post("/api/sarah-call/sessions", callRateLimit, guard, handleSarahCallStart);
     app.post("/api/sarah-call/sessions/:callId/heartbeat", callRateLimit, guard, handleSarahCallHeartbeat);
     app.post("/api/sarah-call/sessions/:callId/end", callRateLimit, guard, handleSarahCallEnd);
+    app.post("/api/sarah-call/sessions/:callId/tools/invoke", callRateLimit, guard, handleSarahCallToolInvoke);
 }

@@ -48,6 +48,17 @@ function normalizeCall(docId, data, uid) {
         durationSec: Number(data.durationSec) || 0,
         failureCode: data.failureCode || null,
         providerSessionRef: data.providerSessionRef || null,
+        providerHangupAt: data.providerHangupAt || null,
+        providerHangupStatus: data.providerHangupStatus || null,
+        realtimeModel: data.realtimeModel || null,
+        usageTurnId: data.usageTurnId || null,
+        usageFinalizedAt: data.usageFinalizedAt || null,
+        usageSummary: data.usageSummary || null,
+        toolExecutionLog: Array.isArray(data.toolExecutionLog) ? data.toolExecutionLog : [],
+        toolIdempotencyCache:
+            data.toolIdempotencyCache && typeof data.toolIdempotencyCache === "object"
+                ? data.toolIdempotencyCache
+                : {},
         transcriptStatus: data.transcriptStatus || "none",
         transcriptSegments: Array.isArray(data.transcriptSegments) ? data.transcriptSegments : [],
         createdAt: data.createdAt || new Date().toISOString(),
@@ -158,6 +169,7 @@ export function publicCallView(row) {
         failureCode: row.failureCode,
         transcriptAvailable: consent && row.transcriptStatus === "ready" && row.transcriptSegments?.length > 0,
         transcriptConsent: row.transcriptConsent,
+        usageSummary: row.usageSummary || null,
     };
 }
 

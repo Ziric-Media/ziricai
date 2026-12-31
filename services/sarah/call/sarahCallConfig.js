@@ -16,9 +16,12 @@ export function getSarahCallConfig() {
         7200
     );
     const warnAtPercent = Math.min(Math.max(Number(process.env.SARAH_CALL_WARN_PERCENT) || 80, 50), 99);
+    const realtimeProviderTools =
+        String(process.env.SARAH_CALL_REALTIME_PROVIDER_TOOLS || "false").toLowerCase() === "true";
     return {
         enabled: sarahCallEnabled(),
         realtimeAvailable: sarahCallRealtimeAvailable(),
+        realtimeProviderTools: realtimeProviderTools && sarahCallRealtimeAvailable(),
         maxDurationSec,
         warnAtPercent,
         maxConcurrentPerUid: 1,

@@ -1,6 +1,8 @@
 /**
  * SC-03 — Sarah Call client (WebRTC + UI). Separate from Sarah Voice (PSI-07).
  */
+import { createSarahCallRealtimeUsageCollector } from './sarah-call-realtime-usage.mjs';
+import { createSarahCallRealtimeToolBridge } from './sarah-call-realtime-tools.mjs';
 
 let hooks = {};
 let config = { enabled: false, realtimeAvailable: false };
@@ -539,6 +541,14 @@ async function startSarahCallSession(callOpts, { skipShell = false } = {}) {
     active.callId = startRes.callId;
     active.relatedSessionId = startRes.relatedSessionId;
     active.conversationId = startRes.conversationId;
+    active.realtimeToolBridge = createSarahCallRealtimeToolBridge({
+      enabled: Boolean(config.realtimeProviderTools && hooks.invokeCallTool),
+      scope: active.scope,
+      sendOaiEvent: sendOaiChannelEvent,
+      invokeTool: (body) => hooks.invokeCallTool?.(active.callId, body),
+      isCallActive: () =>
+        Boolean(active?.callId && active.connected && !active.callEnding && hooks.invokeCallTool),
+    });
     active.connected = true;
     active.statusLabel = 'Sarah is listening…';
     active.uiState = 'is-listening';
@@ -579,23 +589,47 @@ async function startSarahCallSession(callOpts, { skipShell = false } = {}) {
   }
 }
 
+function bindOaiEventChannel(ch) {
+  if (!ch || (ch.label !== 'oai-events' && ch.label !== 'events')) return;
+  if (active) active.oaiEventsChannel = ch;
+  ch.onmessage = (msg) => onOaiChannelMessage(msg.data);
+}
+
+function requestInterruptAssistant() {
+  const ch = active?.oaiEventsChannel;
+  if (!ch || ch.readyState !== 'open') return;
+  try {
+    ch.send(JSON.stringify({ type: 'response.cancel' }));
+  } catch {
+    /* optional */
+  }
+}
+
+function sendOaiChannelEvent(payload) {
+  const ch = active?.oaiEventsChannel;
+  if (!ch || ch.readyState !== 'open') return;
+  try {
+    ch.send(JSON.stringify(payload));
+  } catch {
+    /* optional */
+  }
+}
+
 function onOaiChannelMessage(raw) {
   try {
-    ingestRealtimeEvent(JSON.parse(raw));
+    const ev = JSON.parse(raw);
+    active?.realtimeUsageCollector?.ingestRealtimeServerEvent?.(ev);
+    active?.realtimeToolBridge?.ingestRealtimeServerEvent?.(ev);
+    ingestRealtimeEvent(ev);
   } catch {
     /* ignore */
   }
 }
 
 function attachOaiDataChannel(pc) {
-  pc.ondatachannel = (ev) => {
-    const ch = ev.channel;
-    if (ch.label !== 'oai-events' && ch.label !== 'events') return;
-    ch.onmessage = (msg) => onOaiChannelMessage(msg.data);
-  };
+  pc.ondatachannel = (ev) => bindOaiEventChannel(ev.channel);
   try {
-    const ch = pc.createDataChannel('oai-events');
-    ch.onmessage = (msg) => onOaiChannelMessage(msg.data);
+    bindOaiEventChannel(pc.createDataChannel('oai-events'));
   } catch {
     /* optional */
   }
@@ -611,6 +645,7 @@ function ingestRealtimeEvent(ev) {
     document.getElementById('sc-call-active-overlay')?.classList.remove('is-listening');
   }
   if (type.includes('input_audio_buffer.speech_started') || type.includes('speech_started')) {
+    if (active.uiState === 'is-speaking') requestInterruptAssistant();
     active.uiState = 'is-listening';
     active.statusLabel = 'Sarah is listening…';
     const el = document.getElementById('sc-call-active-overlay');
@@ -635,10 +670,13 @@ function ingestRealtimeEvent(ev) {
 }
 
 async function endCall() {
+  if (active) active.callEnding = true;
   const callId = active?.callId;
   const segments = active?.transcriptSegments || [];
   const durationSec = active?.durationSec;
   const endFailure = active?.endFailure;
+  const usageCollector = active?.realtimeUsageCollector;
+  const realtimeUsage = usageCollector?.toRealtimeUsagePayload?.() || null;
   const meta = {
     relatedSessionId: active?.relatedSessionId,
     conversationId: active?.conversationId,
@@ -650,10 +688,16 @@ async function endCall() {
     closeAll();
     return;
   }
-  const res = await hooks.endCall?.(callId, {
+  const endBody = {
     failureCode: endFailure,
     transcriptSegments: segments,
-  });
+  };
+  if (realtimeUsage) endBody.realtimeUsage = realtimeUsage;
+
+  let res = await hooks.endCall?.(callId, endBody);
+  if (res?.error && realtimeUsage) {
+    res = await hooks.endCall?.(callId, endBody);
+  }
   const r = root();
   if (r) r.classList.remove('hidden');
   renderEnded({ ...(res?.call || { callId, durationSec }), ...meta });
@@ -684,6 +728,7 @@ function showCallConnectingShell(callOpts, statusLabel = 'Ringing Sarah…') {
     uiState: '',
     statusLabel,
     transcriptSegments: [],
+    realtimeUsageCollector: createSarahCallRealtimeUsageCollector(),
     warn: false,
   };
   const r = root();

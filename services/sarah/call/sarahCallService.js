@@ -1,7 +1,7 @@
 /**
  * SC-03 — Sarah Call session orchestration.
  */
-import { assertCompanyDiscoverableAsync } from "../../users/businessDirectoryService.js";
+import { assertConsumerAuthorizedForCompanySarahCall } from "./sarahCallCompanyAccess.js";
 import { getOrCreatePersonalSarahSession } from "../personal/personalSarahSessionStore.js";
 import { openUserConversation } from "../../users/userConversationService.js";
 import { getSarahCallConfig } from "./sarahCallConfig.js";
@@ -20,6 +20,8 @@ import { negotiateRealtimeCall } from "./sarahCallRealtimeService.js";
 import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
 import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
 import { auditLog } from "../../audit/auditLog.js";
+import { finalizeSarahCallUsage, parseSarahCallProviderUsageFromBody } from "./sarahCallUsage.js";
+import { teardownSarahCallProviderSession } from "./sarahCallRealtimeTeardown.js";
 
 function assertCallEnabled() {
     const cfg = getSarahCallConfig();
@@ -75,11 +77,16 @@ export async function startSarahCall(uid, profile, body = {}) {
                 code: "COMPANY_ID_REQUIRED",
             });
         }
-        const entry = await assertCompanyDiscoverableAsync(companyId);
-        companyName = entry?.displayName || entry?.name || body.companyName || null;
-        const conv = await openUserConversation(uid, companyId, {
-            consumerDisplayName: profile.preferredName || profile.firstName || profile.displayName || "Guest",
+        const authz = await assertConsumerAuthorizedForCompanySarahCall(uid, companyId, {
+            conversationId: body.conversationId || null,
         });
+        companyName = authz.entry?.displayName || authz.entry?.name || body.companyName || null;
+        let conv = authz.conversation;
+        if (!conv) {
+            conv = await openUserConversation(uid, companyId, {
+                consumerDisplayName: profile.preferredName || profile.firstName || profile.displayName || "Guest",
+            });
+        }
         conversationId = conv.id;
     } else {
         const session = await getOrCreatePersonalSarahSession({
@@ -105,22 +112,15 @@ export async function startSarahCall(uid, profile, body = {}) {
     const instructions =
         scope === "company"
             ? await buildCompanyCallInstructions({ uid, companyId, companyName, profile })
-            : await buildPersonalCallInstructions({
-                  uid,
-                  profile,
-                  entitlements,
-                  firstName: profile.firstName,
-                  preferredName: profile.preferredName,
-                  knowledgeDigest: "",
-                  memoryDigest: "",
-              });
+            : await buildPersonalCallInstructions({ uid, profile, entitlements });
 
     let answerSdp = null;
     let providerSessionRef = null;
     try {
-        const negotiated = await negotiateRealtimeCall({ uid, offerSdp, instructions });
+        const negotiated = await negotiateRealtimeCall({ uid, offerSdp, instructions, scope });
         answerSdp = negotiated.answerSdp;
         providerSessionRef = negotiated.sessionRef;
+        call.realtimeModel = negotiated.model || cfg.model;
         call.status = "active";
         call.connectedAt = new Date().toISOString();
         call.providerSessionRef = providerSessionRef;
@@ -128,6 +128,8 @@ export async function startSarahCall(uid, profile, body = {}) {
         call.status = "failed";
         call.failureCode = err.code || "REALTIME_FAILED";
         call.endedAt = new Date().toISOString();
+        await saveCall(call);
+        await finalizeSarahCallUsage(call, { providerUsage: null }).catch(() => null);
         await saveCall(call);
         throw err;
     }
@@ -170,6 +172,8 @@ export async function heartbeatSarahCall(uid, callId) {
         call.status = "completed";
         call.endedAt = new Date().toISOString();
         call.failureCode = "DURATION_LIMIT";
+        await teardownSarahCallProviderSession(call).catch(() => null);
+        await finalizeSarahCallUsage(call, { providerUsage: null }).catch(() => null);
         await saveCall(call);
         return { call: publicCallDetail(call), active: false, endReason: "DURATION_LIMIT" };
     }
@@ -213,12 +217,20 @@ export async function endSarahCall(uid, callId, body = {}) {
         call.transcriptSegments = [];
     }
 
+    await teardownSarahCallProviderSession(call).catch(() => null);
+
+    const { providerUsage, rejected: usageRejected } = parseSarahCallProviderUsageFromBody(body);
+    const safeProviderUsage = usageRejected ? null : providerUsage;
+    const usageResult = await finalizeSarahCallUsage(call, { providerUsage: safeProviderUsage }).catch(() => null);
+
     await saveCall(call);
     auditLog("sarah_call.ended", {
         uid,
         callId,
         durationSec: call.durationSec,
         status: call.status,
+        usageTurnId: usageResult?.usageTurnId || call.usageTurnId || null,
+        usageDuplicate: Boolean(usageResult?.duplicate),
     });
 
     return publicCallDetail(call);
@@ -243,5 +255,6 @@ export function getSarahCallPublicConfig() {
         realtimeAvailable: cfg.realtimeAvailable,
         maxDurationSec: cfg.maxDurationSec,
         warnAtPercent: cfg.warnAtPercent,
+        realtimeProviderTools: cfg.realtimeProviderTools,
     };
 }
