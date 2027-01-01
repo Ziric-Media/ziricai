@@ -12,6 +12,8 @@
  *     GET  /api/network/v1/my-notifications?limit=&unread=1   → { notifications[], unread, delivery: "in_app" }   (Phase 2.0)
  *     POST /api/network/v1/my-notifications/read { ids?: string[], all?: boolean } → { updated, unread }   (Phase 2.0)
  *     POST /api/network/v1/my-push-devices { token, consent?, platform? } → register FCM token (Phase 2.1)
+ *     GET  /api/network/v1/my-notification-preferences                    → { prefs }   (SNA-01E)
+ *     PUT  /api/network/v1/my-notification-preferences { prefs }        → { prefs }   (SNA-01E)
  *   Tenant (member; writes need canManageNetwork) — pseudonymous:
  *     GET/POST /api/network/v1/orgs/:companyId/subscriber-events   (Gate 5/6 event log; Phase 2.0 also writes in-app notifications; no device push)
  *     GET  /api/network/v1/orgs/:companyId/connections?state=
@@ -33,6 +35,10 @@ import { listSubscriberEvents, recordSubscriberEvent } from "../network/subscrib
 import { listUpdatesForUser } from "../network/subscriberUpdatesService.js";
 import { listNotificationsForUser, markNotificationsRead } from "../network/notificationService.js";
 import { registerPushDevice } from "../network/pushDeviceService.js";
+import {
+    getConsumerNotificationPrefs,
+    updateConsumerNotificationPrefs,
+} from "../network/consumerNotificationPrefsService.js";
 
 function fail(res, err, fallbackCode) {
     res.status(err.status || 500).json({
@@ -141,6 +147,25 @@ export function mountNetworkConnectionRoutes(app, deps = {}) {
             res.status(201).json({ ok: true, data });
         } catch (err) {
             fail(res, err, "PUSH_DEVICE_REGISTER_FAILED");
+        }
+    });
+
+    // SNA-01E — global notification prefs (push channels + quiet hours).
+    app.get("/api/network/v1/my-notification-preferences", consumerGuard, async (req, res) => {
+        try {
+            res.json({ ok: true, data: await getConsumerNotificationPrefs(req.consumerAuth.uid) });
+        } catch (err) {
+            fail(res, err, "NOTIFICATION_PREFS_FAILED");
+        }
+    });
+
+    app.put("/api/network/v1/my-notification-preferences", consumerGuard, async (req, res) => {
+        try {
+            const body = req.body || {};
+            const patch = body.prefs && typeof body.prefs === "object" ? body.prefs : body;
+            res.json({ ok: true, data: await updateConsumerNotificationPrefs(req.consumerAuth.uid, patch) });
+        } catch (err) {
+            fail(res, err, "NOTIFICATION_PREFS_FAILED");
         }
     });
 

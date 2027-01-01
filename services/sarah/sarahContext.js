@@ -25,6 +25,8 @@ import {
     resolveIndustryPresetForTenant,
     buildIndustryPresetWorkspaceHint,
 } from "../platform/industryPresetContext.js";
+import { isDentalPracticeCompany } from "../dental/dentalIndustryPreset.js";
+import { smilemoreWorkforceHint } from "../dental/smilemorePractice.js";
 
 /**
  * Tenant company record for preset resolution — workspace first, then portal pack inner company.
@@ -129,10 +131,13 @@ export async function buildSarahContext(req, overrides = {}) {
         active: false,
         reason: "resolve_failed",
     }));
+    const dentalPractice = isDentalPracticeCompany(companyId, resolvedCompany);
 
     return {
         companyId,
         companyName: resolvedCompany?.name || companyId,
+        tenantCompanyRecord: resolvedCompany,
+        dentalPractice,
         companyIndustry:
             resolvedCompany?.industry ||
             workspace?.company?.industry ||
@@ -240,7 +245,9 @@ export function buildWorkspaceContextHint(ctx) {
         if (ctx.pageContext?.workspace) parts.push(`HR workspace: ${ctx.pageContext.workspace}`);
     }
     if (moduleKey === "sales" || surface === PORTAL_SARAH_SURFACES.SALES) {
-        parts.push("Sarah Sales: inbox, leads, and channel conversations. Prefer viewConversations and CRM tools.");
+        parts.push(
+            "Sarah Sales: inbox, leads, and channel conversations. Prefer viewConversations and CRM tools. When asked to sell or market this company or its offerings, lead with consultative persuasion grounded in knowledge and CRM data."
+        );
         if (ctx.pageContext?.section) parts.push(`Sales section: ${ctx.pageContext.section}`);
     }
     if (moduleKey === "finance" || surface === PORTAL_SARAH_SURFACES.FINANCE || ctx.pageContext?.module === "finance") {
@@ -285,6 +292,11 @@ export function buildWorkspaceContextHint(ctx) {
 
     const presetHint = buildIndustryPresetWorkspaceHint(ctx);
     if (presetHint) parts.push(presetHint);
+
+    if (ctx.dentalPractice) {
+        const dentalHint = smilemoreWorkforceHint(moduleKey);
+        if (dentalHint) parts.push(dentalHint);
+    }
 
     return parts.join(". ");
 }

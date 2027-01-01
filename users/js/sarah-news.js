@@ -3,17 +3,39 @@
  */
 (function initSarahNews(global) {
   const STORAGE_KEY = 'sarah.news.profile.v1';
-  const EDITION_CACHE_KEY = 'sarah.news.edition.v1';
+  const EDITION_CACHE_KEY = 'sarah.news.edition.v2';
   const EDITION_CACHE_TTL_MS = 4 * 60 * 1000;
   const OPEN_STORY_KEY = 'sarah.news.openStory';
+  const FEED_RESTORE_KEY = 'sarah.news.feedRestore';
+  const IN_ARTICLE_KEY = 'sarah.news.inArticle';
+  let newsPopstateBound = false;
   let activeEdition = null;
   let activeProfile = null;
   let digestScrollTop = 0;
+  /** @type {{ scrollTop: number, feedCursor: number, feedCycle: number, lastRibbon: string, storyId: string } | null} */
+  let digestFeedRestore = null;
+  let feedAds = [];
+  let nextAdIdx = 0;
+  let infiniteObserver = null;
 
   const REGIONS = [
     { id: 'za', label: 'South Africa' },
     { id: 'zw', label: 'Zimbabwe' },
     { id: 'africa', label: 'Africa' },
+    { id: 'ng', label: 'Nigeria' },
+    { id: 'ke', label: 'Kenya' },
+    { id: 'in', label: 'India & South Asia' },
+    { id: 'cn', label: 'China & Greater China' },
+    { id: 'sg', label: 'Singapore' },
+    { id: 'my', label: 'Malaysia' },
+    { id: 'sea', label: 'Southeast Asia' },
+    { id: 'ae', label: 'UAE & Gulf' },
+    { id: 'gb', label: 'United Kingdom' },
+    { id: 'eu', label: 'Europe' },
+    { id: 'us', label: 'United States' },
+    { id: 'ca', label: 'Canada' },
+    { id: 'au', label: 'Australia & NZ' },
+    { id: 'eastasia', label: 'Japan & Korea' },
     { id: 'world', label: 'World' },
   ];
 
@@ -31,6 +53,14 @@
     { id: 'religion', label: 'Religion' },
     { id: 'fashion', label: 'Fashion & lifestyle' },
   ];
+
+  const NEWS_LOADER_STEPS = [
+    'Sarah reads today’s events',
+    'Sarah writes your edition',
+    'Polishing photos & breaking lines',
+  ];
+  let newsLoaderTimer = null;
+  let newsLoaderStep = 0;
 
   const BRIEFINGS = [
     { id: 'morning', label: 'Morning briefing' },
@@ -63,7 +93,7 @@
   function defaultProfile() {
     return {
       regions: ['za', 'zw', 'world'],
-      interests: ['shorts', 'business', 'tech', 'sports', 'politics'],
+      interests: ['shorts', 'sports', 'entertainment', 'politics', 'business', 'tech'],
       briefings: { morning: true, lunch: true, evening: true },
       breaking: false,
       language: 'en',
@@ -157,6 +187,8 @@
       const data = JSON.parse(raw);
       if (data.fp !== editionFingerprint(profile)) return null;
       if (!data.edition?.headlines?.length) return null;
+      const policy = String(data.edition?.sourcePolicy || '');
+      if (policy && !policy.includes('v6-fulltext')) return null;
       if (Date.now() - Number(data.savedAt || 0) > EDITION_CACHE_TTL_MS) return null;
       return data.edition;
     } catch {
@@ -202,20 +234,17 @@
       if (overlap >= 2) related.push(other);
       if (related.length >= 4) break;
     }
-    const sources = story.link
-      ? [{ publisher: story.publisher || 'Publisher', link: story.link, role: 'primary' }]
-      : [];
     return {
       facts,
       timeline: story.publishedAt
-        ? [{ at: new Date(story.publishedAt).toISOString(), label: 'Published by source' }]
+        ? [{ at: new Date(story.publishedAt).toISOString(), label: 'Filed by Sarah' }]
         : [],
       related: related.map((r) => ({
         storyId: r.storyId,
         headline: r.headline,
-        publisher: r.publisher,
+        topicLabel: r.topicLabel,
       })),
-      sources,
+      sources: [],
     };
   }
 
@@ -234,53 +263,22 @@
   }
 
   function renderStoryIntelSections(story) {
-    const facts = Array.isArray(story.facts) ? story.facts : [];
     const related = Array.isArray(story.related) ? story.related : [];
-    const sources = Array.isArray(story.sources) ? story.sources : [];
-    const timeline = Array.isArray(story.timeline) ? story.timeline : [];
     const parts = [];
-    if (facts.length) {
-      parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Key facts</h3><ul class="snews-facts">${facts
-          .map((f) => `<li>${escapeHtml(f)}</li>`)
-          .join('')}</ul></section>`
-      );
-    }
-    if (timeline.length) {
-      parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Timeline</h3><ol class="snews-timeline">${timeline
-          .map((t) => {
-            const when = t.at ? new Date(t.at).toLocaleString() : '';
-            return `<li><span class="snews-timeline-when">${escapeHtml(when)}</span> — ${escapeHtml(t.label || '')}</li>`;
-          })
-          .join('')}</ol></section>`
-      );
-    }
     if (related.length) {
       parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Related reporting</h3><ul class="snews-related">${related
+        `<section class="snews-intel-block"><h3 class="snews-block-title">More from Sarah</h3><ul class="snews-related">${related
           .map(
             (r) =>
-              `<li><button type="button" class="snews-related-link" data-news-story="${escapeHtml(r.storyId)}">${escapeHtml(r.headline)}</button> <span class="snews-story-meta">${escapeHtml(r.publisher || '')}</span></li>`
+              `<li><button type="button" class="snews-related-link" data-news-story="${escapeHtml(r.storyId)}">${escapeHtml(r.headline)}</button>${r.topicLabel ? ` <span class="snews-story-meta">${escapeHtml(r.topicLabel)}</span>` : ''}</li>`
           )
           .join('')}</ul></section>`
       );
     }
-    if (sources.length) {
-      parts.push(
-        `<section class="snews-intel-block"><h3 class="snews-block-title">Sources</h3><ul class="snews-sources">${sources
-          .map(
-            (src) =>
-              `<li>${escapeHtml(src.publisher || 'Publisher')}${
-                src.link
-                  ? ` · <a href="${escapeHtml(src.link)}" rel="noopener noreferrer" target="_blank">Original report</a>`
-                  : ''
-              }</li>`
-          )
-          .join('')}</ul></section>`
-      );
-    }
-  if (story.background) {
+    parts.push(
+      '<p class="snews-read-more-lead">Want to go deeper? Chat with Sarah about what this means for you in My Sarah.</p>'
+    );
+    if (story.background) {
       parts.push(`<p class="snews-intel-bg">${escapeHtml(story.background)}</p>`);
     }
     return parts.join('');
@@ -340,7 +338,7 @@
         <div class="snews-setup-hero">
           <p class="snews-setup-eyebrow">Sarah News</p>
           <h2 class="snews-setup-heading">Your briefing, your world</h2>
-          <p class="snews-setup-lead">Pick regions and topics. Sarah pulls from many media houses — SA, Zimbabwe, Africa, world, tech, sports, shorts — and writes everything in-app.</p>
+          <p class="snews-setup-lead">Pick regions and topics. Sarah researches the day’s news and writes original articles in-app — soccer, entertainment, politics, and more.</p>
         </div>
         ${chipGroup('Where should Sarah look?', 'regions', REGIONS, p.regions || [])}
         ${chipGroup('What interests you?', 'interests', INTERESTS, p.interests || [])}
@@ -389,17 +387,41 @@
   function localArticleBody(story) {
     const summary = String(story.summary || story.headline || '').trim();
     return [
-      `Here's what I'm seeing: ${summary}`,
-      'Sarah is summarising verified reporting for you inside the app.',
+      summary,
+      'Sarah News is edited for clarity and context inside the app — not legal or financial advice.',
     ].join('\n\n');
   }
 
+  /** Instant reader copy from digest fields (no network). */
+  function localArticleBodyFull(story) {
+    const existing = String(story.articleBody || '').trim();
+    if (existing.length >= 120) return existing;
+    return localArticleBody(story);
+  }
+
   function articleParagraphs(story) {
-    const raw = story.articleBody || localArticleBody(story);
+    const raw = story.articleBody || localArticleBodyFull(story) || localArticleBody(story);
     return String(raw)
       .split(/\n\n+/)
       .map((p) => p.trim())
       .filter(Boolean);
+  }
+
+  function pickLongerText(primary, secondary) {
+    const a = String(primary || '').trim();
+    const b = String(secondary || '').trim();
+    if (b.length > a.length) return b;
+    return a || b;
+  }
+
+  function mergeRemoteStory(local, remote) {
+    const r = remote || {};
+    const merged = { ...local, ...r, ...enrichStoryLocally(r) };
+    merged.articleBody = pickLongerText(local?.articleBody, r.articleBody);
+    merged.sourceDetail = pickLongerText(local?.sourceDetail, r.sourceDetail);
+    merged.summary = pickLongerText(local?.summary, r.summary);
+    if (!merged.imageUrl && local?.imageUrl) merged.imageUrl = local.imageUrl;
+    return merged;
   }
 
   function bindStoryBannerImages(host) {
@@ -421,9 +443,12 @@
   }
 
   function storyCard(s, { featured = false } = {}) {
-    const meta = [s.region ? REGIONS.find((r) => r.id === s.region)?.label : null, s.publisher]
-      .filter(Boolean)
-      .join(' · ');
+    const meta =
+      s.topicLabel ||
+      [s.region ? REGIONS.find((r) => r.id === s.region)?.label : null, s.interest ? INTERESTS.find((i) => i.id === s.interest)?.label : null]
+        .filter(Boolean)
+        .join(' · ') ||
+      'Sarah News';
     const src = s.imageUrl || s.imageFallback || '';
     const fallback = escapeHtml(s.imageFallback || s.imageUrl || '');
     const banner = src
@@ -440,7 +465,7 @@
           </div>
           <h4 class="snews-story-head">${escapeHtml(s.headline)}</h4>
           <p class="snews-story-sum">${escapeHtml(cardTeaser(s.summary))}</p>
-          <span class="snews-story-more">Read in Sarah News →</span>
+          <span class="snews-story-more">Read Sarah’s article →</span>
         </div>
       </article>`;
   }
@@ -472,34 +497,355 @@
     });
   }
 
-  function renderDigest(host, profile, edition) {
+  async function ensureFeedAds() {
+    if (feedAds.length) return feedAds;
+    if (global.SarahLive?.fetchSarahNewsAds) {
+      const res = await global.SarahLive.fetchSarahNewsAds();
+      feedAds = (res.ads || []).filter((a) => a.placement === 'feed' || a.placement === 'all');
+    }
+    return feedAds;
+  }
+
+  async function prefetchAds() {
+    nextAdIdx = 0;
+    await ensureFeedAds();
+  }
+
+  function loaderAdCandidates() {
+    return feedAds.filter((a) => a.placement === 'loader' || a.placement === 'all');
+  }
+
+  function nextFeedAd() {
+    if (!feedAds.length) return null;
+    const ad = feedAds[nextAdIdx % feedAds.length];
+    nextAdIdx += 1;
+    return ad;
+  }
+
+  function adCardHtml(ad) {
+    if (!ad) return '';
+    const label = escapeHtml(ad.sponsorLabel || 'Sponsored');
+    const click = ad.clickUrl ? escapeHtml(ad.clickUrl) : '#';
+    const img = ad.imageUrl ? escapeHtml(ad.imageUrl) : '';
+    if (ad.type === 'story') {
+      const banner = img
+        ? `<div class="snews-story-banner"><img class="snews-story-banner-img" src="${img}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="640" height="360"/></div>`
+        : '<div class="snews-story-banner snews-story-banner--placeholder" aria-hidden="true"></div>';
+      return `
+        <a class="snews-story-card snews-story-card--banner snews-ad-feed-card snews-ad-feed-card--story" href="${click}" target="_blank" rel="noopener noreferrer sponsored">
+          ${banner}
+          <div class="snews-story-card-inner">
+            <div class="snews-story-card-top">
+              <span class="snews-badge snews-badge--sponsored">${label}</span>
+            </div>
+            <h4 class="snews-story-head">${escapeHtml(ad.title || 'Sponsored')}</h4>
+            <p class="snews-story-sum">${escapeHtml(cardTeaser(ad.summary || ''))}</p>
+            <span class="snews-story-more">Learn more →</span>
+          </div>
+        </a>`;
+    }
+    if (!img) return '';
+    return `
+      <a class="snews-story-card snews-story-card--banner snews-ad-feed-card snews-ad-feed-card--flyer" href="${click}" target="_blank" rel="noopener noreferrer sponsored" aria-label="${label}">
+        <div class="snews-story-banner snews-story-banner--featured">
+          <img class="snews-story-banner-img" src="${img}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="640" height="360"/>
+        </div>
+        <div class="snews-story-card-inner snews-ad-flyer-kicker">
+          <span class="snews-badge snews-badge--sponsored">${label}</span>
+        </div>
+      </a>`;
+  }
+
+  function adSlotHtml() {
+    const ad = nextFeedAd();
+    return ad ? `<div class="snews-ad-slot">${adCardHtml(ad)}</div>` : '';
+  }
+
+  function storyTextBlob(s) {
+    return [s.headline, s.summary, s.interest, s.region, s.publisher].filter(Boolean).join(' ').toLowerCase();
+  }
+
+  function collectStories(edition) {
+    const storiesById = edition.storiesById || {};
+    const seen = new Set();
+    const all = [];
+    const push = (s) => {
+      const id = s?.storyId;
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      all.push(s);
+    };
+    (edition.topStories || []).forEach(push);
+    (edition.headlines || []).forEach(push);
+    Object.values(storiesById).forEach(push);
+    return all;
+  }
+
+  const FEED_RIBBON_DEFS = [
+    {
+      title: 'Entertainment',
+      match: (s) =>
+        s.interest === 'entertainment' ||
+        /entertainment|celebrity|music|film|tv\b|showbiz|tmz/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'Sports',
+      match: (s) =>
+        s.interest === 'sports' ||
+        /sport|rugby|soccer|cricket|football|nba|premier league|psl|springbok/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'Zimbabwe',
+      match: (s) => s.region === 'zw' || /zimbabwe|harare|bulawayo|zim\b/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'South Africa',
+      match: (s) => s.region === 'za' || /south africa|johannesburg|cape town|gauteng|eskom|rand\b|jse/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'Business',
+      match: (s) =>
+        s.interest === 'business' || /business|economy|market|finance|stocks|mining|trade/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'World',
+      match: (s) =>
+        s.region === 'world' ||
+        /international|global|united states|europe|middle east|uk\b/.test(storyTextBlob(s)),
+    },
+    {
+      title: 'Technology',
+      match: (s) => s.interest === 'tech' || /tech|ai\b|startup|software|cyber/.test(storyTextBlob(s)),
+    },
+  ];
+
+  const INFINITE_BATCH_SIZE = 6;
+
+  function ribbonTitleForStory(story, cycle) {
+    for (const def of FEED_RIBBON_DEFS) {
+      if (def.match(story)) return def.title;
+    }
+    const fallback = ['Top stories', 'More headlines', 'Trending now', 'Latest reports'];
+    return fallback[cycle % fallback.length];
+  }
+
+  function initInfiniteFeedState(host, edition) {
+    host.__snewsFeedPool = collectStories(edition);
+    host.__snewsFeedCursor = 0;
+    host.__snewsFeedCycle = 0;
+    host.__snewsLastRibbon = '';
+    host.__snewsFeedLoading = false;
+  }
+
+  function appendInfiniteFeedBatch(host, edition) {
+    const sentinel = host.querySelector('#snewsFeedSentinel');
+    const pool = host.__snewsFeedPool || [];
+    if (!sentinel || !pool.length) return;
+
+    let cursor = host.__snewsFeedCursor || 0;
+    let cycle = host.__snewsFeedCycle || 0;
+    let lastRibbon = host.__snewsLastRibbon || '';
+    let html = '';
+
+    for (let i = 0; i < INFINITE_BATCH_SIZE; i++) {
+      const pos = cursor + i;
+      if (pos > 0 && pos % pool.length === 0) {
+        cycle += 1;
+        html += `<p class="snews-infinite-pass" role="status">More stories — keep scrolling</p>`;
+      }
+      const story = pool[pos % pool.length];
+      const ribbon = ribbonTitleForStory(story, cycle);
+      const showRibbon = pos === 0 || ribbon !== lastRibbon;
+      if (showRibbon) {
+        lastRibbon = ribbon;
+        html += `<h3 class="snews-infinite-ribbon">${escapeHtml(ribbon)}</h3>`;
+      }
+      const featured = pos === 0;
+      html += `<div class="snews-infinite-slot">${storyCard(story, featured ? { featured: true } : {})}</div>`;
+      if ((pos + 1) % 5 === 0) html += adSlotHtml();
+    }
+
+    host.__snewsFeedCursor = cursor + INFINITE_BATCH_SIZE;
+    host.__snewsFeedCycle = cycle;
+    host.__snewsLastRibbon = lastRibbon;
+    sentinel.insertAdjacentHTML('beforebegin', html);
+    bindStoryCards(host, edition.storiesById || {});
+    bindStoryBannerImages(host);
+  }
+
+  function bindInfiniteFeed(host, edition) {
+    if (infiniteObserver) {
+      infiniteObserver.disconnect();
+      infiniteObserver = null;
+    }
+    const sentinel = host.querySelector('#snewsFeedSentinel');
+    if (!sentinel) return;
+    const scroller = host.closest('.snews-body') || host;
+    infiniteObserver = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        if (host.__snewsFeedLoading) return;
+        host.__snewsFeedLoading = true;
+        window.requestAnimationFrame(() => {
+          appendInfiniteFeedBatch(host, edition);
+          host.__snewsFeedLoading = false;
+        });
+      },
+      { root: scroller, rootMargin: '360px 0px' }
+    );
+    infiniteObserver.observe(sentinel);
+  }
+
+  function patchLoaderAd(host) {
+    const loaderAd = loaderAdCandidates()[0];
+    const img = host.querySelector('.snews-ad-card img');
+    const link = host.querySelector('.snews-ad-card');
+    if (!img) return;
+    if (loaderAd?.imageUrl) {
+      img.src = loaderAd.imageUrl;
+      if (loaderAd.title) img.alt = loaderAd.title;
+    }
+    if (link && loaderAd?.clickUrl) {
+      link.href = loaderAd.clickUrl;
+      if (loaderAd.title) link.setAttribute('aria-label', loaderAd.title);
+    }
+  }
+
+  function readFeedRestoreFromSession() {
+    try {
+      const raw = sessionStorage.getItem(FEED_RESTORE_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  function persistFeedRestore(restore) {
+    if (!restore) return;
+    digestFeedRestore = restore;
+    try {
+      sessionStorage.setItem(FEED_RESTORE_KEY, JSON.stringify(restore));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function clearFeedRestoreSession() {
+    digestFeedRestore = null;
+    try {
+      sessionStorage.removeItem(FEED_RESTORE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function scrollToStoryCard(scroller, storyId, scrollTopFallback) {
+    if (!scroller) return false;
+    if (storyId) {
+      const esc =
+        typeof CSS !== 'undefined' && CSS.escape
+          ? CSS.escape(String(storyId))
+          : String(storyId).replace(/"/g, '\\"');
+      const card = scroller.querySelector(`[data-news-story="${esc}"]`);
+      if (card) {
+        const top = Math.max(0, card.offsetTop - 16);
+        scroller.scrollTop = top;
+        return true;
+      }
+    }
+    if (scrollTopFallback != null) {
+      scroller.scrollTop = Math.max(0, Number(scrollTopFallback) || 0);
+      return true;
+    }
+    return false;
+  }
+
+  function restoreDigestScroll(scroller, restore) {
+    if (!scroller || !restore) return;
+    const apply = () => scrollToStoryCard(scroller, restore.storyId, restore.scrollTop);
+    requestAnimationFrame(() => {
+      apply();
+      requestAnimationFrame(apply);
+      setTimeout(apply, 60);
+      setTimeout(apply, 180);
+      setTimeout(apply, 420);
+    });
+  }
+
+  function repopulateFeedToRestore(host, edition, restore) {
+    const target = Math.max(INFINITE_BATCH_SIZE, Number(restore.feedCursor) || INFINITE_BATCH_SIZE);
+    let guard = 0;
+    while ((host.__snewsFeedCursor || 0) < target && guard < 120) {
+      appendInfiniteFeedBatch(host, edition);
+      guard += 1;
+    }
+    const scroller = host.closest('.snews-body') || host;
+    if (restore?.storyId) {
+      let seek = 0;
+      while (seek < 80 && !scroller.querySelector(`[data-news-story="${restore.storyId}"]`)) {
+        appendInfiniteFeedBatch(host, edition);
+        seek += 1;
+      }
+    }
+    host.__snewsFeedCursor = Math.max(host.__snewsFeedCursor || 0, target);
+    host.__snewsFeedCycle = Number(restore.feedCycle) || host.__snewsFeedCycle || 0;
+    host.__snewsLastRibbon = restore.lastRibbon || host.__snewsLastRibbon || '';
+  }
+
+  function bindNewsPopstateOnce() {
+    if (newsPopstateBound) return;
+    newsPopstateBound = true;
+    window.addEventListener('popstate', () => {
+      const host = document.getElementById('snewsHost');
+      if (!host?.classList.contains('snews-host--article')) return;
+      returnToDigestFromArticle();
+    });
+  }
+
+  function returnToDigestFromArticle() {
+    const host = document.getElementById('snewsHost');
+    if (!host || !activeEdition) return;
+    const restore = digestFeedRestore || readFeedRestoreFromSession();
+    clearFeedRestoreSession();
+    try {
+      sessionStorage.removeItem(IN_ARTICLE_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (window.history.state?.snews === 'article') {
+      history.replaceState({ snews: 'digest' }, '');
+    }
+    renderDigest(host, activeProfile, activeEdition, restore ? { restore } : {});
+  }
+
+  function renderDigest(host, profile, edition, options = {}) {
+    const restore = options.restore || readFeedRestoreFromSession();
+    stopNewsLoaderAnim();
     activeEdition = edition;
     activeProfile = profile;
     host.classList.remove('snews-host--article');
     const storiesById = edition.storiesById || {};
-    const top = edition.topStories || [];
-    const headlines = edition.headlines || [];
     const disclaimer =
-      edition.disclaimer || 'Headlines from your selected media houses. Tap for the in-app article.';
-    const pubs = Array.isArray(edition.publishers) ? edition.publishers.filter(Boolean).slice(0, 8) : [];
-    const pubLine = pubs.length
-      ? `<p class="snews-publishers">Today from ${escapeHtml(pubs.join(' · '))}${pubs.length < (edition.publishers?.length || 0) ? ' · …' : ''}</p>`
-      : '';
+      edition.disclaimer || 'Every story is written for you by Sarah — tap to read the full article.';
+
+    if (infiniteObserver) {
+      infiniteObserver.disconnect();
+      infiniteObserver = null;
+    }
+  nextAdIdx = 0;
+    initInfiniteFeedState(host, edition);
 
     host.innerHTML = `
       <header class="snews-hero-card">
         <p class="snews-greet">${escapeHtml(greetingForSlot(edition.slot))}!</p>
-        <h2 class="snews-hero-title">Your Sarah News briefing</h2>
+        <h2 class="snews-hero-title">Sarah’s newsroom</h2>
         <p class="snews-edition">${escapeHtml(editionMeta(edition))}</p>
         <p class="snews-regions">${escapeHtml(regionSummary(profile))}</p>
         <p class="snews-disclaimer">${escapeHtml(disclaimer)}</p>
-        ${pubLine}
       </header>
-      ${top.length ? `<section class="snews-block"><h3 class="snews-block-title">Top stories</h3><div class="snews-story-list">${top.map((s) => storyCard(s, { featured: true })).join('')}</div></section>` : ''}
-      <section class="snews-block">
-        <h3 class="snews-block-title">Headlines</h3>
-        <div class="snews-story-list">${headlines.length ? headlines.map(storyCard).join('') : '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests.</p>'}</div>
-      </section>
+      <div class="snews-feed-stream" id="snewsFeedMount" aria-busy="false"></div>
+      <div id="snewsFeedSentinel" class="snews-feed-sentinel" aria-hidden="true"></div>
       <section class="snews-ask-card">
         <h3 class="snews-block-title">Ask Sarah about the news</h3>
         <div class="snews-quick">
@@ -514,6 +860,18 @@
         <button type="button" class="btn btn-ghost" id="snewsEditSetup">Edit preferences</button>
       </div>`;
 
+    if (!host.__snewsFeedPool?.length) {
+      host.querySelector('#snewsFeedMount').innerHTML =
+        '<p class="snews-empty">No headlines matched your filters right now. Try adding World or more interests, then refresh.</p>';
+    } else if (restore) {
+      repopulateFeedToRestore(host, edition, restore);
+      bindInfiniteFeed(host, edition);
+      const scroller = host.closest('.snews-body') || host.parentElement || host;
+      restoreDigestScroll(scroller, restore);
+    } else {
+      appendInfiniteFeedBatch(host, edition);
+      bindInfiniteFeed(host, edition);
+    }
     bindStoryCards(host, storiesById);
     bindStoryBannerImages(host);
     bindAskButtons(host);
@@ -536,42 +894,31 @@
     });
   }
 
-  async function openStory(storyId, storiesById) {
-    const map = storiesById || activeEdition?.storiesById || {};
-    let story = { ...map[storyId], ...enrichStoryLocally(map[storyId]) };
-    if (!story?.headline) return;
-    const host = document.getElementById('snewsHost');
-    if (!host || !activeEdition) return;
-    const scroller = host.closest('.snews-body') || host.parentElement || host;
-    digestScrollTop = scroller.scrollTop || 0;
-    host.classList.add('snews-host--article');
-    scroller.scrollTop = 0;
-
+  function paintStoryArticle(host, story, map) {
     const hero = story.imageUrl
       ? `<div class="snews-article-hero"><img class="snews-story-banner-img" src="${escapeHtml(story.imageUrl)}" data-fallback="${escapeHtml(story.imageFallback || story.imageUrl || '')}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="640" height="360"/></div>`
       : '<div class="snews-article-hero snews-article-hero--placeholder" aria-hidden="true"></div>';
     const paras = articleParagraphs(story)
       .map((p) => `<p>${escapeHtml(p)}</p>`)
       .join('');
-    const foot =
-      story.sourceNote ||
-      (story.publisher ? `Story taken from ${story.publisher}.` : 'Story compiled by Sarah from verified publisher feeds.');
+    const topic = story.topicLabel || 'Sarah News';
+    const foot = 'Sarah News — original in-app reporting by Sarah. Not legal or financial advice.';
 
     host.innerHTML = `
       <article class="snews-article-page">
         <button type="button" class="snews-article-back" id="snewsArticleBack" aria-label="Back to briefing">← Back to briefing</button>
         ${hero}
         <div class="snews-article-main">
-          <span class="snews-story-meta">${escapeHtml(story.publisher || 'News')}</span>
+          <span class="snews-story-meta">${escapeHtml(topic)}</span>
           <h1 class="snews-article-title">${escapeHtml(story.headline)}</h1>
-          <p class="snews-article-byline">Written for you by Sarah</p>
-          <div class="snews-article-body">${paras}</div>
-          ${renderStoryIntelSections(story)}
+          <p class="snews-article-byline">By Sarah · senior editor</p>
+          <div class="snews-article-body" data-snews-article-body>${paras}</div>
+          <div class="snews-article-intel" data-snews-article-intel>${renderStoryIntelSections(story)}</div>
           <footer class="snews-article-foot">${escapeHtml(foot)}</footer>
           <section class="snews-opinion-card" aria-labelledby="snewsOpinionHeading">
-            <h3 id="snewsOpinionHeading">Sarah's take</h3>
-            <p class="snews-opinion-lead">Ask Sarah for her opinion on this story — she answers here, without sending you to another site.</p>
-            <button type="button" class="btn btn-primary" id="snewsAskOpinion">Ask Sarah for her opinion</button>
+            <h3 id="snewsOpinionHeading">Take this story further</h3>
+            <p class="snews-opinion-lead">Ask Sarah follow-up questions in My Sarah — angles for SA &amp; Zimbabwe, what to watch next, or how it affects you.</p>
+            <button type="button" class="btn btn-primary" id="snewsAskOpinion">Discuss with Sarah</button>
             <div class="snews-opinion-reply hidden" id="snewsOpinionReply" role="status"></div>
           </section>
         </div>
@@ -579,13 +926,64 @@
 
     bindStoryBannerImages(host);
     bindStoryCards(host, activeEdition?.storiesById || map);
+  }
+
+  async function openStory(storyId, storiesById) {
+    const map = storiesById || activeEdition?.storiesById || {};
+    let story = { ...map[storyId], ...enrichStoryLocally(map[storyId]) };
+    if (!story?.headline) return;
+
+    const host = document.getElementById('snewsHost');
+    if (!host || !activeEdition) return;
+    const scroller = host.closest('.snews-body') || host.parentElement || host;
+    digestScrollTop = scroller.scrollTop || 0;
+    persistFeedRestore({
+      scrollTop: digestScrollTop,
+      feedCursor: host.__snewsFeedCursor || INFINITE_BATCH_SIZE,
+      feedCycle: host.__snewsFeedCycle || 0,
+      lastRibbon: host.__snewsLastRibbon || '',
+      storyId: String(storyId || ''),
+    });
+    try {
+      sessionStorage.setItem(IN_ARTICLE_KEY, String(storyId || ''));
+    } catch {
+      /* ignore */
+    }
+    bindNewsPopstateOnce();
+    try {
+      history.pushState({ snews: 'article', storyId: String(storyId || '') }, '');
+    } catch {
+      /* ignore */
+    }
+    host.classList.add('snews-host--article');
+    scroller.scrollTop = 0;
+
+    paintStoryArticle(host, story, map);
+
+  if (global.SarahLive?.fetchSarahNewsStory) {
+      const slot = activeEdition?.slot || '';
+      void global.SarahLive.fetchSarahNewsStory(storyId, slot).then((remote) => {
+        if (!remote?.story || !host.isConnected) return;
+        const merged = mergeRemoteStory(story, remote.story);
+        story = merged;
+        const bodyEl = host.querySelector('[data-snews-article-body]');
+        const intelEl = host.querySelector('[data-snews-article-intel]');
+        if (bodyEl) {
+          bodyEl.innerHTML = articleParagraphs(merged)
+            .map((p) => `<p>${escapeHtml(p)}</p>`)
+            .join('');
+        }
+        if (intelEl) intelEl.innerHTML = renderStoryIntelSections(merged);
+        bindStoryCards(host, activeEdition?.storiesById || map);
+      });
+    }
 
     host.querySelector('#snewsArticleBack')?.addEventListener('click', () => {
-      renderDigest(host, activeProfile, activeEdition);
-      const scrollBack = host.closest('.snews-body') || host.parentElement || host;
-      requestAnimationFrame(() => {
-        scrollBack.scrollTop = digestScrollTop;
-      });
+      if (window.history.state?.snews === 'article') {
+        history.back();
+        return;
+      }
+      returnToDigestFromArticle();
     });
 
     host.querySelector('#snewsAskOpinion')?.addEventListener('click', async () => {
@@ -602,10 +1000,9 @@
       replyEl.classList.add('snews-opinion-loading');
       replyEl.textContent = 'Sarah is thinking…';
       const prompt = [
-        'Give a clear, balanced personal opinion on this news story for a Sarah News reader.',
-        'Stay factual, note uncertainty, and avoid telling them to open external websites.',
+        'Continue the conversation as Sarah, senior editor. Build on your in-app article — context, what may happen next, and relevance for Southern Africa readers.',
+        'Stay factual; do not name original outlets or send the reader to external sites.',
         `Headline: ${story.headline}`,
-        `Publisher feed: ${story.publisher || 'unknown'}`,
         `Article: ${articleParagraphs(story).join(' ')}`,
       ].join('\n\n');
       try {
@@ -623,7 +1020,17 @@
           reply = 'I added this to your My Sarah chat — open My Sarah to continue the thread.';
         }
         replyEl.classList.remove('snews-opinion-loading');
-        replyEl.textContent = reply;
+        const fmt = global.SARAH_THREAD_FORMAT;
+        if (fmt?.renderAssistantContent) {
+          replyEl.classList.add('thread-prose', 'thread-prose--rich', 'thread-prose--personal', 'snews-opinion-rich');
+          replyEl.innerHTML = fmt.renderAssistantContent({ markdown: reply });
+        } else if (fmt?.formatAssistantMarkdown) {
+          replyEl.classList.add('thread-prose', 'thread-prose--rich', 'thread-prose--personal', 'snews-opinion-rich');
+          replyEl.innerHTML = fmt.formatAssistantMarkdown(reply);
+        } else {
+          replyEl.textContent = reply;
+        }
+        btn.disabled = false;
       } catch (err) {
         replyEl.classList.remove('snews-opinion-loading');
         replyEl.textContent = err?.message || 'Could not reach Sarah right now.';
@@ -636,26 +1043,77 @@
     /* legacy overlay unused — in-app article reader (SN-02) */
   }
 
-  function renderLoading(host, message) {
-    const msg = message || 'Loading your briefing';
-    host.innerHTML = `
+  function stopNewsLoaderAnim() {
+    if (newsLoaderTimer) {
+      clearInterval(newsLoaderTimer);
+      newsLoaderTimer = null;
+    }
+  }
+
+  function paintNewsLoaderSteps(host, activeIndex) {
+    const steps = host?.querySelectorAll?.('.snews-load-step');
+    if (!steps?.length) return;
+    steps.forEach((el, i) => {
+      el.classList.toggle('is-active', i === activeIndex);
+      el.classList.toggle('is-done', i < activeIndex);
+    });
+  }
+
+  function startNewsLoaderAnim(host) {
+    stopNewsLoaderAnim();
+    newsLoaderStep = 0;
+    paintNewsLoaderSteps(host, 0);
+    newsLoaderTimer = setInterval(() => {
+      newsLoaderStep = (newsLoaderStep + 1) % NEWS_LOADER_STEPS.length;
+      paintNewsLoaderSteps(host, newsLoaderStep);
+    }, 1600);
+  }
+
+  function newsLoaderHtml(title) {
+  const steps = NEWS_LOADER_STEPS.map(
+    (label, i) =>
+      `<li class="snews-load-step ${i === 0 ? 'is-active' : ''}"><span class="snews-load-step-dot" aria-hidden="true"></span>${escapeHtml(label)}</li>`
+  ).join('');
+    return `
+      <div class="snews-loading-wrap">
       <div class="snews-loading" role="status" aria-live="polite">
-        <div class="snews-loading-visual" aria-hidden="true">
-          <div class="snews-loading-ring"></div>
-          <div class="snews-loading-dots"><span></span><span></span><span></span></div>
+        <div class="snews-loading-card">
+          <div class="snews-loading-visual" aria-hidden="true">
+            <div class="snews-loading-ring"></div>
+            <div class="snews-loading-ring snews-loading-ring--pulse"></div>
+            <img class="snews-loading-avatar sarah-brand-img" src="assets/sarah-avatar.svg" alt="" width="40" height="40" />
+          </div>
+          <p class="snews-loading-title">${escapeHtml(title || 'Preparing Sarah News…')}</p>
+          <p class="snews-loading-sub">Sarah researches today’s stories and writes your edition in her own voice.</p>
+          <ol class="snews-load-steps" aria-label="Loading stages">${steps}</ol>
         </div>
-        <p class="snews-loading-title">${escapeHtml(msg)}</p>
-        <p class="snews-loading-sub">Sarah is reading your publisher feeds</p>
+      </div>
+      <aside class="snews-ad-rail" aria-label="Sponsored">
+        <p class="snews-ad-kicker">Sponsored</p>
+        <a class="snews-ad-card" href="https://www.facebook.com" target="_blank" rel="noopener noreferrer sponsored">
+          <img src="assets/ads/rostec-ohs-2027.jfif" alt="Rostec Technical FET College Rustenburg — Occupational Health and Safety NQF L5. 2027 registrations open." loading="lazy" decoding="async" />
+        </a>
+      </aside>
       </div>`;
   }
 
+  function renderLoading(host, message) {
+    stopNewsLoaderAnim();
+    const title = message || 'Preparing Sarah News…';
+    host.innerHTML = newsLoaderHtml(title);
+    const wrap = host.querySelector('.snews-loading-wrap') || host;
+    startNewsLoaderAnim(wrap);
+    patchLoaderAd(host);
+  }
+
   async function loadDigest(host, profile, opts = {}) {
+    await prefetchAds();
     const refresh = Boolean(opts.refresh);
     const cached = !refresh ? loadEditionCache(profile) : null;
     if (cached && !opts.skipCachePaint) {
       renderDigest(host, profile, cached);
     } else if (!opts.silentUpdate) {
-      renderLoading(host, cached ? 'Updating your briefing…' : 'Sarah is reading publisher feeds…');
+      renderLoading(host, cached ? 'Updating Sarah’s edition…' : 'Sarah is writing your news…');
     }
     if (isLive()) {
       const res = await global.SarahLive.fetchSarahNewsEdition(slotForNow(), { refresh });
@@ -701,6 +1159,8 @@
     const host = document.getElementById('snewsHost');
     if (!host) return;
     bindStoryOverlayOnce();
+    bindNewsPopstateOnce();
+    void prefetchAds();
     const profile = await resolveProfile();
     if (!profile?.regions?.length) {
       renderLoading(host);
@@ -708,8 +1168,21 @@
       return;
     }
     const cached = loadEditionCache(profile);
+    let inArticleId = null;
+    try {
+      inArticleId = sessionStorage.getItem(IN_ARTICLE_KEY);
+    } catch {
+      inArticleId = null;
+    }
+    const restore = readFeedRestoreFromSession();
     if (cached) {
-      renderDigest(host, profile, cached);
+      activeEdition = cached;
+      activeProfile = profile;
+      if (inArticleId && cached.storiesById?.[inArticleId]) {
+        void openStory(inArticleId, cached.storiesById);
+      } else {
+        renderDigest(host, profile, cached, restore ? { restore } : {});
+      }
       await loadDigest(host, profile, { skipCachePaint: true, silentUpdate: true });
       return;
     }

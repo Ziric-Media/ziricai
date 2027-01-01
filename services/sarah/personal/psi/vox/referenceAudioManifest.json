@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "VOX-04 — native-speaker reference clips for benchmarking and future custom voices. Add MP3s under users/assets/vox/reference/ with matching filenames.",
+  "entries": [
+    { "written": "Tatenda", "file": "tatenda.mp3", "status": "pending_recording", "dialect": "sn-ZW" },
+    { "written": "Mavetera", "file": "mavetera.mp3", "status": "pending_recording", "dialect": "sn-ZW" },
+    { "written": "Mangwanani", "file": "mangwanani.mp3", "status": "pending_recording", "dialect": "sn-ZW" },
+    { "written": "Mhoroi", "file": "mhoroi.mp3", "status": "pending_recording", "dialect": "sn-ZW" },
+    { "written": "Harare", "file": "harare.mp3", "status": "pending_recording", "dialect": "sn-ZW" }
+  ]
+}

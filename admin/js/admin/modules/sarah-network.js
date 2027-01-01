@@ -5,6 +5,8 @@
  * Sarah Network role such as Verification Officer / Search Admin).
  */
 import { escapeHtml, formatDate, formatNumber, pageHeader, showToast, statusBadge } from '../ui.js';
+import { state } from '../state.js';
+import { isSuperAdminRole } from '../../auth.js';
 import {
   changeNetworkEntityStatus,
   decideNetworkModeration,
@@ -12,6 +14,7 @@ import {
   downloadNetworkEvidenceFile,
   fetchNetworkEntities,
   fetchNetworkEntity,
+  grantNetworkEntityVerification,
   fetchNetworkModeration,
   fetchNetworkRoles,
   fetchNetworkSearchConfig,
@@ -24,13 +27,44 @@ import {
 } from '../api.js';
 
 const TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'entities', label: 'Entities' },
-  { id: 'verification', label: 'Verification queue' },
-  { id: 'moderation', label: 'Moderation' },
-  { id: 'search', label: 'Search' },
-  { id: 'access', label: 'Access' },
+  { id: 'overview', label: 'Overview', icon: 'fa-chart-pie', perm: 'network.stats.read' },
+  { id: 'entities', label: 'Entities', icon: 'fa-building', perm: 'network.entities.read' },
+  { id: 'verification', label: 'Verification queue', icon: 'fa-certificate', perm: 'network.verification.read' },
+  { id: 'moderation', label: 'Moderation', icon: 'fa-flag', perm: 'network.moderation.read' },
+  { id: 'search', label: 'Search', icon: 'fa-magnifying-glass', perm: 'network.search.read' },
+  { id: 'access', label: 'Access', icon: 'fa-user-shield', perm: 'network.roles.admin', superOnly: true },
 ];
+
+const VERIFICATION_CHECK_OPTIONS = [
+  'registration_number_matches_registry',
+  'legal_name_matches_registry',
+  'ownership_confirmed',
+  'address_confirmed',
+  'operator_attestation',
+];
+
+let drawerSnId = null;
+let drawerEscapeBound = false;
+/** @type {HTMLElement|null} */
+let snetHost = null;
+
+function mcPermSet() {
+  if (isSuperAdminRole(state.profile?.role)) return null;
+  return new Set(state.platformPermissions || state.profile?.platformPermissions || []);
+}
+
+function canMc(perm) {
+  const set = mcPermSet();
+  if (set === null) return true;
+  return set.has(perm);
+}
+
+function visibleTabs() {
+  return TABS.filter((t) => {
+    if (t.superOnly && mcPermSet() !== null) return false;
+    return canMc(t.perm);
+  });
+}
 
 let activeTab = 'overview';
 let entityFilters = { q: '', status: '' };
@@ -39,7 +73,9 @@ let moderationFilter = 'open';
 
 function errText(res) {
   const e = res?.error;
-  return typeof e === 'object' && e ? e.message || e.code || 'Request failed' : e || 'Request failed';
+  if (typeof e === 'object' && e) return e.message || e.code || 'Request failed';
+  if (typeof e === 'string') return e;
+  return 'Request failed';
 }
 
 function body(res) {
@@ -53,10 +89,218 @@ function kpi(label, value, note = '') {
 }
 
 function tabsMarkup() {
-  return `<div class="segment-group" style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;">${TABS.map(
-    (t) =>
-      `<button type="button" class="segment ${t.id === activeTab ? 'active' : ''}" data-snet-tab="${t.id}">${escapeHtml(t.label)}</button>`
-  ).join('')}</div>`;
+  const tabs = visibleTabs();
+  if (!tabs.some((t) => t.id === activeTab) && tabs[0]) activeTab = tabs[0].id;
+  return `<nav class="snet-tabs mc-tabs segmented-control" role="tablist" aria-label="Sarah Network">${tabs
+    .map(
+      (t) =>
+        `<button type="button" role="tab" aria-selected="${t.id === activeTab ? 'true' : 'false'}" class="segment snet-tab ${t.id === activeTab ? 'active' : ''}" data-snet-tab="${t.id}">
+          ${t.icon ? `<i class="fa-solid ${t.icon}" aria-hidden="true"></i>` : ''}<span>${escapeHtml(t.label)}</span>
+        </button>`
+    )
+    .join('')}</nav>`;
+}
+
+function verifiedBlueBadgeHtml() {
+  return `<span class="snet-verified-badge" title="Verified on Sarah Network"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Verified</span>`;
+}
+
+function drawerShellHtml() {
+  return `<aside id="snetEntityDrawer" class="snet-entity-drawer" aria-hidden="true" hidden>
+    <div class="snet-entity-drawer-backdrop" data-snet-drawer-close tabindex="-1"></div>
+    <div class="snet-entity-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="snetDrawerTitle">
+      <header class="snet-entity-drawer-head">
+        <div>
+          <h3 id="snetDrawerTitle">Entity</h3>
+          <p id="snetDrawerSub" class="panel-hint"></p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm snet-entity-drawer-close" data-snet-drawer-close aria-label="Close">×</button>
+      </header>
+      <div id="snetDrawerBody" class="snet-entity-drawer-body"><div class="panel-hint">Loading…</div></div>
+    </div>
+  </aside>`;
+}
+
+function closeEntityDrawer() {
+  drawerSnId = null;
+  const el = document.getElementById('snetEntityDrawer');
+  if (!el) return;
+  el.hidden = true;
+  el.setAttribute('aria-hidden', 'true');
+  el.classList.remove('open');
+}
+
+function findDecidableCase(cases = []) {
+  const open = new Set(['submitted', 'under_review', 'info_requested']);
+  return cases.find((c) => open.has(c.status)) || null;
+}
+
+async function promptGrantVerificationModal(caseId = '') {
+  const detail = caseId ? await fetchNetworkVerificationCase(caseId) : { data: null };
+  const evidence = detail?.error ? null : body(detail)?.case?.evidenceRefs || [];
+  return openDecisionModal({
+    title: 'Grant blue verification badge',
+    lead: 'Consumers see the verified badge on Discover and Status. Confirm what you checked — this is audited and saved to the database.',
+    confirmLabel: 'Verify now',
+    noteLabel: 'Approval note (audited, min 3 characters)',
+    minNote: 3,
+    evidence,
+    caseId,
+    checks: VERIFICATION_CHECK_OPTIONS,
+    defaultCheckedChecks: ['operator_attestation', 'ownership_confirmed'],
+  });
+}
+
+async function grantBlueBadgeForEntity(snId, displayName, caseId = '') {
+  const modal = await promptGrantVerificationModal(caseId || undefined);
+  if (!modal) return false;
+  const res = await grantNetworkEntityVerification(snId, { note: modal.note, checks: modal.checks });
+  if (res.error) {
+    showToast(errText(res), 'error');
+    return false;
+  }
+  const payload = body(res);
+  const name = payload?.displayName || displayName || 'Entity';
+  if (payload?.alreadyVerified) {
+    showToast(`${name} was already verified`, 'success');
+  } else {
+    showToast(`${name} verified — blue badge is live on Discover`, 'success');
+  }
+  return payload?.verification === 'verified' || payload?.alreadyVerified;
+}
+
+async function openEntityDrawer(snId) {
+  const drawer = document.getElementById('snetEntityDrawer');
+  const bodyEl = document.getElementById('snetDrawerBody');
+  const titleEl = document.getElementById('snetDrawerTitle');
+  const subEl = document.getElementById('snetDrawerSub');
+  if (!drawer || !bodyEl) return;
+  drawerSnId = snId;
+  drawer.hidden = false;
+  drawer.setAttribute('aria-hidden', 'false');
+  drawer.classList.add('open');
+  bodyEl.innerHTML = '<div class="panel-hint">Loading entity…</div>';
+  const res = await fetchNetworkEntity(snId);
+  if (res.error) {
+    bodyEl.innerHTML = errorBlock(errText(res));
+    return;
+  }
+  const d = body(res);
+  const ent = d.entity;
+  titleEl.textContent = ent.displayName || snId;
+  subEl.textContent = `${ent.snId} · ${ent.companyId || 'no tenant'}`;
+  const isVerified = ent.verification === 'verified';
+  const openCase = findDecidableCase(d.verificationCases || []);
+  const canVerify = canMc('network.verification.decide') && !isVerified;
+  const canSuspend = canMc('network.entities.write');
+
+  bodyEl.innerHTML = `
+    <div class="snet-drawer-section snet-drawer-section--summary">
+      <div class="snet-drawer-kpi-value">${isVerified ? verifiedBlueBadgeHtml() : verificationBadge(ent.verification)}</div>
+      <div class="snet-drawer-kpis">
+        <div class="snet-drawer-kpi">
+          <span class="label">Status</span>
+          <div class="snet-drawer-kpi-value">${statusBadge(ent.status === 'listed' ? 'active' : ent.status)}</div>
+        </div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Discover</span>
+          <div class="snet-drawer-kpi-value">${ent.listed ? 'Listed' : 'Not listed'} · ${escapeHtml(ent.discoverability)}</div>
+        </div>
+        <div class="snet-drawer-kpi">
+          <span class="label">Agent</span>
+          <div class="snet-drawer-kpi-value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'None')}</div>
+        </div>
+      </div>
+    </div>
+    ${
+      canVerify
+        ? `<div class="snet-drawer-section snet-drawer-section--trust">
+        <h4>Trust</h4>
+        <p class="snet-drawer-hint">Grant the blue verified badge after you confirm identity or registration details.</p>
+        <div class="snet-drawer-action-row">
+          <button type="button" class="btn btn-primary btn-sm" data-snet-grant-badge data-sn-id="${escapeHtml(snId)}" data-case-id="${escapeHtml(openCase?.caseId || '')}">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Grant blue badge
+          </button>
+        </div>
+        <p class="snet-drawer-footnote">${
+          openCase
+            ? `Open case <code>${escapeHtml(openCase.caseId)}</code> (${escapeHtml(openCase.status.replace(/_/g, ' '))}).`
+            : 'No open case yet — Grant badge will open an officer case automatically.'
+        }</p>
+      </div>`
+        : isVerified
+          ? `<div class="snet-drawer-section"><p class="snet-drawer-hint">This entity already has the verified badge on Sarah Discover.</p></div>`
+          : ''
+    }
+    ${
+      canSuspend
+        ? `<div class="snet-drawer-section snet-drawer-section--status">
+        <h4>Entity status</h4>
+        <button type="button" class="btn ${ent.status === 'suspended' ? 'btn-primary' : 'btn-danger'} btn-sm" data-snet-drawer-status="${ent.status === 'suspended' ? 'reinstate' : 'suspend'}" data-sn-id="${escapeHtml(snId)}">
+          ${ent.status === 'suspended' ? 'Reinstate entity' : 'Suspend entity'}
+        </button>
+      </div>`
+        : ''
+    }
+    <div class="snet-drawer-section">
+      <h4>Verification history</h4>
+      ${
+        d.verificationCases?.length
+          ? `<ul class="snet-drawer-list">${d.verificationCases
+              .map(
+                (c) =>
+                  `<li><strong>${escapeHtml(c.status.replace(/_/g, ' '))}</strong> · ${escapeHtml(c.caseId)}<span class="panel-hint">${escapeHtml(formatDate(c.submittedAt))}</span></li>`
+              )
+              .join('')}</ul>`
+          : '<p class="panel-hint">No verification cases.</p>'
+      }
+    </div>
+    <div class="snet-drawer-section">
+      <h4>Audit trail</h4>
+      <div class="snet-drawer-audit">
+        ${
+          d.audit?.length
+            ? d.audit
+                .map(
+                  (a) =>
+                    `<div class="snet-drawer-audit-row"><span class="label">${escapeHtml(new Date(a.at).toLocaleString())} · ${escapeHtml(a.actor)}</span><span class="value">${escapeHtml(a.action)}${
+                      a.detail?.reason ? ` — ${escapeHtml(a.detail.reason)}` : a.detail?.note ? ` — ${escapeHtml(a.detail.note)}` : ''
+                    }</span></div>`
+                )
+                .join('')
+            : '<p class="panel-hint">No administrative actions recorded.</p>'
+        }
+      </div>
+    </div>`;
+
+  bodyEl.querySelector('[data-snet-grant-badge]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const ok = await grantBlueBadgeForEntity(snId, ent.displayName, openCase?.caseId || '');
+    btn.disabled = false;
+    if (ok) {
+      await openEntityDrawer(snId);
+      if (snetHost && activeTab === 'entities') await paint(snetHost);
+    }
+  });
+
+  bodyEl.querySelector('[data-snet-drawer-status]')?.addEventListener('click', async (e) => {
+    const action = e.currentTarget.dataset.snetDrawerStatus;
+    const result = await openDecisionModal({
+      title: action === 'suspend' ? 'Suspend entity' : 'Reinstate entity',
+      lead: action === 'suspend' ? 'Removed from Discover and search immediately.' : 'Eligible for Discover again when listed.',
+      noteLabel: 'Reason (audited, min 5 characters)',
+      minNote: 5,
+      confirmLabel: action === 'suspend' ? 'Suspend' : 'Reinstate',
+      danger: action === 'suspend',
+    });
+    if (!result) return;
+    const st = await changeNetworkEntityStatus(snId, { action, reason: result.note });
+    if (st.error) return showToast(errText(st), 'error');
+    showToast(action === 'suspend' ? 'Entity suspended' : 'Entity reinstated', 'success');
+    await openEntityDrawer(snId);
+    if (snetHost && activeTab === 'entities') await paint(snetHost);
+  });
 }
 
 function verificationBadge(state) {
@@ -94,7 +338,7 @@ function evidenceItemHtml(ev, caseId = '') {
  * Small accessible form modal for audited decisions.
  * Resolves `{ note, checks }` on confirm or `null` when cancelled.
  * @param {{ title: string, lead?: string, noteLabel?: string, noteRequired?: boolean, minNote?: number,
- *           checks?: string[]|null, evidence?: object[]|null, confirmLabel?: string, danger?: boolean }} opts
+ *           checks?: string[]|null, defaultCheckedChecks?: string[], evidence?: object[]|null, confirmLabel?: string, danger?: boolean }} opts
  */
 function openDecisionModal({
   title,
@@ -103,41 +347,48 @@ function openDecisionModal({
   noteRequired = true,
   minNote = 1,
   checks = null,
+  defaultCheckedChecks = [],
   evidence = null,
   caseId = '',
   confirmLabel = 'Confirm',
   danger = false,
 }) {
+  const checkedSet = new Set(defaultCheckedChecks || []);
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay open';
     overlay.setAttribute('data-snet-modal', '');
     const checksHtml = checks
-      ? `<div class="form-group"><label>Checks performed (at least one to verify)</label>${checks
+      ? `<div class="form-group snet-modal-checks">
+        <label class="snet-modal-field-label">Checks performed (select at least one)</label>
+        <div class="snet-modal-checklist">${checks
           .map(
             (c) =>
-              `<label style="display:block;font-weight:400;"><input type="checkbox" name="snetCheck" value="${escapeHtml(c)}"> ${escapeHtml(c.replace(/_/g, ' '))}</label>`
+              `<label class="snet-modal-check"><input type="checkbox" name="snetCheck" value="${escapeHtml(c)}"${
+                checkedSet.has(c) ? ' checked' : ''
+              }><span>${escapeHtml(c.replace(/_/g, ' '))}</span></label>`
           )
-          .join('')}</div>`
+          .join('')}</div></div>`
       : '';
     const evidenceHtml = Array.isArray(evidence)
-      ? `<div class="form-group"><label>Evidence references (${formatNumber(evidence.length)})</label>${
+      ? `<div class="form-group snet-modal-evidence">
+        <label class="snet-modal-field-label">Evidence references (${formatNumber(evidence.length)})</label>${
           evidence.length
-            ? `<ul>${evidence.map((ev) => evidenceItemHtml(ev, caseId)).join('')}</ul>`
-            : '<div class="panel-hint">None attached. You can ask the business for more with “Request info”.</div>'
+            ? `<ul class="snet-modal-evidence-list">${evidence.map((ev) => evidenceItemHtml(ev, caseId)).join('')}</ul>`
+            : '<p class="snet-modal-muted">None attached. You can ask the business for more with “Request info”.</p>'
         }</div>`
       : '';
     overlay.innerHTML = `
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="snetModalTitle">
+      <div class="modal-card snet-decision-modal" role="dialog" aria-modal="true" aria-labelledby="snetModalTitle">
         <h3 id="snetModalTitle">${escapeHtml(title)}</h3>
-        ${lead ? `<div class="panel-hint" style="margin-bottom:12px;">${escapeHtml(lead)}</div>` : ''}
+        ${lead ? `<p class="snet-modal-lead">${escapeHtml(lead)}</p>` : ''}
         ${evidenceHtml}
         ${checksHtml}
         <div class="form-group">
-          <label for="snetModalNote">${escapeHtml(noteLabel)}${noteRequired ? '' : ' (optional)'}</label>
-          <textarea id="snetModalNote" rows="3" maxlength="1000"></textarea>
+          <label class="snet-modal-field-label" for="snetModalNote">${escapeHtml(noteLabel)}${noteRequired ? '' : ' (optional)'}</label>
+          <textarea id="snetModalNote" class="snet-modal-textarea" rows="4" maxlength="1000" placeholder="Brief note for the audit log…"></textarea>
         </div>
-        <div class="panel-hint" id="snetModalError" role="alert" style="color:var(--danger);min-height:1.2em;"></div>
+        <p class="snet-modal-error" id="snetModalError" role="alert"></p>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary btn-sm" data-snet-modal-cancel>Cancel</button>
           <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'} btn-sm" data-snet-modal-confirm>${escapeHtml(confirmLabel)}</button>
@@ -228,18 +479,22 @@ async function entitiesHtml() {
   const rows = entities
     .map(
       (e) => `
-      <tr>
-        <td><strong>${escapeHtml(e.displayName)}</strong><span class="panel-hint">${escapeHtml(e.snId)}</span></td>
+      <tr class="snet-entity-row" data-snet-open="${escapeHtml(e.snId)}" tabindex="0" role="button">
+        <td><strong>${escapeHtml(e.displayName)}</strong><span class="panel-hint">${escapeHtml(e.snId)}</span>${e.verification === 'verified' ? ` ${verifiedBlueBadgeHtml()}` : ''}</td>
         <td>${statusBadge(e.status === 'listed' ? 'active' : e.status)}${e.statusReason ? `<span class="panel-hint">${escapeHtml(e.statusReason)}</span>` : ''}</td>
         <td>${e.listed ? 'Yes' : 'No'}<span class="panel-hint">${escapeHtml(e.discoverability)}</span></td>
         <td>${verificationBadge(e.verification)}</td>
         <td>${escapeHtml(e.companyId || '—')}</td>
         <td>${
           e.status === 'suspended'
-            ? `<button type="button" class="btn btn-secondary btn-sm" data-snet-status="reinstate" data-sn-id="${escapeHtml(e.snId)}">Reinstate</button>`
-            : `<button type="button" class="btn btn-secondary btn-sm" data-snet-status="suspend" data-sn-id="${escapeHtml(e.snId)}">Suspend</button>`
+            ? canMc('network.entities.write')
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-snet-status="reinstate" data-sn-id="${escapeHtml(e.snId)}">Reinstate</button>`
+              : ''
+            : canMc('network.entities.write')
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-snet-status="suspend" data-sn-id="${escapeHtml(e.snId)}">Suspend</button>`
+              : ''
         }
-        <button type="button" class="btn btn-link btn-sm" data-snet-detail="${escapeHtml(e.snId)}">Audit</button></td>
+        <button type="button" class="btn btn-link btn-sm" data-snet-detail="${escapeHtml(e.snId)}">View</button></td>
       </tr>`
     )
     .join('');
@@ -258,8 +513,7 @@ async function entitiesHtml() {
         <tbody>${rows || '<tr><td colspan="6" class="panel-hint">No entities match.</td></tr>'}</tbody>
       </table>
       <div class="table-footer"><div class="info">${formatNumber(entities.length)} of ${formatNumber(total)} shown</div></div>
-    </div>
-    <div id="snetEntityDetail"></div>`;
+    </div>`;
 }
 
 /* ---------- Verification queue ---------- */
@@ -275,7 +529,8 @@ async function verificationHtml() {
       if (c.status === 'submitted' || c.status === 'under_review' || c.status === 'info_requested') {
         actions.push(['verify', 'Approve'], ['reject', 'Reject']);
       }
-      if (c.status === 'under_review' || c.status === 'verified') actions.push(['restrict', 'Restrict']);
+      if (canMc('network.verification.restrict') && (c.status === 'under_review' || c.status === 'verified'))
+        actions.push(['restrict', 'Restrict']);
       return `
       <tr>
         <td><strong>${escapeHtml(c.evidence?.legalName || c.companyId)}</strong><span class="panel-hint">${escapeHtml(c.snId)}</span></td>
@@ -317,7 +572,11 @@ async function moderationHtml() {
     .map((c) => {
       const actions = [];
       if (c.status === 'open') actions.push(['start_review', 'Start review']);
-      if (c.status === 'open' || c.status === 'reviewing') actions.push(['dismiss', 'Dismiss'], ['suspend_entity', 'Suspend entity']);
+      if (canMc('network.moderation.decide')) {
+        if (c.status === 'open' || c.status === 'reviewing') actions.push(['dismiss', 'Dismiss']);
+        if (canMc('network.entities.write') && (c.status === 'open' || c.status === 'reviewing'))
+          actions.push(['suspend_entity', 'Suspend entity']);
+      }
       return `
       <tr>
         <td><strong>${escapeHtml(String(c.reason || '').replace(/_/g, ' '))}</strong>${
@@ -404,17 +663,25 @@ async function searchHtml() {
     <div class="profile-card">
       <h4>Discover categories ${o.categories ? '<span class="status-badge pending">customised</span>' : '<span class="status-badge active">defaults</span>'}</h4>
       <div class="panel-hint">One per line: <code>id | Label | keyword, keyword</code>. Keywords map a business to the category by its name, tags and description. Up to ${formatNumber(l.maxCategories || 24)} categories.</div>
-      <textarea id="snetCategoriesText" rows="12" spellcheck="false" style="width:100%;font-family:monospace;margin-top:8px;">${escapeHtml(categoriesToText(c.categories))}</textarea>
-      <div class="modal-actions" style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" data-snet-search-save="categories">Save categories</button></div>
+      <textarea id="snetCategoriesText" rows="12" spellcheck="false" style="width:100%;font-family:monospace;margin-top:8px;" ${canMc('network.search.admin') ? '' : 'readonly'}>${escapeHtml(categoriesToText(c.categories))}</textarea>
+      ${
+        canMc('network.search.admin')
+          ? '<div class="modal-actions" style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" data-snet-search-save="categories">Save categories</button></div>'
+          : '<div class="panel-hint">Read-only — Search Admin role required to edit.</div>'
+      }
     </div>
     <div class="profile-card" style="margin-top:16px;">
       <h4>Search synonyms ${o.synonyms ? '<span class="status-badge pending">customised</span>' : '<span class="status-badge active">defaults</span>'}</h4>
       <div class="panel-hint">One per line: <code>term: related, related</code>. A search for the term also matches the related words. Up to ${formatNumber(l.maxSynonymTerms || 200)} terms.</div>
-      <textarea id="snetSynonymsText" rows="12" spellcheck="false" style="width:100%;font-family:monospace;margin-top:8px;">${escapeHtml(synonymsToText(c.synonyms))}</textarea>
-      <div class="modal-actions" style="margin-top:8px;">
+      <textarea id="snetSynonymsText" rows="12" spellcheck="false" style="width:100%;font-family:monospace;margin-top:8px;" ${canMc('network.search.admin') ? '' : 'readonly'}>${escapeHtml(synonymsToText(c.synonyms))}</textarea>
+      ${
+        canMc('network.search.admin')
+          ? `<div class="modal-actions" style="margin-top:8px;">
         <button type="button" class="btn btn-secondary btn-sm" data-snet-search-reset>Reset all to defaults</button>
         <button type="button" class="btn btn-primary btn-sm" data-snet-search-save="synonyms">Save synonyms</button>
-      </div>
+      </div>`
+          : ''
+      }
     </div>
     <div class="panel-hint" id="snetSearchStatus" role="status" style="margin-top:8px;">${
       c.updatedAt ? `Last changed ${escapeHtml(new Date(c.updatedAt).toLocaleString())} by ${escapeHtml(c.updatedBy || 'unknown')} (v${escapeHtml(String(c.version || 0))}).` : 'Using shipped defaults.'
@@ -495,7 +762,11 @@ function bind(container) {
   container.querySelectorAll('[data-snet-tab]').forEach((btn) => {
     btn.onclick = () => {
       activeTab = btn.dataset.snetTab;
-      container.querySelectorAll('[data-snet-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+      container.querySelectorAll('[data-snet-tab]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+      });
+      closeEntityDrawer();
       paint(container);
     };
   });
@@ -651,29 +922,29 @@ function bind(container) {
     };
   });
 
+  const openRow = (snId) => {
+    if (snId) openEntityDrawer(snId);
+  };
   container.querySelectorAll('[data-snet-detail]').forEach((btn) => {
-    btn.onclick = async () => {
-      const target = container.querySelector('#snetEntityDetail');
-      const res = await fetchNetworkEntity(btn.dataset.snetDetail);
-      if (res.error) return showToast(errText(res), 'error');
-      const d = body(res);
-      target.innerHTML = `
-        <div class="profile-card" style="margin-top:16px;">
-          <h4>${escapeHtml(d.entity.displayName)} — audit trail</h4>
-          <div class="info-row"><span class="label">Agent</span><span class="value">${escapeHtml(d.agent ? `${d.agent.agentSnId} (${d.agent.status})` : 'none')}</span></div>
-          <div class="info-row"><span class="label">Verification cases</span><span class="value">${formatNumber(d.verificationCases.length)}</span></div>
-          ${
-            d.audit.length
-              ? d.audit
-                  .map(
-                    (a) =>
-                      `<div class="info-row"><span class="label">${escapeHtml(new Date(a.at).toLocaleString())} · ${escapeHtml(a.actor)}</span><span class="value">${escapeHtml(a.action)}${a.detail?.reason ? ` — ${escapeHtml(a.detail.reason)}` : a.detail?.note ? ` — ${escapeHtml(a.detail.note)}` : ''}</span></div>`
-                  )
-                  .join('')
-              : '<div class="panel-hint">No administrative actions recorded.</div>'
-          }
-        </div>`;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      openRow(btn.dataset.snetDetail);
     };
+  });
+  container.querySelectorAll('[data-snet-open]').forEach((row) => {
+    row.onclick = (e) => {
+      if (e.target.closest('button[data-snet-status]')) return;
+      openRow(row.dataset.snetOpen);
+    };
+    row.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openRow(row.dataset.snetOpen);
+      }
+    };
+  });
+  container.querySelectorAll('[data-snet-drawer-close]').forEach((el) => {
+    el.onclick = () => closeEntityDrawer();
   });
 
   container.querySelectorAll('[data-snet-decide]').forEach((btn) => {
@@ -699,6 +970,8 @@ function bind(container) {
           evidence,
           caseId: btn.dataset.caseId,
           checks: action === 'verify' ? known : null,
+          defaultCheckedChecks: action === 'verify' ? ['operator_attestation', 'ownership_confirmed'] : [],
+          minNote: action === 'verify' ? 3 : 5,
           danger: action === 'reject' || action === 'restrict',
         });
         if (!result) return;
@@ -707,16 +980,31 @@ function bind(container) {
       }
       const res = await decideNetworkVerification(btn.dataset.caseId, payload);
       if (res.error) return showToast(errText(res), 'error');
-      showToast(`Case updated: ${action.replace(/_/g, ' ')}`, 'success');
+      if (action === 'verify') showToast('Verified — entity status updated in the database', 'success');
+      else showToast(`Case updated: ${action.replace(/_/g, ' ')}`, 'success');
       paint(container);
     };
   });
 }
 
 export async function renderSarahNetwork(container) {
+  snetHost = container;
+  if (state.snetDefaultTab) {
+    activeTab = state.snetDefaultTab;
+    state.snetDefaultTab = null;
+  }
   container.innerHTML = `
-    ${pageHeader('Sarah Network', 'Entities, verification and trust for the Sarah Network directory')}
-    ${tabsMarkup()}
-    <div id="snetBody"></div>`;
+    <div class="snet-module" data-snet-module-root>
+      ${pageHeader('Sarah Network', 'Entities, verification and trust for the Sarah Network directory')}
+      ${tabsMarkup()}
+      <div id="snetBody"></div>
+    </div>
+    ${drawerShellHtml()}`;
+  if (!drawerEscapeBound) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeEntityDrawer();
+    });
+    drawerEscapeBound = true;
+  }
   await paint(container);
 }

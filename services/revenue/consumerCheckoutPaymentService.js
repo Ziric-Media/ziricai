@@ -9,7 +9,11 @@ import {
     isConsumerCreditPackSku,
     getCreditPackCreditsForSku,
 } from "./catalogueService.js";
-import { applyConsumerCheckout, getConsumerSubscription } from "./consumerSubscriptionService.js";
+import {
+    applyConsumerCheckout,
+    getConsumerSubscription,
+    markConsumerSubscriptionPaymentDisputed,
+} from "./consumerSubscriptionService.js";
 import {
     creditConsumerTopUpBalance,
     debitConsumerTopUpBalance,
@@ -255,7 +259,8 @@ export async function initConsumerCheckout(uid, skuId, opts = {}) {
         }
     }
     if (sku.amountCents <= 0) {
-        const applied = await applyConsumerCheckout(uid, sku.skuId);
+        const userConfirmedDowngrade = Boolean(opts.userConfirmedDowngrade);
+        const applied = await applyConsumerCheckout(uid, sku.skuId, { userConfirmedDowngrade });
         return { provider: "none", completed: true, ...applied };
     }
     const provider = resolveCheckoutProvider(opts);
@@ -457,7 +462,10 @@ async function revokeEntitlementForPaymentReference(reference, { provider, event
     }
     const sub = await getConsumerSubscription(pay.uid);
     if (sub?.paymentReference === ref) {
-        await applyConsumerCheckout(pay.uid, DEFAULT_CONSUMER_SKU);
+        await markConsumerSubscriptionPaymentDisputed(pay.uid, {
+            paymentReference: ref,
+            reason: reason || "payment_revoked",
+        });
     }
     await markConsumerPaymentRevoked(ref, { reason, providerEventId: eventId });
     const sessionRow = await sessions.get(ref);

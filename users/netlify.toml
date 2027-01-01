@@ -34,7 +34,8 @@
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    # microphone=(self) — required for Personal Sarah voice notes (getUserMedia); was microphone=() which blocked the mic entirely
+    Permissions-Policy = "camera=(), microphone=(self), geolocation=()"
 
 [[headers]]
   for = "/manifest.webmanifest"
@@ -50,6 +51,11 @@
   for = "/sw.js"
   [headers.values]
     Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
 
 [context.production.environment]
   API_BASE_URL = ""

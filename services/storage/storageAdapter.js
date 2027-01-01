@@ -22,6 +22,14 @@ export function getConfiguredStorageBackend() {
     return "auto";
 }
 
+/** Resolved adapter after init — respects Firestore probe fallback to memory. */
+export function isActiveStorageMemory() {
+    if (adapter) {
+        return adapter.name === "memory";
+    }
+    return getConfiguredStorageBackend() === "memory";
+}
+
 export function getStorageFallbackReason() {
     return fallbackReason;
 }

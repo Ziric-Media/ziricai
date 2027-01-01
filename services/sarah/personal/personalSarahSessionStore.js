@@ -37,6 +37,7 @@ function normalizeSession(docId, data) {
         id: docId,
         userId: data.userId,
         surface: data.surface || SURFACE,
+        mode: data.mode || "chat",
         title: data.title || "My Sarah",
         messages: Array.isArray(data.messages) ? data.messages : [],
         recentActions: Array.isArray(data.recentActions) ? data.recentActions : [],
@@ -65,6 +66,7 @@ async function writeToFirestore(session) {
     const payload = {
         userId: session.userId,
         surface: session.surface || SURFACE,
+        mode: session.mode || "chat",
         title: session.title,
         messages: session.messages,
         recentActions: session.recentActions,
@@ -156,19 +158,26 @@ export function getPersonalSarahSessionHistory(session) {
     }));
 }
 
-export async function appendPersonalSarahMessage(session, role, content) {
+export async function appendPersonalSarahMessage(session, role, content, meta = {}) {
     if (!session) return null;
+    const body = typeof content === "string" ? content : String(content || "");
     const entry = {
         role,
-        content: String(content || ""),
+        content: body,
         timestamp: new Date().toISOString(),
     };
+    if (meta.attachments && Array.isArray(meta.attachments)) {
+        entry.attachments = meta.attachments;
+    }
+    if (meta.deliverables && Array.isArray(meta.deliverables)) {
+        entry.deliverables = meta.deliverables;
+    }
     session.messages.push(entry);
     if (session.messages.length > MAX_MESSAGES) {
         session.messages = session.messages.slice(-MAX_MESSAGES);
     }
     if (role === "user" && session.title === "My Sarah") {
-        session.title = deriveTitle(content);
+        session.title = deriveTitle(body);
     }
     session.updatedAt = Date.now();
     session.lastMessageAt = Date.now();
@@ -214,10 +223,35 @@ export function serializePersonalSarahSessionSummary(session) {
     return {
         id: session.id,
         title: session.title || "My Sarah",
+        mode: session.mode || "chat",
         updatedAt: session.updatedAt,
         lastMessageAt: session.lastMessageAt || session.updatedAt,
         lastMessagePreview: lastMessagePreview(session),
     };
+}
+
+/**
+ * Hide a chat session from Chats / My Sarah history (task-bound sessions stay for the task workspace).
+ */
+export async function archivePersonalSarahSession(userId, sessionId) {
+    if (!userId || !sessionId) {
+        throw Object.assign(new Error("Session id required"), { status: 400, code: "SESSION_ID_REQUIRED" });
+    }
+    const session = await getPersonalSarahSessionForUser(userId, sessionId);
+    if (!session) {
+        throw Object.assign(new Error("Session not found"), { status: 404, code: "SESSION_NOT_FOUND" });
+    }
+    if (String(session.mode || "chat").toLowerCase() === "task") {
+        throw Object.assign(new Error("Task conversations live in Tasks — open the task workspace instead."), {
+            status: 400,
+            code: "TASK_SESSION_NOT_DELETABLE_HERE",
+        });
+    }
+    session.status = "archived";
+    session.updatedAt = Date.now();
+    memorySessions.set(session.id, session);
+    await writeToFirestore(session);
+    return serializePersonalSarahSessionDetail(session);
 }
 
 export function serializePersonalSarahSessionDetail(session) {
@@ -225,6 +259,8 @@ export function serializePersonalSarahSessionDetail(session) {
     return {
         id: session.id,
         title: session.title || "My Sarah",
+        mode: session.mode || "chat",
+        context: session.context || {},
         messages: session.messages || [],
         updatedAt: session.updatedAt,
         lastMessageAt: session.lastMessageAt || session.updatedAt,
@@ -251,19 +287,22 @@ export async function getPersonalSarahSessionForUser(userId, sessionId) {
 
 /**
  * @param {string} userId
- * @param {{ title?: string }} [options]
+ * @param {{ title?: string, mode?: string, context?: object }} [options]
  */
 export async function createPersonalSarahSession(userId, options = {}) {
     if (!userId) return null;
     const title = String(options.title || "My Sarah").trim() || "My Sarah";
+    const mode = String(options.mode || "chat").trim() || "chat";
+    const context = options.context && typeof options.context === "object" ? { ...options.context } : {};
     const session = {
         id: createSessionId(),
         userId,
         surface: SURFACE,
+        mode,
         title,
         messages: [],
         recentActions: [],
-        context: {},
+        context,
         createdAt: Date.now(),
         updatedAt: Date.now(),
         lastMessageAt: Date.now(),

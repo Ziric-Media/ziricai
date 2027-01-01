@@ -1,0 +1,62 @@
+{
+  "curriculumId": "cbse-in-2024",
+  "title": "CBSE Mathematics — Class 9 (pilot seed)",
+  "country": "IN",
+  "authority": "CBSE / NCERT (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "cbse-in-2024:C9:maths:number_systems",
+      "subject": "Mathematics",
+      "topic": "Number systems",
+      "title": "Number systems",
+      "learningObjectives": [
+        "Classify numbers as rational, irrational and real.",
+        "Represent irrationals on the number line conceptually.",
+        "Apply laws of exponents for rational exponents."
+      ],
+      "assessmentHints": "NCERT Class 9 depth; show working; exact surd form where required."
+    },
+    {
+      "nodeId": "cbse-in-2024:C9:maths:polynomials",
+      "subject": "Mathematics",
+      "topic": "Polynomials",
+      "title": "Polynomials",
+      "learningObjectives": [
+        "Identify degrees of polynomials and zeroes.",
+        "Use remainder and factor theorems at introductory level.",
+        "Factorise quadratic and cubic expressions where feasible."
+      ],
+      "assessmentHints": "Board-style short answers; factorisation steps must be shown."
+    },
+    {
+      "nodeId": "cbse-in-2024:C9:maths:coordinate_geometry",
+      "subject": "Mathematics",
+      "topic": "Coordinate geometry",
+      "title": "Coordinate geometry",
+      "learningObjectives": [
+        "Plot points and interpret coordinates.",
+        "Find distance between two points in the plane.",
+        "Use section formula for internal division."
+      ],
+      "assessmentHints": "Diagrams encouraged; units on axes."
+    },
+    {
+      "nodeId": "cbse-in-2024:C9:maths:linear_equations",
+      "subject": "Mathematics",
+      "topic": "Linear equations in two variables",
+      "title": "Linear equations in two variables",
+      "learningObjectives": [
+        "Graph linear equations.",
+        "Solve pairs of simultaneous linear equations graphically and algebraically.",
+        "Model simple word problems."
+      ],
+      "assessmentHints": "Check solution satisfies both equations."
+    }
+  ]
+}

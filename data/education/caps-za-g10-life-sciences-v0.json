@@ -1,0 +1,73 @@
+{
+  "curriculumId": "caps-za-2024",
+  "title": "CAPS Life Sciences — Grade 10 (pilot seed)",
+  "country": "ZA",
+  "authority": "Department of Basic Education (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "10",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "caps-za-2024:G10:life_sciences:photosynthesis",
+      "subject": "Life Sciences",
+      "topic": "Photosynthesis",
+      "title": "Photosynthesis",
+      "learningObjectives": [
+        "Explain that plants make glucose using light energy, carbon dioxide and water.",
+        "Name the main inputs and outputs of photosynthesis.",
+        "Describe the role of chlorophyll in capturing light."
+      ],
+      "assessmentHints": "Use labelled diagrams; distinguish inputs from outputs; Grade 10 CAPS depth."
+    },
+    {
+      "nodeId": "caps-za-2024:G10:life_sciences:digestive_system",
+      "subject": "Life Sciences",
+      "topic": "Human digestive system",
+      "title": "The human digestive system",
+      "learningObjectives": [
+        "Outline the main organs of the alimentary canal.",
+        "Explain mechanical vs chemical digestion.",
+        "Relate enzyme action to nutrient breakdown."
+      ],
+      "assessmentHints": "Sequence of organs; functions not just names."
+    },
+    {
+      "nodeId": "caps-za-2024:G10:life_sciences:cells_tissues",
+      "subject": "Life Sciences",
+      "topic": "Cells and tissues",
+      "title": "Cells, tissues and organisation",
+      "learningObjectives": [
+        "Compare plant and animal cells at Grade 10 level.",
+        "Define tissue and give one example in humans.",
+        "Link cell specialisation to function."
+      ],
+      "assessmentHints": "Microscope skills vocabulary; do not require university cytology."
+    },
+    {
+      "nodeId": "caps-za-2024:G10:life_sciences:respiration_basics",
+      "subject": "Life Sciences",
+      "topic": "Cellular respiration (intro)",
+      "title": "Introduction to cellular respiration",
+      "learningObjectives": [
+        "Contrast photosynthesis and respiration in terms of energy flow.",
+        "State that cells release energy from glucose.",
+        "Identify aerobic respiration as using oxygen."
+      ],
+      "assessmentHints": "Keep conceptual; full biochemistry is Grade 11+."
+    },
+    {
+      "nodeId": "caps-za-2024:G10:life_sciences:revision_exam_prep",
+      "subject": "Life Sciences",
+      "topic": "Exam revision",
+      "title": "Grade 10 Life Sciences revision",
+      "learningObjectives": [
+        "Integrate topics: cells, digestion, photosynthesis, respiration.",
+        "Answer mixed multiple-choice and short-answer at CAPS level."
+      ],
+      "assessmentHints": "Practice under revision integrity context."
+    }
+  ]
+}

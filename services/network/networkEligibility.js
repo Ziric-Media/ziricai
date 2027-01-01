@@ -6,17 +6,32 @@
  * ACCEPTANCE, DEMO/SHOWCASE, TEST and UNKNOWN tenants never list (UNKNOWN stays out until an operator classifies it).
  */
 import { classifyTenant, TENANT_CLASS } from "../../js/shared/tenantClassification.js";
+import { getMarketNationalBrand, listAllMarketNationalBrandCompanyIds } from "../discover/marketNationalBrandCatalog.js";
 
 const LISTABLE = new Set([TENANT_CLASS.PRODUCTION_CUSTOMER, TENANT_CLASS.CLIENT_ZERO, TENANT_CLASS.PILOT]);
 /** Classes that must never be reachable through the PUBLIC directory, whatever a stored entry says (Gate 5). */
 const HARD_BLOCKED = new Set([TENANT_CLASS.ACCEPTANCE, TENANT_CLASS.DEMO_SHOWCASE, TENANT_CLASS.TEST]);
 
-function allowListed(companyId) {
-    return String(process.env.SARAH_NETWORK_PILOT_COMPANY_IDS || "smilemore-demo")
+/** Env override plus built-in SA Discover catalogue (20 brands) — publish works without manual env churn. */
+let pilotAllowlistCache = null;
+function pilotAllowlistSet() {
+    if (pilotAllowlistCache) return pilotAllowlistCache;
+    const fromEnv = String(process.env.SARAH_NETWORK_PILOT_COMPANY_IDS || "smilemore-demo")
         .split(",")
         .map((s) => s.trim())
-        .filter(Boolean)
-        .includes(companyId);
+        .filter(Boolean);
+    const fromCatalog = listAllMarketNationalBrandCompanyIds();
+    pilotAllowlistCache = new Set([...fromEnv, ...fromCatalog]);
+    return pilotAllowlistCache;
+}
+
+function allowListed(companyId) {
+    return pilotAllowlistSet().has(companyId);
+}
+
+/** SA Discover provision uses discover+…@ziricai.com owners (incl. shared discover+brands@). */
+function isDiscoverDemoOwnerEmail(email) {
+    return /^discover\+[^@]*@ziricai\.com$/i.test(String(email || "").trim());
 }
 
 /**
@@ -37,10 +52,34 @@ export function isHardBlockedFromPublicDirectory(companyId, name) {
  */
 export function evaluateNetworkEligibility(company) {
     const companyId = company?.id || company?.companyId || "";
-    const c = classifyTenant({ ...company, id: companyId });
-    if (allowListed(companyId)) {
-        return { eligible: true, classification: c.classification, reason: "pilot_allowlist", evidence: c.evidence };
+    const settings = company?.settings || {};
+    const ownerEmail = company?.ownerEmail || company?.email || "";
+    if (settings.discoverDemoListing === true || getMarketNationalBrand(companyId)) {
+        return {
+            eligible: true,
+            classification: TENANT_CLASS.PILOT,
+            reason: "discover_demo_listing",
+            evidence: settings.discoverDemoListing ? ["settings.discoverDemoListing"] : ["sa_national_brand_catalog"],
+        };
     }
+    if (isDiscoverDemoOwnerEmail(ownerEmail)) {
+        return {
+            eligible: true,
+            classification: TENANT_CLASS.PILOT,
+            reason: "discover_demo_owner_email",
+            evidence: [`ownerEmail=${ownerEmail}`],
+        };
+    }
+    if (allowListed(companyId)) {
+        const c = classifyTenant({ ...company, id: companyId });
+        return {
+            eligible: true,
+            classification: TENANT_CLASS.PILOT,
+            reason: getMarketNationalBrand(companyId) ? "discover_demo_catalog" : "pilot_allowlist",
+            evidence: c.evidence,
+        };
+    }
+    const c = classifyTenant({ ...company, id: companyId });
     if (LISTABLE.has(c.classification)) {
         return { eligible: true, classification: c.classification, reason: "class_listable", evidence: c.evidence };
     }

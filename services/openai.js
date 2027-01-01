@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { bootstrapEnv } from "./env/startupEnv.js";
+import { resolveHybridModelRoute, HYBRID_MODULE } from "./ai/hybridModelRouter.js";
 
 bootstrapEnv();
 
@@ -11,6 +12,19 @@ if (process.env.OPENAI_API_KEY) {
     });
 } else {
     console.warn("OPENAI_API_KEY is not configured.");
+}
+
+function defaultChatModelId(message = "", options = {}) {
+    if (String(process.env.OPENAI_MODEL || "").trim()) {
+        return String(process.env.OPENAI_MODEL).trim();
+    }
+    const route = resolveHybridModelRoute({
+        module: HYBRID_MODULE.WHATSAPP,
+        taskKind: options.taskKind || "chat_turn",
+        message,
+        history: options.history || [],
+    });
+    return route.modelId;
 }
 
 const FALLBACK_SYSTEM_PROMPT = `You are a professional customer service assistant on WhatsApp.
@@ -67,7 +81,7 @@ export async function askAI(message, options = {}) {
 
     try {
         const response = await openai.chat.completions.create({
-            model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+            model: options.model || defaultChatModelId(userText, options),
             messages: chatMessages,
             max_tokens: 500,
         });
@@ -129,7 +143,7 @@ export async function askAIWithTools(message, options = {}) {
         const loopLimit = tools.length ? maxToolRounds : Math.max(1, maxToolRounds);
         while (round < loopLimit) {
             const response = await openai.chat.completions.create({
-                model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+                model: options.model || defaultChatModelId(userText, options),
                 messages: currentMessages,
                 tools: tools.length ? tools : undefined,
                 tool_choice: tools.length ? "auto" : undefined,

@@ -26,6 +26,7 @@ import {
     getNetworkStats,
     listEntitiesForPlatform,
 } from "../network/networkPlatformService.js";
+import { grantPlatformEntityVerification, openOfficerVerificationCase } from "../network/verificationService.js";
 
 function fail(res, err, fallbackCode) {
     res.status(err.status || 500).json({
@@ -89,6 +90,42 @@ export function mountNetworkPlatformRoutes(app, deps = {}) {
             fail(res, err, "NETWORK_ENTITY_STATUS_FAILED");
         }
     });
+
+    app.post(
+        "/api/platform/network/v1/entities/:snId/verification/open-case",
+        guardFor(PERM.VERIFICATION_DECIDE),
+        async (req, res) => {
+            try {
+                const kase = await openOfficerVerificationCase(String(req.params.snId || ""), actorOf(req));
+                res.json({ ok: true, data: { case: kase } });
+            } catch (err) {
+                fail(res, err, "VERIFICATION_OPEN_CASE_FAILED");
+            }
+        }
+    );
+
+    app.post(
+        "/api/platform/network/v1/entities/:snId/verification/grant",
+        guardFor(PERM.VERIFICATION_DECIDE),
+        async (req, res) => {
+            try {
+                const snId = String(req.params.snId || "");
+                const result = await grantPlatformEntityVerification(snId, req.body || {}, actorOf(req));
+                const verification = result.entity?.verification?.state || "unverified";
+                res.json({
+                    ok: true,
+                    data: {
+                        case: result.case,
+                        verification,
+                        displayName: result.entity?.displayName || null,
+                        alreadyVerified: Boolean(result.alreadyVerified),
+                    },
+                });
+            } catch (err) {
+                fail(res, err, "VERIFICATION_GRANT_FAILED");
+            }
+        }
+    );
     // ── Phase 2.0: Search administration (categories + synonyms) ─────────────────────────────────────────────
     app.get("/api/platform/network/v1/search-config", guardFor(PERM.SEARCH_READ), async (_req, res) => {
         try {

@@ -1,0 +1,62 @@
+{
+  "curriculumId": "common-core-us-2024",
+  "title": "US Common Core — Algebra I (Grade 9 pilot seed)",
+  "country": "US",
+  "authority": "Common Core State Standards (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "common-core-us-2024:G9:algebra:linear_functions",
+      "subject": "Algebra I",
+      "topic": "Linear functions",
+      "title": "Linear functions and equations",
+      "learningObjectives": [
+        "Interpret slope and intercept in context.",
+        "Write equations of lines from graphs and data.",
+        "Solve linear equations and inequalities in one variable."
+      ],
+      "assessmentHints": "Show reasoning; include units in applied problems."
+    },
+    {
+      "nodeId": "common-core-us-2024:G9:algebra:systems",
+      "subject": "Algebra I",
+      "topic": "Systems of equations",
+      "title": "Systems of linear equations",
+      "learningObjectives": [
+        "Solve systems by substitution and elimination.",
+        "Interpret solutions in real-world models.",
+        "Identify inconsistent and dependent systems."
+      ],
+      "assessmentHints": "Check solutions in both equations."
+    },
+    {
+      "nodeId": "common-core-us-2024:G9:algebra:quadratics_intro",
+      "subject": "Algebra I",
+      "topic": "Quadratic introduction",
+      "title": "Introduction to quadratics",
+      "learningObjectives": [
+        "Recognise parabolas from tables and graphs.",
+        "Factor simple quadratic expressions.",
+        "Use the quadratic formula where appropriate."
+      ],
+      "assessmentHints": "State domain when modelling."
+    },
+    {
+      "nodeId": "common-core-us-2024:G9:algebra:exponents",
+      "subject": "Algebra I",
+      "topic": "Exponents and radicals",
+      "title": "Exponents and radicals",
+      "learningObjectives": [
+        "Apply laws of exponents to integer and rational exponents.",
+        "Simplify radical expressions.",
+        "Evaluate expressions with rational exponents."
+      ],
+      "assessmentHints": "Exact form unless calculator item specifies otherwise."
+    }
+  ]
+}

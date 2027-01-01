@@ -1,0 +1,62 @@
+{
+  "curriculumId": "provincial-ca-2024",
+  "title": "Canada — Grade 9 Science (provincial-aligned pilot seed)",
+  "country": "CA",
+  "authority": "Provincial curricula (Ontario-style reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "provincial-ca-2024:G9:science:ecosystems",
+      "subject": "Science",
+      "topic": "Ecosystems",
+      "title": "Sustainable ecosystems",
+      "learningObjectives": [
+        "Analyse food webs and energy transfer.",
+        "Describe human impacts on Canadian ecosystems.",
+        "Propose stewardship actions at local scale."
+      ],
+      "assessmentHints": "Canadian English; cite local biomes where relevant."
+    },
+    {
+      "nodeId": "provincial-ca-2024:G9:science:atoms",
+      "subject": "Science",
+      "topic": "Atoms and elements",
+      "title": "Atoms, elements, and the periodic table",
+      "learningObjectives": [
+        "Use atomic models at introductory level.",
+        "Relate group and period trends qualitatively.",
+        "Write symbols and names for common elements."
+      ],
+      "assessmentHints": "Spell sulphur/sulfur per Canadian usage as instructed."
+    },
+    {
+      "nodeId": "provincial-ca-2024:G9:science:electricity",
+      "subject": "Science",
+      "topic": "Electricity",
+      "title": "Electrical circuits",
+      "learningObjectives": [
+        "Build series and parallel circuits.",
+        "Calculate current, voltage, and resistance relationships.",
+        "Discuss electrical safety in homes."
+      ],
+      "assessmentHints": "Diagrams with standard symbols required."
+    },
+    {
+      "nodeId": "provincial-ca-2024:G9:science:space",
+      "subject": "Science",
+      "topic": "Space",
+      "title": "The study of the universe",
+      "learningObjectives": [
+        "Describe features of the solar system.",
+        "Explain seasons and moon phases qualitatively.",
+        "Discuss space exploration contributions from Canada."
+      ],
+      "assessmentHints": "Scale diagrams should note not to scale."
+    }
+  ]
+}

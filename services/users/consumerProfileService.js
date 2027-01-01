@@ -1,7 +1,7 @@
 /**
  * Sarah App (U1) — consumer profile at userProfiles/{uid}.
  */
-import { getConfiguredStorageBackend } from "../storage/storageAdapter.js";
+import { isActiveStorageMemory } from "../storage/storageAdapter.js";
 import { getUserProfile } from "../auth/authService.js";
 import {
     getDoc,
@@ -12,6 +12,10 @@ import {
     serverTimestamp,
 } from "../database/firestoreClient.js";
 import { ROOT } from "../database/schema.js";
+import {
+    validateConsumerRegistrationPatch,
+    consumerRegistrationStrictComplete,
+} from "./consumerRegistrationValidation.js";
 
 const memoryConsumerProfiles = new Map();
 const memoryConsumerPreferences = new Map();
@@ -23,9 +27,13 @@ export const CONSUMER_ACCOUNT_KIND = "consumer";
  */
 export function consumerRegistrationComplete(profile) {
     if (!profile) return false;
-    if (profile.onboardingCompletedAt) return true;
-    const required = ["firstName", "lastName", "city", "country"];
-    return required.every((key) => String(profile[key] || "").trim());
+    if (profile.onboardingCompletedAt) {
+        const legacy = ["firstName", "lastName", "city", "country"].every((key) =>
+            String(profile[key] || "").trim()
+        );
+        if (legacy) return true;
+    }
+    return consumerRegistrationStrictComplete(profile);
 }
 
 function normalizeKinds(profile) {
@@ -40,29 +48,39 @@ function normalizeKinds(profile) {
  */
 export async function getConsumerProfile(uid) {
     if (!uid) return null;
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return memoryConsumerProfiles.get(uid) || null;
     }
-    const snap = await getDoc(userProfileRef(uid));
-    if (!snap.exists()) return null;
-    return { uid, ...snap.data() };
+    try {
+        const snap = await getDoc(userProfileRef(uid));
+        if (!snap.exists()) return null;
+        return { uid, ...snap.data() };
+    } catch (err) {
+        console.warn("[consumerProfile] getConsumerProfile failed:", err.message);
+        return null;
+    }
 }
 
 export async function getConsumerPreferences(uid) {
     if (!uid) return null;
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return memoryConsumerPreferences.get(uid) || { uid, locale: "en-ZA", notifyFollowedCompanies: true };
     }
-    const snap = await getDoc(userPreferencesRef(uid));
-    if (!snap.exists()) return { uid, locale: "en-ZA", notifyFollowedCompanies: true };
-    return { uid, ...snap.data() };
+    try {
+        const snap = await getDoc(userPreferencesRef(uid));
+        if (!snap.exists()) return { uid, locale: "en-ZA", notifyFollowedCompanies: true };
+        return { uid, ...snap.data() };
+    } catch (err) {
+        console.warn("[consumerProfile] getConsumerPreferences failed:", err.message);
+        return { uid, locale: "en-ZA", notifyFollowedCompanies: true };
+    }
 }
 
 /**
  * Ensure users/{uid} exists with accountKinds including consumer (eligibility flag only).
  */
 async function ensureGlobalUserConsumerFlags(uid, { email, fullName } = {}) {
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return;
     }
     const existing = await getUserProfile(uid);
@@ -99,6 +117,8 @@ export async function bootstrapConsumerProfile(uid, input = {}) {
 
     const firstName = String(input.firstName || input.preferredName || "").trim();
     const preferredName = String(input.preferredName || firstName || "").trim();
+    const city = input.city ? String(input.city).trim() : null;
+    const country = input.country ? String(input.country).trim() : null;
     const email = input.email ? String(input.email).trim() : null;
     const fullName =
         String(input.fullName || "").trim() ||
@@ -115,11 +135,13 @@ export async function bootstrapConsumerProfile(uid, input = {}) {
         fullName,
         onboardingCompletedAt: null,
         popiaConsentVersion: input.popiaConsentVersion ? String(input.popiaConsentVersion) : null,
+        city,
+        country,
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
 
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         memoryConsumerProfiles.set(uid, profile);
         memoryConsumerPreferences.set(uid, {
             uid,
@@ -160,6 +182,12 @@ const PROFILE_PATCH_KEYS = new Set([
     "fullName",
     "locale",
     "onboardingCompletedAt",
+    "city",
+    "country",
+    "countryCode",
+    "region",
+    "regionCode",
+    "phone",
 ]);
 
 /**
@@ -175,7 +203,28 @@ export async function patchConsumerPlatformSafety(uid, safetyPatch = {}) {
     if (!uid) return null;
     const current = (await getConsumerProfile(uid)) || { uid };
     const platformSafety = { ...(current.platformSafety || {}), ...safetyPatch };
-    return updateConsumerProfile(uid, { platformSafety });
+    return patchConsumerProfileFields(uid, { platformSafety });
+}
+
+/**
+ * MC-only fields (not writable via consumer PATCH).
+ * @param {string} uid
+ * @param {Record<string, unknown>} fields
+ */
+export async function patchConsumerProfileFields(uid, fields = {}) {
+    if (!uid) return null;
+    const current = await getConsumerProfile(uid);
+    if (!current) {
+        throw Object.assign(new Error("Consumer profile not found"), { status: 404, code: "CONSUMER_PROFILE_NOT_FOUND" });
+    }
+    const updates = { ...fields };
+    if (isActiveStorageMemory()) {
+        const next = { ...current, ...updates, updatedAt: Date.now() };
+        memoryConsumerProfiles.set(uid, next);
+        return next;
+    }
+    await setDoc(userProfileRef(uid), { ...updates, updatedAt: serverTimestamp() }, { merge: true });
+    return getConsumerProfile(uid);
 }
 
 export async function updateConsumerProfile(uid, patch = {}) {
@@ -186,19 +235,67 @@ export async function updateConsumerProfile(uid, patch = {}) {
 
     const updates = {};
     for (const [key, value] of Object.entries(patch)) {
-        if (PROFILE_PATCH_KEYS.has(key)) updates[key] = value;
+        if (PROFILE_PATCH_KEYS.has(key) || PROFILE_PATCH_KEYS_EXTRA.has(key)) updates[key] = value;
     }
-    if (patch.locale && getConfiguredStorageBackend() !== "memory") {
+    const onboardingIntent = Boolean(patch.onboardingCompletedAt);
+    if (onboardingIntent) {
+        const validated = validateConsumerRegistrationPatch({ ...current, ...updates, ...patch });
+        if (!validated.ok) {
+            throw Object.assign(new Error(validated.error || "Invalid registration details"), {
+                status: 400,
+                code: "REGISTRATION_INVALID",
+            });
+        }
+        const {
+            ok: _ok,
+            error: _err,
+            ...fields
+        } = validated;
+        Object.assign(updates, fields);
+    }
+    if (updates.firstName && !updates.preferredName && !patch.preferredName) {
+        updates.preferredName = updates.firstName;
+    }
+    if (patch.locale && !isActiveStorageMemory()) {
         await setDoc(userPreferencesRef(uid), { locale: patch.locale, updatedAt: serverTimestamp() }, { merge: true });
     }
 
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         const next = { ...current, ...updates, updatedAt: Date.now() };
         memoryConsumerProfiles.set(uid, next);
         return next;
     }
 
     await setDoc(userProfileRef(uid), { ...updates, updatedAt: serverTimestamp() }, { merge: true });
+    return getConsumerProfile(uid);
+}
+
+const PROFILE_PATCH_KEYS_EXTRA = new Set(["countryDetectedAt", "countrySource"]);
+
+/**
+ * Denormalized Sarah commercial snapshot (recovery hint — authoritative source is networkConsumerSubscriptions).
+ * @param {string} uid
+ * @param {{ sarahSkuId?: string, planStatus?: string, paymentReference?: string|null, grantedBy?: string|null }} commercial
+ */
+export async function patchConsumerProfileCommercial(uid, commercial = {}) {
+    if (!uid) return null;
+    const sku = commercial.sarahSkuId ? String(commercial.sarahSkuId).trim() : "";
+    const payload = {
+        commercial: {
+            sarahSkuId: sku || null,
+            planStatus: commercial.planStatus ? String(commercial.planStatus) : null,
+            paymentReference: commercial.paymentReference || null,
+            grantedBy: commercial.grantedBy || null,
+            subscriptionUpdatedAt: new Date().toISOString(),
+        },
+    };
+    if (isActiveStorageMemory()) {
+        const current = memoryConsumerProfiles.get(uid) || { uid };
+        const next = { ...current, ...payload, updatedAt: Date.now() };
+        memoryConsumerProfiles.set(uid, next);
+        return next;
+    }
+    await setDoc(userProfileRef(uid), { ...payload, updatedAt: serverTimestamp() }, { merge: true });
     return getConsumerProfile(uid);
 }
 
@@ -232,7 +329,7 @@ export function profileTimestampMs(profile, field = "updatedAt") {
  */
 export async function listConsumerProfilesForPlatform({ limit: capArg = 500 } = {}) {
     const cap = Math.min(Math.max(Number(capArg) || 500, 1), 5000);
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return [...memoryConsumerProfiles.values()].slice(0, cap);
     }
     const { getAdminFirestore } = await import("../database/firestoreAdmin.js");
@@ -240,4 +337,10 @@ export async function listConsumerProfilesForPlatform({ limit: capArg = 500 } = 
     if (!db) return [];
     const snap = await db.collection(ROOT.USER_PROFILES).limit(cap).get();
     return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+}
+
+/** Tests / memory mode only. */
+export function clearConsumerProfilesForPlatformTests() {
+    memoryConsumerProfiles.clear();
+    memoryConsumerPreferences.clear();
 }

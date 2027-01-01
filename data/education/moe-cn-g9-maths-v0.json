@@ -1,0 +1,62 @@
+{
+  "curriculumId": "moe-cn-2024",
+  "title": "China national curriculum — Junior Grade 9 Mathematics (pilot seed)",
+  "country": "CN",
+  "authority": "Ministry of Education PRC (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "moe-cn-2024:G9:maths:quadratics",
+      "subject": "Mathematics",
+      "topic": "Quadratic functions",
+      "title": "Quadratic functions and equations",
+      "learningObjectives": [
+        "Graph quadratic functions and identify vertex.",
+        "Solve quadratic equations by factoring and formula.",
+        "Model simple projectile problems."
+      ],
+      "assessmentHints": "中考-style clear steps; check solutions in original equation."
+    },
+    {
+      "nodeId": "moe-cn-2024:G9:maths:similarity",
+      "subject": "Mathematics",
+      "topic": "Similarity and trigonometry intro",
+      "title": "Similar triangles and basic trigonometry",
+      "learningObjectives": [
+        "Use similarity ratios in triangle problems.",
+        "Apply sine, cosine, tangent for right triangles.",
+        "Solve height and distance problems."
+      ],
+      "assessmentHints": "Draw diagrams; round only as instructed."
+    },
+    {
+      "nodeId": "moe-cn-2024:G9:maths:circles",
+      "subject": "Mathematics",
+      "topic": "Circles",
+      "title": "Circle theorems (introductory)",
+      "learningObjectives": [
+        "Relate arc, chord, and central angles.",
+        "Use perpendicular radius to chord property.",
+        "Solve angle problems involving inscribed angles."
+      ],
+      "assessmentHints": "Mark equal angles and segments on diagrams."
+    },
+    {
+      "nodeId": "moe-cn-2024:G9:maths:statistics",
+      "subject": "Mathematics",
+      "topic": "Data analysis",
+      "title": "Statistics and probability",
+      "learningObjectives": [
+        "Compute mean, median, and mode from data sets.",
+        "Interpret charts and sampling bias basics.",
+        "Solve simple probability with tree diagrams."
+      ],
+      "assessmentHints": "State sample space explicitly."
+    }
+  ]
+}

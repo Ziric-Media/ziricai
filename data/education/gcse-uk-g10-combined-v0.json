@@ -1,0 +1,62 @@
+{
+  "curriculumId": "gcse-uk-2024",
+  "title": "GCSE Combined Science — Year 10 (pilot seed)",
+  "country": "GB",
+  "authority": "Ofqual / GCSE combined science (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "Year 10",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "gcse-uk-2024:Y10:science:cell_biology",
+      "subject": "Biology",
+      "topic": "Cell biology",
+      "title": "Cell structure",
+      "learningObjectives": [
+        "Compare animal, plant and bacterial cells.",
+        "Explain functions of sub-cellular structures.",
+        "Use micrographs to identify cell types."
+      ],
+      "assessmentHints": "GCSE Combined Science Tier foundation/higher adaptive."
+    },
+    {
+      "nodeId": "gcse-uk-2024:Y10:science:atomic_structure",
+      "subject": "Chemistry",
+      "topic": "Atomic structure",
+      "title": "Atoms and the periodic table",
+      "learningObjectives": [
+        "Describe proton, neutron and electron arrangement.",
+        "Relate group number to valence electrons.",
+        "Balance simple symbol equations."
+      ],
+      "assessmentHints": "State particle charges; avoid A-level orbitals."
+    },
+    {
+      "nodeId": "gcse-uk-2024:Y10:science:energy_stores",
+      "subject": "Physics",
+      "topic": "Energy",
+      "title": "Energy stores and transfers",
+      "learningObjectives": [
+        "Identify energy stores and pathways.",
+        "Apply conservation of energy qualitatively.",
+        "Calculate kinetic and gravitational energy at GCSE level."
+      ],
+      "assessmentHints": "Include units; show rearrangement."
+    },
+    {
+      "nodeId": "gcse-uk-2024:Y10:science:exam_technique",
+      "subject": "Combined Science",
+      "topic": "Exam technique",
+      "title": "6-mark question structure",
+      "learningObjectives": [
+        "Plan extended responses with logical order.",
+        "Use data from graphs in explanations.",
+        "Apply command words: describe, explain, evaluate."
+      ],
+      "assessmentHints": "Do not write full essays for the learner."
+    }
+  ]
+}

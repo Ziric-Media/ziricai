@@ -7,6 +7,7 @@ import {
     enrichQueryWithUserLocale,
     resolvePersonalSarahUserLocale,
 } from "./personalSarahUserLocale.js";
+import { prefetchOpenWebOpts } from "./personalSarahOpenWebUsageOpts.js";
 
 const LOCAL_AFFAIRS_RE =
     /\belections?\b|\bcoalition\b|\bmunicipal\b|\blocal government\b|\bmetro\b|\bmetropolitan\b|\bcouncil\b|\bpolitics\b|\bvoting\b|\bballot\b|\banc\b|\beff\b|\bda\b|\bmk party\b|\bhere in\b|\bin south africa\b|\bsouth african\b|\blocal news\b/i;
@@ -58,12 +59,14 @@ export async function buildLocalAffairsPrefetchBlock(ctx, message, history = [])
             localeHint: locale,
             includeGoogleNews: true,
             topicalFilter: "politics",
+            ...prefetchOpenWebOpts("local_affairs"),
         }),
         searchOpenWeb(secondary, {
             maxResults: 6,
             localeHint: locale,
             includeGoogleNews: true,
             topicalFilter: "politics",
+            ...prefetchOpenWebOpts("local_affairs"),
         }),
     ]);
 

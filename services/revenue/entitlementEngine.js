@@ -7,6 +7,7 @@ import { getCatalogueSku, getEntitlementTemplate, getCatalogueVersionId } from "
 import { legacyPlanIdToSku, DEFAULT_CONSUMER_SKU } from "./legacyPlanAliases.js";
 import { getEnforcementMode } from "./revenueConfig.js";
 import { getConsumerSubscription } from "./consumerSubscriptionService.js";
+import { monthlyCreditsForSkuId } from "./sarahCreditEstimator.js";
 
 /**
  * @typedef {object} EntitlementSnapshot
@@ -27,22 +28,43 @@ import { getConsumerSubscription } from "./consumerSubscriptionService.js";
  */
 export async function getConsumerEntitlements(uid, options = {}) {
     const sub = uid ? await getConsumerSubscription(uid) : null;
-    const envSku = String(process.env.RS02_CONSUMER_SKU || "").trim();
+    const envSku =
+        process.env.NODE_ENV === "production"
+            ? ""
+            : String(process.env.RS02_CONSUMER_SKU || "").trim();
     const skuId = options.skuId || sub?.skuId || envSku || DEFAULT_CONSUMER_SKU;
     const sku = getCatalogueSku(skuId);
     const template = sku?.entitlementTemplateId
         ? getEntitlementTemplate(sku.entitlementTemplateId)
         : null;
     const enforcementMode = await getEnforcementMode("rs02Limits");
+    let sarahLimits = template?.sarahLimits;
+    if (!sarahLimits && String(skuId).includes("rs02.sarah.")) {
+        const monthlyCredits = monthlyCreditsForSkuId(skuId);
+        const isFlex = String(skuId).includes(".flex.");
+        sarahLimits = {
+            dailyChats: isFlex ? 3000 : 20,
+            workTasksPerDay: isFlex ? 3000 : 0,
+            workConcurrentCap: isFlex ? 10 : 1,
+            knowledgeBytes: isFlex ? 200 * 1024 * 1024 : 524288,
+            premiumModels: !String(skuId).includes(".free."),
+            monthlyCredits,
+            dailyCreditSoftCap: isFlex ? 50_000 : 200,
+            ...(isFlex ? { flexUsageBilling: true } : {}),
+        };
+    }
+    if (!sarahLimits) {
+        sarahLimits = { dailyChats: 20, knowledgeBytes: 524288, premiumModels: false };
+    }
 
     return {
         accountType: "consumer",
         accountId: uid,
         skuId,
-        status: skuId.includes(".free.") ? "free" : "active",
+        status: sub?.status || (skuId.includes(".free.") ? "free" : "active"),
         catalogueVersionId: getCatalogueVersionId(),
         limits: {},
-        sarahLimits: template?.sarahLimits || { dailyChats: 20, knowledgeBytes: 524288, premiumModels: false },
+        sarahLimits,
         features: template?.features || { discoverAccess: true, statusAccess: true },
         enforcementMode,
         computedAt: new Date().toISOString(),

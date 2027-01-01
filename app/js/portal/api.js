@@ -799,11 +799,12 @@ export async function boostStatusPost(companyId, postId, body = {}) {
 }
 
 /** Upload logo/cover for Discover listing — returns `{ data: { publicUrl } }`. */
-export async function uploadNetworkListingMediaFile(companyId, file) {
+export async function uploadNetworkListingMediaFile(companyId, file, opts = {}) {
   const mimeType = file?.type || '';
+  const kind = opts.kind === 'status' ? 'status' : 'listing';
   const issued = await networkRequest(
     `${networkOrg(companyId)}/listing/media-uploads`,
-    jsonBody('POST', { mimeType, fileName: file?.name || null, byteLength: file?.size || 0 })
+    jsonBody('POST', { mimeType, fileName: file?.name || null, byteLength: file?.size || 0, kind })
   );
   if (issued.error) return issued;
   const { uploadId, token } = issued.data;

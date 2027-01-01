@@ -74,8 +74,8 @@
     {
         "id": "professional",
         "label": "Professional",
-        "headline": "Connect your customers",
-        "description": "For growing businesses communicating across multiple channels.",
+        "headline": "Build your customer-facing workforce",
+        "description": "For growing businesses that need AI across multiple customer channels.",
         "price": 2999,
         "currency": "ZAR",
         "billingCycle": "monthly",
@@ -114,8 +114,8 @@
     {
         "id": "business",
         "label": "Business",
-        "headline": "Run your business everywhere",
-        "description": "For businesses ready to operate AI across every major customer channel.",
+        "headline": "Run AI across your business",
+        "description": "For businesses ready to deploy AI across multiple departments and channels.",
         "price": 4999,
         "currency": "ZAR",
         "billingCycle": "monthly",

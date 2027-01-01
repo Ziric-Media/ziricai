@@ -1,0 +1,62 @@
+{
+  "curriculumId": "zimsec-zw-2024",
+  "title": "ZIMSEC — Form 3 Integrated Science (pilot seed)",
+  "country": "ZW",
+  "authority": "Zimbabwe School Examinations Council (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "zimsec-zw-2024:F3:science:cells",
+      "subject": "Integrated Science",
+      "topic": "Cells and tissues",
+      "title": "Cells and tissues",
+      "learningObjectives": [
+        "Identify cell structures using diagrams.",
+        "Relate tissues to organs in animals and plants.",
+        "Compare specialised cells."
+      ],
+      "assessmentHints": "O-Level oriented labelled diagrams."
+    },
+    {
+      "nodeId": "zimsec-zw-2024:F3:science:matter",
+      "subject": "Integrated Science",
+      "topic": "States of matter",
+      "title": "States of matter and changes",
+      "learningObjectives": [
+        "Explain particle model for solids, liquids, gases.",
+        "Distinguish physical and chemical changes.",
+        "Interpret heating and cooling graphs qualitatively."
+      ],
+      "assessmentHints": "State observations before conclusions."
+    },
+    {
+      "nodeId": "zimsec-zw-2024:F3:science:energy",
+      "subject": "Integrated Science",
+      "topic": "Energy resources",
+      "title": "Energy resources and use",
+      "learningObjectives": [
+        "List renewable and non-renewable sources.",
+        "Discuss energy use in Zimbabwe context.",
+        "Describe simple energy conversions."
+      ],
+      "assessmentHints": "Use local examples (hydro, solar) where appropriate."
+    },
+    {
+      "nodeId": "zimsec-zw-2024:F3:science:health",
+      "subject": "Integrated Science",
+      "topic": "Health and disease",
+      "title": "Health, hygiene, and disease",
+      "learningObjectives": [
+        "Explain transmission pathways for common diseases.",
+        "Describe hygiene and prevention measures.",
+        "Discuss balanced diet basics."
+      ],
+      "assessmentHints": "Avoid medical diagnosis; syllabus-level prevention focus."
+    }
+  ]
+}

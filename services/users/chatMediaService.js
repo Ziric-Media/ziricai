@@ -3,6 +3,7 @@
  */
 import { randomUUID, createHmac, createHash } from "node:crypto";
 import { personIdFromUserId } from "./identityContracts.js";
+import { putChatMediaBlob, readChatMediaBlob, normalizeChatMediaMime } from "./chatMediaBlobStore.js";
 
 const UPLOAD_TTL_MS = 15 * 60 * 1000;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -10,9 +11,50 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /** @type {Map<string, object>} */
 const uploads = new Map();
 
+function signingSecret() {
+    return String(process.env.CHAT_MEDIA_SIGNING_SECRET || "chat-media-dev-secret");
+}
+
 function signToken(uploadId, personId, expiresAt) {
-    const secret = String(process.env.CHAT_MEDIA_SIGNING_SECRET || "chat-media-dev-secret");
-    return createHmac("sha256", secret).update(`${uploadId}:${personId}:${expiresAt}`).digest("hex");
+    return createHmac("sha256", signingSecret()).update(`${uploadId}:${personId}:${expiresAt}`).digest("hex");
+}
+
+const STATUS_FEED_MEDIA_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Long-lived token so Status feed viewers can load another user's published attachment. */
+export function signStatusFeedMediaToken(uploadId) {
+    const id = String(uploadId || "").trim();
+    const expiresAt = Math.floor((Date.now() + STATUS_FEED_MEDIA_TTL_MS) / 1000);
+    const sig = createHmac("sha256", signingSecret())
+        .update(`status-feed:${id}:${expiresAt}`)
+        .digest("hex");
+    return `${expiresAt}.${sig}`;
+}
+
+export function verifyStatusFeedMediaToken(uploadId, token) {
+    const id = String(uploadId || "").trim();
+    const raw = String(token || "").trim();
+    const dot = raw.indexOf(".");
+    if (!id || dot <= 0) return false;
+    const expiresAt = Number(raw.slice(0, dot));
+    const sig = raw.slice(dot + 1);
+    if (!expiresAt || !sig || expiresAt * 1000 < Date.now()) return false;
+    const expected = createHmac("sha256", signingSecret())
+        .update(`status-feed:${id}:${expiresAt}`)
+        .digest("hex");
+    return sig === expected;
+}
+
+export function appendStatusFeedTokenToChatMediaUrl(pathOrUrl) {
+    const trimmed = String(pathOrUrl || "").trim();
+    if (!trimmed) return trimmed;
+    const pathOnly = trimmed.split("?")[0];
+    if (!pathOnly.includes("/api/chat/media/") || !pathOnly.includes("/content")) return trimmed;
+    const match = pathOnly.match(/\/api\/chat\/media\/([^/]+)\/content/);
+    if (!match) return trimmed;
+    const uploadId = decodeURIComponent(match[1]);
+    const token = signStatusFeedMediaToken(uploadId);
+    return `${pathOnly}?token=${encodeURIComponent(token)}`;
 }
 
 /**
@@ -25,7 +67,7 @@ export function createChatMediaUpload(userId, input = {}) {
     if (byteLength > MAX_BYTES) {
         throw Object.assign(new Error("File exceeds 10MB limit"), { status: 400, code: "FILE_TOO_LARGE" });
     }
-    const mimeType = String(input.mimeType || "application/octet-stream").slice(0, 120);
+    const mimeType = normalizeChatMediaMime(input.mimeType, { fileName: input.fileName }).slice(0, 120);
     const uploadId = `cmed_${randomUUID()}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
     const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS).toISOString();
     const token = signToken(uploadId, personId, expiresAt);
@@ -45,7 +87,23 @@ export function createChatMediaUpload(userId, input = {}) {
         createdAt: new Date().toISOString(),
     };
     uploads.set(uploadId, record);
-    return { uploadId, uploadUrl, expiresAt, mimeType, maxBytes: MAX_BYTES };
+    return { uploadId, uploadUrl, expiresAt, mimeType, maxBytes: MAX_BYTES, token, personId };
+}
+
+/**
+ * Server-side single request: stage + persist bytes (Mission Control, profile photos).
+ * @param {string} userId
+ * @param {Buffer} buffer
+ * @param {{ mimeType?: string, fileName?: string }} input
+ */
+export async function createAndCompleteChatMediaUpload(userId, buffer, input = {}) {
+    const body = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || []);
+    const init = createChatMediaUpload(userId, {
+        ...input,
+        byteLength: body.length,
+    });
+    const attachment = await completeChatMediaUpload(init.uploadId, init.personId, init.token, body);
+    return { ...init, attachment };
 }
 
 /**
@@ -54,7 +112,7 @@ export function createChatMediaUpload(userId, input = {}) {
  * @param {string} token
  * @param {Buffer|null} body
  */
-export function completeChatMediaUpload(uploadId, personId, token, body) {
+export async function completeChatMediaUpload(uploadId, personId, token, body) {
     const record = uploads.get(uploadId);
     if (!record || record.purpose) throw Object.assign(new Error("Upload not found"), { status: 404, code: "UPLOAD_NOT_FOUND" });
     if (record.personId !== personId) {
@@ -75,13 +133,34 @@ export function completeChatMediaUpload(uploadId, personId, token, body) {
     record.buffer = body;
     record.completedAt = new Date().toISOString();
     record.storageKey = `chat-media/${personId}/${uploadId}`;
+    const sha256 = createHash("sha256").update(body).digest("hex");
+    const resolvedMime = normalizeChatMediaMime(record.mimeType, { fileName: record.fileName });
+    record.mimeType = resolvedMime;
+    await putChatMediaBlob(
+        {
+            uploadId,
+            personId,
+            mimeType: resolvedMime,
+            fileName: record.fileName,
+            sha256,
+        },
+        body
+    );
+    const mime = resolvedMime;
+    const kind = mime.startsWith("image/")
+        ? "image"
+        : mime.startsWith("audio/")
+          ? "audio"
+          : mime.startsWith("video/")
+            ? "video"
+            : "file";
     const attachment = {
         id: uploadId,
         mimeType: record.mimeType,
         fileName: record.fileName,
         byteLength: size,
-        url: `/api/chat/media/${encodeURIComponent(uploadId)}/download?token=${token}`,
-        kind: record.mimeType.startsWith("image/") ? "image" : "file",
+        url: `/api/chat/media/${encodeURIComponent(uploadId)}/content`,
+        kind,
     };
     record.attachment = attachment;
     uploads.set(uploadId, record);
@@ -99,25 +178,43 @@ export function parseChatMediaTokenFromUrl(url) {
  * @param {string} uploadId
  * @param {string} token
  */
-export function getChatMediaContent(uploadId, token) {
-    const record = uploads.get(uploadId);
-    if (!record || record.purpose || record.status !== "ready") {
+export async function getChatMediaContent(uploadId, token) {
+    const id = String(uploadId || "").trim();
+    const tokenStr = String(token || "");
+    if (tokenStr && verifyStatusFeedMediaToken(id, tokenStr)) {
+        const stored = await readChatMediaBlob(id);
+        if (stored?.bytes?.length) {
+            return {
+                buffer: stored.bytes,
+                mimeType: stored.meta.mimeType,
+                fileName: stored.meta.fileName,
+            };
+        }
         throw Object.assign(new Error("Attachment not found"), { status: 404, code: "ATTACHMENT_NOT_FOUND" });
     }
-    if (record.token !== token) {
+    const record = uploads.get(id);
+    if (record?.purpose) {
+        throw Object.assign(new Error("Attachment not found"), { status: 404, code: "ATTACHMENT_NOT_FOUND" });
+    }
+    if (tokenStr && record?.token && record.token !== tokenStr && !verifyStatusFeedMediaToken(id, tokenStr)) {
         throw Object.assign(new Error("Forbidden"), { status: 403, code: "ATTACHMENT_FORBIDDEN" });
     }
-    if (!record.buffer) {
-        throw Object.assign(new Error("Attachment buffer not available"), {
-            status: 404,
-            code: "ATTACHMENT_BUFFER_MISSING",
-        });
+    if (record?.status === "ready" && record.buffer) {
+        return {
+            buffer: record.buffer,
+            mimeType: record.mimeType,
+            fileName: record.fileName,
+        };
     }
-    return {
-        buffer: record.buffer,
-        mimeType: record.mimeType,
-        fileName: record.fileName,
-    };
+    const stored = await readChatMediaBlob(id);
+    if (stored?.bytes?.length) {
+        return {
+            buffer: stored.bytes,
+            mimeType: stored.meta.mimeType,
+            fileName: stored.meta.fileName,
+        };
+    }
+    throw Object.assign(new Error("Attachment not found"), { status: 404, code: "ATTACHMENT_NOT_FOUND" });
 }
 
 export function getChatMediaAttachment(uploadId, personId, token) {

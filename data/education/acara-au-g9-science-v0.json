@@ -1,0 +1,62 @@
+{
+  "curriculumId": "acara-au-2024",
+  "title": "Australian Curriculum — Year 9 Science (pilot seed)",
+  "country": "AU",
+  "authority": "ACARA (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "9",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "acara-au-2024:Y9:science:atomic_structure",
+      "subject": "Science",
+      "topic": "Atomic structure",
+      "title": "Atoms and the periodic table",
+      "learningObjectives": [
+        "Describe protons, neutrons, and electrons in atoms.",
+        "Use atomic number and mass number.",
+        "Interpret periodic trends at introductory level."
+      ],
+      "assessmentHints": "Australian English spelling; include units in quantitative items."
+    },
+    {
+      "nodeId": "acara-au-2024:Y9:science:energy_transfer",
+      "subject": "Science",
+      "topic": "Energy transfer",
+      "title": "Energy transfer through ecosystems",
+      "learningObjectives": [
+        "Represent energy flow in food webs.",
+        "Discuss efficiency of energy transfer.",
+        "Link human activity to ecosystem change."
+      ],
+      "assessmentHints": "Use local biomes as examples where relevant."
+    },
+    {
+      "nodeId": "acara-au-2024:Y9:science:reactions",
+      "subject": "Science",
+      "topic": "Chemical reactions",
+      "title": "Chemical reactions and equations",
+      "learningObjectives": [
+        "Identify reactants and products.",
+        "Balance simple equations.",
+        "Classify combustion and neutralisation examples."
+      ],
+      "assessmentHints": "State evidence for chemical change."
+    },
+    {
+      "nodeId": "acara-au-2024:Y9:science:plate_tectonics",
+      "subject": "Science",
+      "topic": "Plate tectonics",
+      "title": "Plate tectonics and geohazards",
+      "learningObjectives": [
+        "Describe plate boundary types qualitatively.",
+        "Relate earthquakes and volcanoes to plate motion.",
+        "Discuss hazard preparedness basics."
+      ],
+      "assessmentHints": "Link to Asia-Pacific context where appropriate."
+    }
+  ]
+}

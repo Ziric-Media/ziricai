@@ -12,6 +12,10 @@ import {
     SMILEMORE_WHATSAPP_TOOL_NAMES,
 } from "../../dental/smilemorePractice.js";
 import { SMILEMORE_DENTAL_TOOLS } from "../../dental/dentalBookingTools.js";
+import {
+    COMPANY_SARAH_SALES_AGENT_RULES,
+    enrichCompanySarahSystemPromptForSalesChat,
+} from "./companySarahSalesAgentGuidance.js";
 import { toBusinessDateString, getTodayStartInBusinessTz } from "../../tools/availability.js";
 import { shouldRunAutomotiveSalesChat } from "./companyReceptionAutomotiveChat.js";
 import { SARAH_SOLE_CONTACT_RULES } from "./sarahSoleContactChannelRules.js";
@@ -175,7 +179,10 @@ export async function runCompanySarahDentalTurn(params) {
 
     const aiResult = await askAIWithTools(text, {
         history: chatHistory,
-        systemPrompt: `${basePrompt}\n\n${practiceBlock}\n\n${channelRules}${knowledgeBlock}`,
+        systemPrompt: enrichCompanySarahSystemPromptForSalesChat(
+            `${basePrompt}\n\n${practiceBlock}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}\n\n${channelRules}${knowledgeBlock}`,
+            text
+        ),
         tools: getDentalOpenAIToolDefinitions(),
         executeTool: (name, args) => runDentalTool(name, toolCtx, args),
         maxToolRounds: 5,

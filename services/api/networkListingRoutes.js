@@ -116,7 +116,7 @@ export function mountNetworkListingRoutes(app, deps = {}) {
 
     app.put(
         "/api/network/v1/orgs/:companyId/listing/media-uploads/:uploadId",
-        express.raw({ type: "*/*", limit: "6mb" }),
+        express.raw({ type: "*/*", limit: "11mb" }),
         async (req, res) => {
             try {
                 const companyId = String(req.params.companyId || "").trim();

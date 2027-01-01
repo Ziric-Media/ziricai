@@ -17,7 +17,11 @@ import {
 } from "../network/networkStatusPostService.js";
 import {
     createConsumerStatusPost,
+    updateConsumerStatusPost,
+    deleteConsumerStatusPost,
     createStatusFeedComment,
+    listStatusFeedComments,
+    listConsumerPostsByAuthor,
     listMergedPublicStatusFeed,
     reactToConsumerStatusPost,
 } from "../network/networkConsumerStatusPostService.js";
@@ -125,8 +129,26 @@ export function mountNetworkPresenceRoutes(app, deps = {}) {
     app.get("/api/network/v1/status-feed", consumerGuard, async (req, res) => {
         try {
             const limit = Number(req.query?.limit) || 40;
+            const offset = Number(req.query?.offset) || 0;
             const viewerUid = req.consumerAuth?.uid || null;
-            const posts = await listMergedPublicStatusFeed({ limit, viewerUid });
+            const feed = await listMergedPublicStatusFeed({ limit, offset, viewerUid });
+            res.json({
+                ok: true,
+                data: {
+                    posts: feed,
+                    nextOffset: feed.length < limit ? null : offset + feed.length,
+                },
+            });
+        } catch (err) {
+            fail(res, err, "FEED_FAILED");
+        }
+    });
+
+    app.get("/api/network/v1/consumer-status-posts/mine", consumerGuard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth?.uid;
+            const limit = Number(req.query?.limit) || 50;
+            const posts = await listConsumerPostsByAuthor(uid, { limit });
             res.json({ ok: true, data: { posts } });
         } catch (err) {
             fail(res, err, "FEED_FAILED");
@@ -141,6 +163,41 @@ export function mountNetworkPresenceRoutes(app, deps = {}) {
             res.status(201).json({ ok: true, data: { post } });
         } catch (err) {
             fail(res, err, "POST_FAILED");
+        }
+    });
+
+    app.patch("/api/network/v1/consumer-status-posts/:postId", consumerGuard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth?.uid;
+            const postId = String(req.params.postId || "");
+            const post = await updateConsumerStatusPost(uid, postId, req.body || {});
+            auditLog("consumer_status_post_updated", { uid, postId: post.postId });
+            res.json({ ok: true, data: { post } });
+        } catch (err) {
+            fail(res, err, "POST_FAILED");
+        }
+    });
+
+    app.delete("/api/network/v1/consumer-status-posts/:postId", consumerGuard, async (req, res) => {
+        try {
+            const uid = req.consumerAuth?.uid;
+            const postId = String(req.params.postId || "");
+            const result = await deleteConsumerStatusPost(uid, postId);
+            auditLog("consumer_status_post_deleted", { uid, postId: result.postId });
+            res.json({ ok: true, data: result });
+        } catch (err) {
+            fail(res, err, "POST_FAILED");
+        }
+    });
+
+    app.get("/api/network/v1/status-posts/:postId/comments", consumerGuard, async (req, res) => {
+        try {
+            const postId = String(req.params.postId || "");
+            const limit = Number(req.query?.limit) || 200;
+            const comments = await listStatusFeedComments(postId, { limit });
+            res.json({ ok: true, data: { comments } });
+        } catch (err) {
+            fail(res, err, "COMMENT_FAILED");
         }
     });
 

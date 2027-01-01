@@ -4,7 +4,11 @@
  */
 import admin from "firebase-admin";
 import { app } from "../../js/firebase.js";
-import { getFirebaseProjectId, getFirebaseDatabaseId } from "../../js/firebase-config.js";
+import {
+    getFirebaseProjectId,
+    getFirebaseDatabaseId,
+    resolveServerFirebaseWebApiKey,
+} from "../../js/firebase-config.js";
 import { getDoc, globalUserRef, tenantDocRef } from "../database/firestoreClient.js";
 import { TENANT_COLLECTIONS, ROOT } from "../database/schema.js";
 import { getStorageAdapter, getConfiguredStorageBackend } from "../storage/storageAdapter.js";
@@ -103,7 +107,7 @@ export async function getUserProfileViaIdToken(uid, idToken) {
  */
 export function isFirebaseTokenVerificationReady() {
     if (hasAdminCredentials()) return true;
-    const apiKey = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || app.options?.apiKey;
+    const apiKey = resolveServerFirebaseWebApiKey() || app.options?.apiKey;
     return Boolean(apiKey && apiKey !== PLACEHOLDER_API_KEY);
 }
 
@@ -154,7 +158,7 @@ export async function verifyIdToken(idToken) {
     const viaAdmin = await verifyIdTokenViaAdmin(idToken);
     if (viaAdmin) return viaAdmin;
 
-    const apiKey = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || app.options?.apiKey;
+    const apiKey = resolveServerFirebaseWebApiKey() || app.options?.apiKey;
     if (!apiKey || apiKey === PLACEHOLDER_API_KEY) {
         console.warn("[authService] verifyIdToken: FIREBASE_API_KEY not configured on server");
         return null;

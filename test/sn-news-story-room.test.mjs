@@ -31,7 +31,7 @@ const room = buildSarahNewsStoryRoom(story, edition);
 assert.ok(room.facts.length >= 2);
 assert.ok(room.timeline.length >= 1);
 assert.ok(room.related.length >= 1);
-assert.ok(room.sources.some((s) => s.role === "primary"));
-assert.ok(room.background);
+assert.equal(room.sources.length, 0);
+assert.equal(room.background, null);
 
 console.log("sn-news-story-room.test.mjs: ok");

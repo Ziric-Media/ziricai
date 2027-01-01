@@ -3,9 +3,9 @@ window.SARAH_PROTOTYPE = {
   SARAH_AVATAR_SRC: 'assets/sarah-avatar.svg',
 
   MOCK_USER: {
-    name: 'Spencer',
-    email: 'spencer@example.com',
-    avatar: 'assets/profile/spencer-avatar.jpg',
+    name: 'Member',
+    email: '',
+    avatar: 'assets/sarah-avatar.svg',
   },
 
   /**
@@ -212,11 +212,11 @@ window.SARAH_PROTOTYPE = {
       title: 'Personal Sarah',
       subtitle: 'Private — not shown on your public profile',
       items: [
-        { label: 'Personal Sarah status', detail: 'Active · 20 chats/day remaining', action: 'none' },
-        { label: 'Personalisation preferences', detail: 'Tone, language, memory', action: 'mock' },
+        { label: 'Personal Sarah status', detail: 'Active · plan usage below', action: 'sarah-status' },
+        { label: 'Personalisation preferences', detail: 'Tone, language, memory', action: 'personalisation' },
         { label: 'My Knowledge', detail: 'Sections Sarah may use', action: 'knowledge' },
-        { label: 'Activity & permissions', detail: 'What Sarah can access', action: 'mock' },
-        { label: 'Connected Company Sarah', detail: '2 businesses', action: 'mock' },
+        { label: 'Activity & permissions', detail: 'What Sarah can access', action: 'activity-perms' },
+        { label: 'Connected Company Sarah', detail: 'Businesses you follow or subscribe to', action: 'organisations' },
       ],
     },
     {
@@ -224,12 +224,12 @@ window.SARAH_PROTOTYPE = {
       title: 'My activity',
       subtitle: 'Your bookings and business interactions',
       items: [
-        { label: 'My bookings', detail: '1 pending approval', action: 'mock' },
-        { label: 'My enquiries', detail: 'Central Motors test drive', action: 'mock' },
-        { label: 'Business connections', detail: '3 active', action: 'mock' },
+        { label: 'My bookings', detail: 'Pending and confirmed bookings', action: 'bookings' },
+        { label: 'My enquiries', detail: 'Messages and follow-ups with businesses', action: 'chats' },
+        { label: 'Business connections', detail: 'Follows and subscriptions', action: 'organisations' },
         { label: 'My interactions', detail: 'Chats & follow-ups', action: 'chats' },
-        { label: 'Saved businesses', detail: '4 saved on Discover', action: 'discover' },
-        { label: 'My reviews', detail: 'Wave 2', action: 'disabled' },
+        { label: 'Saved businesses', detail: 'Discover favourites', action: 'discover' },
+        { label: 'My reviews', detail: 'Reviews you have left on Discover', action: 'reviews' },
       ],
     },
     {
@@ -237,13 +237,15 @@ window.SARAH_PROTOTYPE = {
       title: 'Account & privacy',
       subtitle: 'Private account controls',
       items: [
-        { label: 'Personal information', detail: 'Name, email, phone', action: 'mock' },
-        { label: 'Login & security', detail: 'Password, 2FA', action: 'mock' },
+        { label: 'Personal information', detail: 'Name, email, phone', action: 'personal-info' },
+        { label: 'Login & security', detail: 'Password and sign-in', action: 'security' },
         { label: 'Sign out', detail: 'End session on this device', action: 'sign-out' },
-        { label: 'Privacy controls', detail: 'Who can see your Status', action: 'mock' },
-        { label: 'Blocked accounts', detail: 'None', action: 'mock' },
+        { label: 'Sarah Network profile', detail: '@handle, headline, and visibility', action: 'network-profile' },
+        { label: 'Profile delegates', detail: 'Who can post on your behalf', action: 'network-delegates' },
+        { label: 'Privacy controls', detail: 'Status visibility and sharing', action: 'privacy' },
+        { label: 'Blocked accounts', detail: 'Accounts you have blocked', action: 'blocked' },
         { label: 'Notification preferences', detail: 'Organisations, announcements, Sarah Work, reminders', action: 'notif-prefs' },
-        { label: 'Data access & deletion', detail: 'Export or delete account', action: 'mock' },
+        { label: 'Data access & deletion', detail: 'Export or delete account', action: 'data-access' },
       ],
     },
     {
@@ -253,9 +255,9 @@ window.SARAH_PROTOTYPE = {
       items: [
         { label: 'Current subscription', detail: 'Sarah Free', action: 'billing' },
         { label: 'Upgrade membership', detail: 'Plus, Premium, Ultimate', action: 'billing' },
-        { label: 'AI usage & credits', detail: 'Mock usage meter', action: 'mock' },
-        { label: 'Payment methods', detail: 'Gate 6 — Wave 2', action: 'disabled' },
-        { label: 'Billing history', detail: 'No invoices yet', action: 'disabled' },
+        { label: 'AI usage & credits', detail: 'Plan usage and credits', action: 'billing' },
+        { label: 'Payment methods', detail: 'Cards and checkout', action: 'payment-methods' },
+        { label: 'Billing history', detail: 'Past invoices and receipts', action: 'billing-history' },
       ],
     },
   ],
@@ -266,10 +268,10 @@ window.SARAH_PROTOTYPE = {
       title: 'Business Sarah',
       subtitle: 'Professional assistant — separate from Personal Sarah',
       items: [
-        { label: 'Business Sarah status', detail: 'BP-01 shell · configure in BP-01F', action: 'mock' },
-        { label: 'Business My Knowledge', detail: 'Professional knowledge base · BP-01D', action: 'mock' },
-        { label: 'Company Portal connections', detail: '2 connected (mock) · BP-01G', action: 'mock' },
-        { label: 'Professional activity', detail: 'Assignments & approvals · BP-01C', action: 'mock' },
+        { label: 'Business Sarah status', detail: 'Professional assistant overview', action: 'biz-sarah-status' },
+        { label: 'Business My Knowledge', detail: 'Professional knowledge for Business Sarah', action: 'biz-knowledge' },
+        { label: 'Company Portal connections', detail: 'Linked organisations and portals', action: 'organisations' },
+        { label: 'Professional activity', detail: 'Notifications and assignments', action: 'notifications' },
       ],
     },
     {
@@ -277,8 +279,8 @@ window.SARAH_PROTOTYPE = {
       title: 'Business account',
       subtitle: 'Professional identity & security',
       items: [
-        { label: 'Verification', detail: 'Email · phone · professional (BP-01B)', action: 'mock' },
-        { label: 'Profile visibility', detail: 'Public / connections-only · BP-01B', action: 'mock' },
+        { label: 'Verification', detail: 'Email, phone, and professional checks', action: 'biz-verification' },
+        { label: 'Profile visibility', detail: 'Who can see your business profile', action: 'biz-visibility' },
         { label: 'Sign out', detail: 'End session on this device', action: 'sign-out' },
       ],
     },
@@ -288,7 +290,7 @@ window.SARAH_PROTOTYPE = {
       subtitle: 'Separate from personal subscription (BP-01 §7)',
       items: [
         { label: 'Business plan', detail: 'Business Starter (prototype)', action: 'billing' },
-        { label: 'Usage & limits', detail: 'Mock meter · BP-01H', action: 'mock' },
+        { label: 'Usage & limits', detail: 'Business plan usage', action: 'billing' },
       ],
     },
   ],
@@ -1033,7 +1035,8 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'plus',
       name: 'Sarah Plus',
-      price: 99,
+      price: 5.99,
+      currency: 'USD',
       dailyChats: 100,
       workTasksPerDay: 100,
       knowledgeLabel: '5 MB knowledge',
@@ -1042,7 +1045,8 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'premium',
       name: 'Sarah Premium',
-      price: 199,
+      price: 10.99,
+      currency: 'USD',
       dailyChats: 300,
       workTasksPerDay: 300,
       knowledgeLabel: '20 MB knowledge',
@@ -1051,11 +1055,66 @@ Reply with the slot you prefer and I will hold it pending your confirmation.
     {
       id: 'ultimate',
       name: 'Sarah Ultimate',
-      price: 399,
+      price: 21.99,
+      currency: 'USD',
       dailyChats: 1000,
       workTasksPerDay: 1000,
       knowledgeLabel: '100 MB knowledge',
       premiumModels: true,
+    },
+    {
+      id: 'professional',
+      name: 'Sarah Professional',
+      price: 32.99,
+      currency: 'USD',
+      priceLabel: '$32.99',
+      audience: 'For people who depend on Sarah regularly.',
+      dailyChats: null,
+      workTasksPerDay: null,
+      featureBullets: [
+        'Generous monthly AI credit allowance',
+        'Personal Sarah with stronger model access',
+        'Web research and source-backed answers',
+        'Document and PDF creation',
+        'Sarah Tasks and productivity workflows',
+        'Voice usage allowance',
+      ],
+    },
+    {
+      id: 'power',
+      name: 'Sarah Power',
+      price: 48.99,
+      currency: 'USD',
+      priceLabel: '$48.99',
+      audience: 'For professionals and intensive Sarah users.',
+      dailyChats: null,
+      workTasksPerDay: null,
+      featureBullets: [
+        'Higher monthly AI credit allowance',
+        'Priority access to advanced models',
+        'Deeper research capabilities',
+        'More document and project execution',
+        'Higher voice allowance',
+        'Higher task execution limits',
+      ],
+    },
+    {
+      id: 'flex',
+      name: 'Sarah Flex',
+      price: null,
+      priceLabel: 'Usage-based',
+      priceSub: 'Access fee + measured usage',
+      audience: "For users who don't want a fixed monthly credit cap.",
+      dailyChats: null,
+      workTasksPerDay: null,
+      featureBullets: [
+        'No fixed monthly AI credit allowance',
+        'Pay for actual measured consumption',
+        'Same approved Sarah capabilities',
+        'Detailed usage and cost dashboard',
+        'Configurable spending limits',
+        'Monthly itemised billing',
+      ],
     },
   ],
 
@@ -1166,8 +1225,12 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
 
   MOCK_DISCOVER_CATEGORIES: [
     { id: 'all', label: 'All', icon: 'grid' },
-    { id: 'fitness', label: 'Fitness', icon: 'fitness' },
     { id: 'food', label: 'Food', icon: 'food' },
+    { id: 'banking', label: 'Banking', icon: 'market' },
+    { id: 'telecom', label: 'Telecom', icon: 'market' },
+    { id: 'clothing', label: 'Clothing', icon: 'market' },
+    { id: 'hotels', label: 'Hotels', icon: 'market' },
+    { id: 'fitness', label: 'Fitness', icon: 'fitness' },
     { id: 'market', label: 'Market', icon: 'market' },
     { id: 'health', label: 'Health', icon: 'health' },
     { id: 'auto', label: 'Auto', icon: 'auto' },
@@ -1248,6 +1311,11 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
           name: 'Oat Flat White',
           price: 42,
           image: 'assets/discover/green-haven-1.jpg',
+          images: [
+            'assets/discover/green-haven-1.jpg',
+            'assets/discover/green-haven-hero.jpg',
+            'assets/discover/green-haven-2.jpg',
+          ],
           description: 'Barista oat milk, double shot espresso.',
         },
         {
@@ -1274,6 +1342,7 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       ],
       rating: 4.5,
       reviewCount: 196,
+      followerCount: 428,
       distanceKm: 1.9,
       featured: true,
       verified: true,
@@ -1302,6 +1371,7 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       avatarKey: 'smilemore',
       rating: 4.8,
       reviewCount: 312,
+      followerCount: 612,
       distanceKm: 2.4,
       featured: true,
       verified: true,
@@ -1372,6 +1442,7 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       avatarKey: 'centralMotors',
       rating: 4.6,
       reviewCount: 89,
+      followerCount: 156,
       distanceKm: 3.1,
       featured: false,
       verified: true,
@@ -1403,9 +1474,10 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       image: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600&q=80',
       rating: 4.7,
       reviewCount: 142,
+      followerCount: 890,
       distanceKm: 0.8,
       featured: true,
-      verified: false,
+      verified: true,
       address: '22 Gym Lane, Rosebank',
       description: 'HIIT, yoga, and strength classes with flexible packs. Ask Sarah about intro offers.',
       hours: [
@@ -1428,9 +1500,10 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?w=600&q=80',
       rating: 4.4,
       reviewCount: 67,
+      followerCount: 203,
       distanceKm: 2.2,
       featured: false,
-      verified: false,
+      verified: true,
       address: '5 Wellness Way, Rosebank',
       description: 'Massage, facials, and winter wellness packages. Book through Sarah App this month for member rates.',
       hours: [
@@ -1453,9 +1526,10 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       image: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&q=80',
       rating: 4.3,
       reviewCount: 521,
+      followerCount: 1240,
       distanceKm: 1.2,
       featured: false,
-      verified: false,
+      verified: true,
       address: '100 Main St, Johannesburg CBD',
       description: 'Local produce, pantry staples, and ready meals. Company Sarah shares weekly deals when you follow the store.',
       hours: [
@@ -1478,6 +1552,7 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       image: 'https://images.unsplash.com/photo-1585704032915-c3400ca4e3ac?w=600&q=80',
       rating: 4.5,
       reviewCount: 94,
+      followerCount: 318,
       distanceKm: 4.2,
       featured: false,
       verified: true,
@@ -1504,6 +1579,7 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
       image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&q=80',
       rating: 4.6,
       reviewCount: 228,
+      followerCount: 541,
       distanceKm: 1.5,
       featured: false,
       verified: true,
@@ -1527,38 +1603,36 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
     {
       id: 'q1',
       title: 'Quick insights',
-      statements: [
+      lines: [
         'Boost skills with a focused tip',
         'Try one new prompt pattern',
         'Review what worked last week',
         'Break big asks into steps',
-        'Pick a habit to build this week',
       ],
       prompt: 'Give me one insight to improve how I use Sarah this week.',
       icon: 'insight',
     },
     {
       id: 'q3',
-      title: 'Organise tasks',
-      statements: [
-        'Set clear priorities',
-        "Name today's top three",
-        'Group errands by area',
-        'One reminder per must-do',
-        'Clear finished items often',
+      title: 'Sarah Tasks',
+      lines: [
+        'Create a reminder without chat',
+        'Government services for your country',
+        'Track open tasks on the dashboard',
+        'Let Sarah follow up for you',
       ],
-      prompt: 'Help me organise my tasks and set priorities for tomorrow.',
+      prompt: '',
       icon: 'tasks',
+      action: { type: 'panel', panel: 'tasks' },
     },
     {
       id: 'q5',
       title: 'Use My Knowledge',
-      statements: [
+      lines: [
         'Answers from what you saved',
         'Sarah cites your saved facts',
         'Say what to add if gaps show',
         'Keep goals and dates current',
-        'Check what Sarah may access',
       ],
       prompt:
         'Answer using my saved My Knowledge where you have permission. If something is missing, say what you would need me to add.',
@@ -1566,17 +1640,16 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
     },
     {
       id: 'q6',
-      title: 'Week ahead',
-      statements: [
-        'Plan days and priorities',
-        'Map commitments by day',
-        'Block time for deep work',
-        'Leave buffer between meetings',
-        'Sunday prep for Monday',
+      title: 'Sarah Learning',
+      lines: [
+        'Curriculum-aware Sarah Learning',
+        'Primary, high school, and college levels',
+        'Set grade in Sarah Learn profile',
+        'Practice with step-by-step tutoring',
       ],
-      prompt:
-        "Let's look at my upcoming week. Consider saved commitments and goals where you have permission, and help me plan priorities.",
-      icon: 'calendar',
+      action: { type: 'panel', panel: 'learning' },
+      prompt: 'Help me study using the curriculum for my country and grade level.',
+      icon: 'knowledge',
     },
   ],
 
@@ -1614,6 +1687,11 @@ Dear Central Motors team, I am writing to request a test drive appointment this 
 
 (function resolveCompanyAvatars() {
   const proto = window.SARAH_PROTOTYPE;
+  const packs = window.DISCOVER_MARKET_NATIONAL_BRANDS || {};
+  const extraBrands = packs.ZA || window.DISCOVER_SA_NATIONAL_BRANDS || [];
+  if (extraBrands.length) {
+    proto.MOCK_DISCOVER_COMPANIES.push(...extraBrands);
+  }
   const map = proto.COMPANY_AVATARS || {};
   function apply(item) {
     if (item && item.avatarKey && map[item.avatarKey]) {

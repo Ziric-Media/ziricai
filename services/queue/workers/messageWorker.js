@@ -22,6 +22,10 @@ import {
     buildWhatsAppSystemPrompt,
     isGreetingMessage,
 } from "../../ai-core/whatsappConversationPrompt.js";
+import {
+    COMPANY_SARAH_SALES_AGENT_RULES,
+    enrichCompanySarahSystemPromptForSalesChat,
+} from "../../sarah/company/companySarahSalesAgentGuidance.js";
 import { getCompany } from "../../tenants/companyService.js";
 import { getDefaultAiEmployee } from "../../tenants/aiEmployeeService.js";
 import { getWhatsAppIntegration } from "../../tenants/integrationService.js";
@@ -563,7 +567,7 @@ async function processInboundMessage(job) {
 
     const clientZeroInbound = isClientZeroCompanyId(resolvedCompanyId);
 
-    const systemPrompt = buildWhatsAppSystemPrompt({
+    let systemPrompt = buildWhatsAppSystemPrompt({
         agent,
         companyId: resolvedCompanyId,
         companyName,
@@ -574,6 +578,12 @@ async function processInboundMessage(job) {
         historyLength: history.length,
         channel: outboundChannel,
     });
+    if (resolvedCompanyId) {
+        systemPrompt = enrichCompanySarahSystemPromptForSalesChat(
+            `${systemPrompt}\n\n${COMPANY_SARAH_SALES_AGENT_RULES}`,
+            text
+        );
+    }
 
     let schedulingContext =
         !clientZeroInbound && resolvedCompanyId && sender

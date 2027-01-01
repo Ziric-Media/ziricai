@@ -14,7 +14,7 @@ export const PERSONAL_SARAH_OPEN_WEB_TOOL_DEFINITIONS = [
         function: {
             name: "searchOpenWeb",
             description:
-                "Search the public internet (Google News RSS, Wikipedia, DuckDuckGo, optional Brave). Use for local politics, elections, coalition talks, current events in the user's country, definitions, facts, how-to — **prefer this over Sarah News** for local/current affairs. Automatically biases toward the user's profile country/city.",
+                "Search the public internet (Brave primary index, optional Exa deep retrieval, Google News RSS, Wikipedia, DuckDuckGo). Use for local politics, elections, coalition talks, current events in the user's country, definitions, facts, how-to, local services and prices — **prefer this over Sarah News** for local/current affairs. Automatically biases toward the user's profile country/city. Results are third-party retrieval, not verified fact.",
             parameters: {
                 type: "object",
                 properties: {
@@ -65,8 +65,12 @@ export async function executePersonalSarahOpenWebTool(toolName, ctx, args = {}) 
                 maxResults: args.maxResults,
                 localeHint: locale,
                 includeGoogleNews: true,
+                usageOrigin: "tool",
             });
-            const message = formatOpenWebSearchForPersonalSarah(payload);
+            let message = formatOpenWebSearchForPersonalSarah(payload);
+            if (payload.fromTurnCache) {
+                message = `(Reused open-web results from this turn — no extra search.)\n\n${message}`;
+            }
             return {
                 success: payload.ok,
                 tool: toolName,
@@ -83,8 +87,11 @@ export async function executePersonalSarahOpenWebTool(toolName, ctx, args = {}) 
             return { success: false, tool: toolName, error: "url is required" };
         }
         try {
-            const payload = await readOpenWebPage(url);
-            const message = formatOpenWebPageForPersonalSarah(payload);
+            const payload = await readOpenWebPage(url, { usageOrigin: "tool" });
+            let message = formatOpenWebPageForPersonalSarah(payload);
+            if (payload.fromTurnCache) {
+                message = `(Reused page text from this turn — no extra fetch.)\n\n${message}`;
+            }
             return {
                 success: payload.ok,
                 tool: toolName,

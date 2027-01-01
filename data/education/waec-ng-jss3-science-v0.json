@@ -1,0 +1,61 @@
+{
+  "curriculumId": "waec-ng-2024",
+  "title": "Basic Science & Technology — JSS 3 (pilot seed)",
+  "country": "NG",
+  "authority": "NERDC / WAEC pathway (reference; pilot manually seeded)",
+  "educationLevel": "secondary",
+  "gradeBand": "JSS3",
+  "version": "pilot-v0",
+  "licence": "internal_pilot_derived",
+  "reviewStatus": "draft",
+  "effectiveFrom": "2026-01-01",
+  "nodes": [
+    {
+      "nodeId": "waec-ng-2024:JSS3:science:ecosystem",
+      "subject": "Basic Science",
+      "topic": "Ecosystem",
+      "title": "Ecosystems and food chains",
+      "learningObjectives": [
+        "Define ecosystem, habitat and niche.",
+        "Construct simple food chains and food webs.",
+        "Explain roles of producers, consumers and decomposers."
+      ],
+      "assessmentHints": "WAEC Basic Science style; labelled diagrams."
+    },
+    {
+      "nodeId": "waec-ng-2024:JSS3:science:force_motion",
+      "subject": "Basic Science",
+      "topic": "Force and motion",
+      "title": "Force and motion",
+      "learningObjectives": [
+        "Define speed, velocity and acceleration in everyday terms.",
+        "Relate force to change in motion.",
+        "Solve simple numerical problems with SI units."
+      ],
+      "assessmentHints": "Show formula and substitution."
+    },
+    {
+      "nodeId": "waec-ng-2024:JSS3:science:reproduction",
+      "subject": "Basic Science",
+      "topic": "Reproduction in plants and animals",
+      "title": "Reproduction",
+      "learningObjectives": [
+        "Compare sexual and asexual reproduction.",
+        "Outline human reproductive organs at JSS level.",
+        "Link pollination to plant reproduction."
+      ],
+      "assessmentHints": "Age-appropriate vocabulary; no graphic content."
+    },
+    {
+      "nodeId": "waec-ng-2024:JSS3:science:exam_prep",
+      "subject": "Basic Science",
+      "topic": "BECE revision",
+      "title": "JSS 3 revision integrator",
+      "learningObjectives": [
+        "Review key themes across JSS1–3 science.",
+        "Answer mixed objective and short theory questions."
+      ],
+      "assessmentHints": "Practice mode; integrity rules apply."
+    }
+  ]
+}

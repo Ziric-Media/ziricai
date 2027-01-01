@@ -19,8 +19,11 @@ import {
     saveBusinessDirectoryEntry,
     verificationBadge,
 } from "../users/businessDirectoryService.js";
-import { getCompany } from "../tenants/companyService.js";
+import { getCompany, getCompanyGeneralSettings } from "../tenants/companyService.js";
 import { ensureCompanyAgent } from "./agentRegistryService.js";
+import {
+    isPortalSyncedDiscoverTenant,
+} from "../discover/discoverPortalEntryMerge.js";
 
 /** Agent summary for the public profile (active agents only; no internals). */
 async function publicAgentRef(companyId) {
@@ -168,12 +171,22 @@ function productsList(value) {
             const price = row.price ? str(row.price, 40, "products.price") : null;
             const imageUrl = row.imageUrl ? discoverMediaUrl(row.imageUrl, "products.imageUrl") : null;
             const promotion = row.promotion ? str(row.promotion, 80, "products.promotion") : null;
+            let imageUrls = [];
+            if (Array.isArray(row.imageUrls)) {
+                if (row.imageUrls.length > 8) {
+                    throw bad("products.imageUrls has too many entries (max 8).", "PROFILE_INVALID", { field: "products.imageUrls" });
+                }
+                imageUrls = row.imageUrls
+                    .map((u) => (u ? discoverMediaUrl(u, "products.imageUrls") : null))
+                    .filter(Boolean);
+            }
             return {
                 id,
                 name,
                 ...(description ? { description } : {}),
                 ...(price ? { price } : {}),
                 ...(imageUrl ? { imageUrl } : {}),
+                ...(imageUrls.length ? { imageUrls } : {}),
                 ...(promotion ? { promotion } : {}),
             };
         })
@@ -260,13 +273,32 @@ async function tenantRecord(companyId, deps) {
     return company;
 }
 
+/** Merge settings subcollection + owner email so publish eligibility matches Firestore reality. */
+async function companyForNetworkEligibility(companyId, deps) {
+    const company = await tenantRecord(companyId, deps);
+    const general = await getCompanyGeneralSettings(companyId).catch(() => ({}));
+    const ownerEmail =
+        company.ownerEmail ||
+        company.email ||
+        (company.owner && typeof company.owner === "object" ? company.owner.email : "") ||
+        "";
+    return {
+        ...company,
+        ownerEmail,
+        settings: {
+            ...(company.settings && typeof company.settings === "object" ? company.settings : {}),
+            ...(general && typeof general === "object" ? general : {}),
+        },
+    };
+}
+
 /**
  * Tenant view: published state, draft, restricted block, eligibility + publish blockers.
  * @param {string} companyId
  * @param {{ getCompany?: Function }} [deps]
  */
 export async function getListing(companyId, deps = {}) {
-    const company = await tenantRecord(companyId, deps);
+    const company = await companyForNetworkEligibility(companyId, deps);
     const entry = await loadEntry(companyId);
     const entity = await getOrgEntityByCompanyId(companyId);
     const published = Boolean(entry && entry.discoverability === "public");
@@ -315,6 +347,19 @@ export async function saveListingDraft(companyId, input, actorUid = null, deps =
         draftUpdatedBy: actorUid,
         discoverability: entry?.discoverability || "hidden",
     });
+    if (
+        isPortalSyncedDiscoverTenant(entry, companyId) &&
+        entry?.discoverability === "public"
+    ) {
+        const merged = { ...publicFromEntry(entry), ...draft };
+        if (!missingRequiredFields(merged).length) {
+            try {
+                return await publishListing(companyId, actorUid, deps);
+            } catch (err) {
+                console.warn("[networkProfileService] discover demo auto-publish:", companyId, err.message);
+            }
+        }
+    }
     return getListing(companyId, deps);
 }
 
@@ -322,7 +367,7 @@ export async function saveListingDraft(companyId, input, actorUid = null, deps =
  * Publish the draft to Sarah Network / Discover. Requires: eligible tenant, complete profile, entity not suspended.
  */
 export async function publishListing(companyId, actorUid = null, deps = {}) {
-    const company = await tenantRecord(companyId, deps);
+    const company = await companyForNetworkEligibility(companyId, deps);
     const verdict = evaluateNetworkEligibility(company);
     if (!verdict.eligible) {
         throw Object.assign(new Error("This tenant is not eligible to be listed on Sarah Network."), {
