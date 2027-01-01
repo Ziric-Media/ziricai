@@ -85,7 +85,16 @@ function renderPreflight() {
   document.getElementById('sc-call-start-btn')?.addEventListener('click', () => void startCallFromPreflight());
 }
 
-function waitForIceGatheringComplete(pc, timeoutMs = 1000) {
+function isMobileVoiceClient() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || '');
+}
+
+function iceGatherTimeoutMs() {
+  return isMobileVoiceClient() ? 5000 : 1500;
+}
+
+function waitForIceGatheringComplete(pc, timeoutMs = iceGatherTimeoutMs()) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
     const finish = () => {
@@ -477,7 +486,13 @@ async function teardownRtc() {
   }
 }
 
-const MIC_CONSTRAINTS = { audio: { echoCancellation: true, noiseSuppression: true } };
+const MIC_CONSTRAINTS = {
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  },
+};
 
 function acquireMicStream() {
   if (!window.isSecureContext) {
@@ -496,6 +511,10 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
     renderFailed('PROVIDER', 'Voice calls need server configuration. You can still use chat and voice notes.');
     return;
   }
+  if (typeof RTCPeerConnection === 'undefined') {
+    renderFailed('NETWORK', 'Voice calls are not supported in this browser. Try Safari or Chrome on your phone.');
+    return;
+  }
   if (!window.isSecureContext) {
     renderFailed('MIC_DENIED', 'Microphone needs HTTPS.');
     return;
@@ -512,14 +531,19 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
   try {
     const stream = preacquiredStream || (await acquireMicStream());
     const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-      iceCandidatePoolSize: 4,
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+      ],
+      iceCandidatePoolSize: isMobileVoiceClient() ? 8 : 4,
+      bundlePolicy: 'max-bundle',
     });
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pc.ontrack = (ev) => {
       const audio = getRemoteAudioEl();
       audio.srcObject = ev.streams[0];
       void applySpeakerRoute();
+      void audio.play?.().catch(() => null);
     };
 
     attachOaiDataChannel(pc);
@@ -820,17 +844,18 @@ export async function openSarahCallPreflight(opts = {}) {
   const cfgPromise = loadSarahCallConfig();
   const micPromise = acquireMicStream().catch((err) => err);
 
-  const cfgRes = await cfgPromise;
+  const [cfgRes, micOrErrFirst] = await Promise.all([cfgPromise, micPromise]);
+  const releaseMic = (stream) => {
+    if (stream && !(stream instanceof Error)) stream.getTracks().forEach((t) => t.stop());
+  };
   if (cfgRes?.code === 'AUTH_REQUIRED') {
-    const micOrErr = await micPromise;
-    if (micOrErr && !(micOrErr instanceof Error)) micOrErr.getTracks().forEach((t) => t.stop());
+    releaseMic(micOrErrFirst);
     closeAll();
     hooks.toast?.('Sign in to call Sarah.');
     return;
   }
   if (cfgRes?.error) {
-    const micOrErr = await micPromise;
-    if (micOrErr && !(micOrErr instanceof Error)) micOrErr.getTracks().forEach((t) => t.stop());
+    releaseMic(micOrErrFirst);
     closeAll();
     const hint =
       cfgRes.status === 404
@@ -840,13 +865,12 @@ export async function openSarahCallPreflight(opts = {}) {
     return;
   }
   if (!config.enabled) {
-    const micOrErr = await micPromise;
-    if (micOrErr && !(micOrErr instanceof Error)) micOrErr.getTracks().forEach((t) => t.stop());
+    releaseMic(micOrErrFirst);
     closeAll();
     hooks.toast?.('Sarah Call is turned off on the server (SARAH_CALL_ENABLED).');
     return;
   }
-  const micOrErr = await micPromise;
+  const micOrErr = micOrErrFirst;
   if (micOrErr instanceof Error) {
     const msg = friendlyCallError(micOrErr.message || 'Microphone required');
     renderFailed(micOrErr.name === 'NotAllowedError' ? 'MIC_DENIED' : 'NETWORK', msg);

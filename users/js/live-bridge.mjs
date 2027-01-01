@@ -160,6 +160,13 @@ export function formatSarahApiError(error) {
   return 'Request failed';
 }
 
+function sarahCallRequestTimeoutMs() {
+  const mobile = /iPhone|iPad|iPod|Android|Mobile/i.test(
+    typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
+  );
+  return mobile ? 120_000 : 90_000;
+}
+
 async function apiRequest(path, options = {}) {
   const { silent = false, timeoutMs = 28000, __authRetry = false, feedRequest = false, ...fetchOptions } = options;
   const controller = new AbortController();
@@ -646,7 +653,7 @@ export async function startSarahCall(body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {}),
-    timeoutMs: 90_000,
+    timeoutMs: sarahCallRequestTimeoutMs(),
   });
   if (res.error) return { error: res.error, code: res.code, status: res.status };
   return res.data;
