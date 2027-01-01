@@ -179,7 +179,70 @@ function sarahCallRequestTimeoutMs() {
   return mobile ? 120_000 : 90_000;
 }
 
-async function apiRequest(path, options = {}) {
+function isMobileClient() {
+  return /iPhone|iPad|iPod|Android|Mobile/i.test(
+    typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
+  );
+}
+
+export function isSarahVoiceNetworkPaused() {
+  if (typeof window === 'undefined') return false;
+  if (window.__SC_CALL_BUSY) return true;
+  const until = Number(window.__SC_CALL_NETWORK_COOLDOWN_UNTIL) || 0;
+  return Date.now() < until;
+}
+
+function isDeferrableBackgroundGet(path, method = 'GET') {
+  if (String(method || 'GET').toUpperCase() !== 'GET') return false;
+  if (!isSarahVoiceNetworkPaused()) return false;
+  const p = String(path || '').split('?')[0];
+  if (p === '/api/health') return false;
+  if (isSarahCallApiPath(p)) return false;
+  return true;
+}
+
+async function waitForVoiceNetworkUnpaused(path, method) {
+  if (!isDeferrableBackgroundGet(path, method)) return;
+  let spins = 0;
+  while (isSarahVoiceNetworkPaused() && spins < 90) {
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 100);
+    });
+    spins += 1;
+  }
+}
+
+const apiGetInflight = new Map();
+let apiActiveRequests = 0;
+const apiRequestWaiters = [];
+
+function apiMaxConcurrent() {
+  return isMobileClient() ? 4 : 12;
+}
+
+async function withApiSlot(fn) {
+  while (apiActiveRequests >= apiMaxConcurrent()) {
+    await new Promise((resolve) => {
+      apiRequestWaiters.push(resolve);
+    });
+  }
+  apiActiveRequests += 1;
+  try {
+    return await fn();
+  } finally {
+    apiActiveRequests = Math.max(0, apiActiveRequests - 1);
+    const next = apiRequestWaiters.shift();
+    if (next) next();
+  }
+}
+
+function apiGetDedupeKey(path, method) {
+  const m = String(method || 'GET').toUpperCase();
+  if (m !== 'GET') return '';
+  return `${m}:${String(path || '').split('?')[0]}`;
+}
+
+async function apiRequestCore(path, options = {}) {
   const { silent = false, timeoutMs = 28000, __authRetry = false, feedRequest = false, ...fetchOptions } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -198,7 +261,7 @@ async function apiRequest(path, options = {}) {
       if (res.status === 401 && !__authRetry && (code === 'UNAUTHORIZED' || /authentication required/i.test(message))) {
         const refreshed = await ensureFreshAuthToken();
         if (!refreshed.error) {
-          return apiRequest(path, { ...options, __authRetry: true });
+          return apiRequest(path, { ...options, __authRetry: true, skipDedupe: true });
         }
       }
       return out;
@@ -206,7 +269,7 @@ async function apiRequest(path, options = {}) {
     return { data, status: res.status };
   } catch (err) {
     const raw = String(err?.message || '');
-    const failedToFetch = /failed to fetch|networkerror|load failed/i.test(raw);
+    const failedToFetch = /failed to fetch|networkerror|load failed|insufficient_resources/i.test(raw);
     const message =
       err?.name === 'AbortError'
         ? 'Request timed out. Check your connection and try again.'
@@ -216,10 +279,34 @@ async function apiRequest(path, options = {}) {
             : 'Connection lost or the server is slow. Your post may still go through — wait a moment and refresh.'
           : raw || 'Network error';
     if (!silent) console.warn('[SarahLive]', message);
-    return { error: message, code: err?.name === 'AbortError' ? 'TIMEOUT' : undefined };
+    return {
+      error: message,
+      code: err?.name === 'AbortError' ? 'TIMEOUT' : /insufficient_resources/i.test(raw) ? 'ERR_INSUFFICIENT_RESOURCES' : undefined,
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function apiRequest(path, options = {}) {
+  const { skipDedupe = false, __authRetry = false, ...rest } = options;
+  const method = rest.method || 'GET';
+  await waitForVoiceNetworkUnpaused(path, method);
+
+  const dedupeKey = !skipDedupe && !__authRetry ? apiGetDedupeKey(path, method) : '';
+  if (dedupeKey && apiGetInflight.has(dedupeKey)) {
+    return apiGetInflight.get(dedupeKey);
+  }
+
+  const task = withApiSlot(() => apiRequestCore(path, { __authRetry, ...rest }));
+
+  if (dedupeKey) {
+    apiGetInflight.set(dedupeKey, task);
+    task.finally(() => {
+      if (apiGetInflight.get(dedupeKey) === task) apiGetInflight.delete(dedupeKey);
+    });
+  }
+  return task;
 }
 
 function readSessionId() {
@@ -606,10 +693,35 @@ export async function fetchActiveSession() {
   };
 }
 
-export async function fetchPersonalSessions() {
-  const res = await apiRequest('/api/personal-sarah/sessions', { silent: true });
-  if (res.error) return { error: res.error, code: res.code, status: res.status };
-  return { sessions: res.data?.sessions || [] };
+let personalSessionsInflight = null;
+let personalSessionsCache = null;
+let personalSessionsCacheAt = 0;
+const PERSONAL_SESSIONS_CACHE_MS = 20_000;
+
+export async function fetchPersonalSessions({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && personalSessionsCache && now - personalSessionsCacheAt < PERSONAL_SESSIONS_CACHE_MS) {
+    return personalSessionsCache;
+  }
+  if (!force && personalSessionsInflight) return personalSessionsInflight;
+
+  personalSessionsInflight = (async () => {
+    const res = await apiRequest('/api/personal-sarah/sessions', { silent: true });
+    const out = res.error
+      ? { error: res.error, code: res.code, status: res.status }
+      : { sessions: res.data?.sessions || [] };
+    if (!res.error) {
+      personalSessionsCache = out;
+      personalSessionsCacheAt = Date.now();
+    } else if (personalSessionsCache) {
+      return personalSessionsCache;
+    }
+    return out;
+  })().finally(() => {
+    personalSessionsInflight = null;
+  });
+
+  return personalSessionsInflight;
 }
 
 export async function archivePersonalSarahSession(sessionId) {
@@ -724,12 +836,33 @@ export async function invokeSarahCallTool(callId, body) {
   return res.data || { result: res.result };
 }
 
-export async function fetchPersonalVoiceConfig() {
+let personalVoiceConfigInflight = null;
+let personalVoiceConfigCache = null;
+let personalVoiceConfigCacheAt = 0;
+const PERSONAL_VOICE_CONFIG_CACHE_MS = 120_000;
+
+export async function fetchPersonalVoiceConfig({ force = false } = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
-  const res = await apiRequest('/api/personal-sarah/voice/config', { silent: true });
-  if (res.error) return { error: res.error, code: res.code };
-  return { voice: res.data?.voice || res.data };
+  const now = Date.now();
+  if (!force && personalVoiceConfigCache && now - personalVoiceConfigCacheAt < PERSONAL_VOICE_CONFIG_CACHE_MS) {
+    return personalVoiceConfigCache;
+  }
+  if (!force && personalVoiceConfigInflight) return personalVoiceConfigInflight;
+
+  personalVoiceConfigInflight = (async () => {
+    const res = await apiRequest('/api/personal-sarah/voice/config', { silent: true });
+    const out = res.error ? { error: res.error, code: res.code } : { voice: res.data?.voice || res.data };
+    if (!res.error) {
+      personalVoiceConfigCache = out;
+      personalVoiceConfigCacheAt = Date.now();
+    } else if (personalVoiceConfigCache) return personalVoiceConfigCache;
+    return out;
+  })().finally(() => {
+    personalVoiceConfigInflight = null;
+  });
+
+  return personalVoiceConfigInflight;
 }
 
 export async function speakPersonalSarahText(text, opts = {}) {
@@ -828,10 +961,6 @@ let personalQuotaCache = null;
 let personalQuotaCacheAt = 0;
 const PERSONAL_QUOTA_CACHE_MS = 12_000;
 
-function sarahCallBusy() {
-  return typeof window !== 'undefined' && Boolean(window.__SC_CALL_BUSY);
-}
-
 export function invalidatePersonalQuotaCache() {
   personalQuotaCache = null;
   personalQuotaCacheAt = 0;
@@ -841,7 +970,7 @@ export async function fetchPersonalQuota({ force = false } = {}) {
   const now = Date.now();
   const cachedFresh = personalQuotaCache && now - personalQuotaCacheAt < PERSONAL_QUOTA_CACHE_MS;
   if (!force && cachedFresh) return personalQuotaCache;
-  if (!force && sarahCallBusy()) {
+  if (!force && isSarahVoiceNetworkPaused()) {
     if (personalQuotaCache) return personalQuotaCache;
     return { quota: {}, deferred: true };
   }
@@ -1725,12 +1854,35 @@ export async function fetchRevenuePublicConfig() {
   return { config: res.data || {} };
 }
 
-export async function fetchMySubscription() {
+let mySubscriptionInflight = null;
+let mySubscriptionCache = null;
+let mySubscriptionCacheAt = 0;
+const MY_SUBSCRIPTION_CACHE_MS = 45_000;
+
+export async function fetchMySubscription({ force = false } = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
-  const res = await apiRequest('/api/revenue/subscription/me', { silent: true });
-  if (res.error) return { error: res.error, code: res.code };
-  return { subscription: res.data?.subscription, entitlement: res.data?.entitlement };
+  const now = Date.now();
+  if (!force && mySubscriptionCache && now - mySubscriptionCacheAt < MY_SUBSCRIPTION_CACHE_MS) {
+    return mySubscriptionCache;
+  }
+  if (!force && mySubscriptionInflight) return mySubscriptionInflight;
+
+  mySubscriptionInflight = (async () => {
+    const res = await apiRequest('/api/revenue/subscription/me', { silent: true });
+    const out = res.error
+      ? { error: res.error, code: res.code }
+      : { subscription: res.data?.subscription, entitlement: res.data?.entitlement };
+    if (!res.error) {
+      mySubscriptionCache = out;
+      mySubscriptionCacheAt = Date.now();
+    } else if (mySubscriptionCache) return mySubscriptionCache;
+    return out;
+  })().finally(() => {
+    mySubscriptionInflight = null;
+  });
+
+  return mySubscriptionInflight;
 }
 
 export async function checkoutConsumerPlan(skuId, opts = {}) {
@@ -2292,11 +2444,33 @@ async function requireSignedInConsumer() {
 }
 
 /** All of the signed-in user's relationships → `{ connections: [{ snId, state, consent }] }`. */
-export async function fetchConnections() {
+let connectionsInflight = null;
+let connectionsCache = null;
+let connectionsCacheAt = 0;
+const CONNECTIONS_CACHE_MS = 30_000;
+
+export async function fetchConnections({ force = false } = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
-  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/connections', { silent: true }));
-  return out.error ? out : { connections: out.data?.connections || [] };
+  const now = Date.now();
+  if (!force && connectionsCache && now - connectionsCacheAt < CONNECTIONS_CACHE_MS) {
+    return connectionsCache;
+  }
+  if (!force && connectionsInflight) return connectionsInflight;
+
+  connectionsInflight = (async () => {
+    const out = normaliseNetworkResult(await apiRequest('/api/network/v1/connections', { silent: true }));
+    const result = out.error ? out : { connections: out.data?.connections || [] };
+    if (!out.error) {
+      connectionsCache = result;
+      connectionsCacheAt = Date.now();
+    } else if (connectionsCache) return connectionsCache;
+    return result;
+  })().finally(() => {
+    connectionsInflight = null;
+  });
+
+  return connectionsInflight;
 }
 
 /**
@@ -2382,12 +2556,35 @@ export async function registerPushDevice({ token, consent = true, platform = 'we
 }
 
 /** SNA-01E — global notification prefs (push + quiet hours). */
-export async function fetchMyNotificationPreferences() {
+let notifPrefsInflight = null;
+let notifPrefsCache = null;
+let notifPrefsCacheAt = 0;
+const NOTIF_PREFS_CACHE_MS = 120_000;
+
+export async function fetchMyNotificationPreferences({ force = false } = {}) {
   const blocked = await requireSignedInConsumer();
   if (blocked) return blocked;
-  const out = normaliseNetworkResult(await apiRequest('/api/network/v1/my-notification-preferences', { silent: true }));
-  if (out.error) return out;
-  return { prefs: out.data?.prefs || {}, status: out.status };
+  const now = Date.now();
+  if (!force && notifPrefsCache && now - notifPrefsCacheAt < NOTIF_PREFS_CACHE_MS) {
+    return notifPrefsCache;
+  }
+  if (!force && notifPrefsInflight) return notifPrefsInflight;
+
+  notifPrefsInflight = (async () => {
+    const out = normaliseNetworkResult(
+      await apiRequest('/api/network/v1/my-notification-preferences', { silent: true })
+    );
+    const result = out.error ? out : { prefs: out.data?.prefs || {}, status: out.status };
+    if (!out.error) {
+      notifPrefsCache = result;
+      notifPrefsCacheAt = Date.now();
+    } else if (notifPrefsCache) return notifPrefsCache;
+    return result;
+  })().finally(() => {
+    notifPrefsInflight = null;
+  });
+
+  return notifPrefsInflight;
 }
 
 export async function updateMyNotificationPreferences(prefs) {
@@ -2813,6 +3010,7 @@ function mountPublicApi() {
     transcribePersonalSarahAudioFile,
     sendPersonalMessage,
     checkApiHealth,
+    isSarahVoiceNetworkPaused,
     getConnectionState,
     onConnectionChange,
     signIn,

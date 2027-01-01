@@ -2747,6 +2747,7 @@ let snaPrefsEndpointMissing = false;
 
 async function pullSnaPrefsFromServer() {
   if (snaPrefsEndpointMissing) return;
+  if (window.SarahLive?.isSarahVoiceNetworkPaused?.()) return;
   if (!personalSarahLiveActive() || !window.SarahLive?.fetchMyNotificationPreferences) return;
   try {
     const res = await window.SarahLive.fetchMyNotificationPreferences();
@@ -7082,6 +7083,7 @@ function applyConsumerProfileToUi(profile) {
 
 async function syncPersonalSarahSessionsFromServer({ force = false, silent = false } = {}) {
   if (!personalSarahLiveActive()) return;
+  if (!force && window.SarahLive?.isSarahVoiceNetworkPaused?.()) return;
   const now = Date.now();
   if (!force && now - personalSarahSessionsLastSyncAt < PERSONAL_SESSIONS_SYNC_MIN_MS) {
     return;
@@ -16432,7 +16434,7 @@ async function bindSarahCallUi() {
     await mod.initSarahCall(sarahCallHooks());
     return;
   }
-  if (personalSarahLiveActive()) {
+  if (personalSarahLiveActive() && !window.SarahLive?.isSarahVoiceNetworkPaused?.()) {
     await mod.refreshSarahCallConfig?.();
   }
 }
@@ -17380,6 +17382,10 @@ async function renderSarahHomeIntelligence() {
   }
 
   if (!live) {
+    return;
+  }
+
+  if (window.SarahLive?.isSarahVoiceNetworkPaused?.()) {
     return;
   }
 
@@ -20164,6 +20170,7 @@ function applyLiveConnection(connection) {
 }
 
 async function refreshLiveConnections() {
+  if (window.SarahLive?.isSarahVoiceNetworkPaused?.()) return;
   if (!discoverLiveActive() || !window.SarahLive?.isSignedIn?.()) return;
   if (liveConnections._promise) return liveConnections._promise;
   liveConnections.loading = true;

@@ -513,7 +513,11 @@ function acquireMicStream() {
 }
 
 function setSarahCallBusy(busy) {
-  if (typeof window !== 'undefined') window.__SC_CALL_BUSY = Boolean(busy);
+  if (typeof window === 'undefined') return;
+  window.__SC_CALL_BUSY = Boolean(busy);
+  if (!busy) {
+    window.__SC_CALL_NETWORK_COOLDOWN_UNTIL = Date.now() + 6000;
+  }
 }
 
 async function startSarahCallSession(callOpts, { skipShell = false, preacquiredStream = null } = {}) {
