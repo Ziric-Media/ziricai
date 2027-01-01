@@ -2119,6 +2119,7 @@ function scanNewLiveNotifications(items) {
 
 async function refreshLiveNotifications() {
   if (window.__SC_CALL_BUSY) return;
+  if (window.SarahLive?.isAuthRefreshBackoffActive?.()) return;
   if (!notifLiveActive() || liveNotifs.loading) return;
   if (!window.SarahLive?.isSignedIn?.()) {
     if (window.SarahLive?.isAuthReady?.() === false) return;
@@ -5778,15 +5779,6 @@ async function submitCreatePost() {
       if (session.code === 'AUTH_REQUIRED') setRoute('auth');
       return;
     }
-    setCreatePostStatus('Refreshing session…');
-    const tokenRefresh = await window.SarahLive.ensureFreshAuthToken?.();
-    if (tokenRefresh?.error) {
-      const msg = window.SarahLive.formatSarahApiError?.(tokenRefresh.error) || tokenRefresh.error;
-      setCreatePostStatus(msg);
-      showProtoToast(msg, { ms: 6000 });
-      if (tokenRefresh.code === 'AUTH_REQUIRED') setRoute('auth');
-      return;
-    }
     setCreatePostStatus('Preparing your profile…');
     const ready = await window.SarahLive.ensureConsumerReady?.();
     if (ready?.error) {
@@ -6984,7 +6976,6 @@ async function saveConsumerRegistrationFromForm(form, { statusEl } = {}) {
     setStatus(ready.error);
     return { error: ready.error };
   }
-  await window.SarahLive.ensureFreshAuthToken?.();
   const res = await window.SarahLive.patchConsumerProfile(buildConsumerRegistrationPatch(validated));
   if (res.error) {
     setStatus(res.error);
@@ -23258,6 +23249,7 @@ function init() {
   if (personalSarahLiveActive() && window.SarahLive?.pollDuePersonalReminders) {
     const pollServerReminders = async () => {
       if (window.__SC_CALL_BUSY) return;
+      if (window.SarahLive?.isAuthRefreshBackoffActive?.()) return;
       if (!window.SarahLive?.isSignedIn?.()) return;
       const res = await window.SarahLive.pollDuePersonalReminders();
       if (res.error || !(res.delivered > 0)) return;

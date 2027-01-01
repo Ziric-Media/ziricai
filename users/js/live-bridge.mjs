@@ -11,6 +11,11 @@ import {
   setPersistence,
   browserLocalPersistence,
 } from 'firebase/auth';
+import {
+  runSingleflightForcedRefresh,
+  isAuthRefreshBackoffActive,
+  isQuotaExceededError,
+} from './sarah-auth-refresh-coordinator.mjs';
 
 const POPIA_CONSENT_VERSION = 'sarah-u1-2026-11-04';
 const SESSION_STORAGE_KEY = 'sarah.app.personalSarah.sessionId';
@@ -244,6 +249,16 @@ function apiGetDedupeKey(path, method) {
 
 async function apiRequestCore(path, options = {}) {
   const { silent = false, timeoutMs = 28000, __authRetry = false, feedRequest = false, ...fetchOptions } = options;
+  if (
+    isAuthRefreshBackoffActive() &&
+    auth?.currentUser &&
+    path !== '/api/health'
+  ) {
+    return {
+      error: 'Authentication temporarily unavailable. Try again in a moment.',
+      code: 'AUTH_QUOTA_BACKOFF',
+    };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -620,13 +635,20 @@ export async function ensureFreshAuthToken() {
   await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) return { error: 'Sign in to continue', code: 'AUTH_REQUIRED' };
-  try {
-    await user.getIdToken(true);
-    signedInUser = user;
-    return { ok: true };
-  } catch (err) {
-    return { error: err.message || 'Could not refresh sign-in', code: 'AUTH_TOKEN_FAILED' };
-  }
+
+  return runSingleflightForcedRefresh(async () => {
+    try {
+      await user.getIdToken(true);
+      signedInUser = user;
+      return { ok: true };
+    } catch (err) {
+      const message = err?.message || 'Could not refresh sign-in';
+      return {
+        error: message,
+        code: isQuotaExceededError(err) ? 'AUTH_QUOTA_BACKOFF' : 'AUTH_TOKEN_FAILED',
+      };
+    }
+  });
 }
 
 /** Mobile TWA often needs a moment after paint before Firebase user is attachable. */
@@ -927,8 +949,6 @@ export async function transcribePersonalSarahAudioFile(file) {
   if (!file) return { error: 'No file', code: 'AUDIO_REQUIRED' };
   const session = await waitForLiveSession(8000);
   if (!session.ok) return session;
-  const tok = await ensureFreshAuthToken();
-  if (tok.error) return tok;
   const fd = new FormData();
   fd.append('audio', file, file.name || 'voice.webm');
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2170,8 +2190,6 @@ export async function createStatusFeedComment(postId, payload = {}) {
 export async function ensureConsumerReady() {
   const session = await waitForLiveSession(8000);
   if (!session.ok) return { error: session.error, code: session.code || 'AUTH_REQUIRED' };
-  const tok = await ensureFreshAuthToken();
-  if (tok.error) return tok;
   try {
     const email = signedInUser.email || '';
     const guessName = email.split('@')[0]?.replace(/[._-]+/g, ' ')?.trim() || 'Member';
@@ -2845,8 +2863,6 @@ export async function uploadChatMedia(file, { timeoutMs = 120000 } = {}) {
   const mimeType = normalizeClientChatUploadMime(file);
   const session = await waitForLiveSession(8000);
   if (!session.ok) return session;
-  const tok = await ensureFreshAuthToken();
-  if (tok.error) return tok;
   const init = await createChatMediaUpload({
     mimeType,
     byteLength: file.size,
@@ -2911,6 +2927,7 @@ function mountPublicApi() {
     hasLiveSession,
     waitForLiveSession,
     ensureFreshAuthToken,
+    isAuthRefreshBackoffActive,
     getConsumerProfile,
     getSignedInEmail,
     getAuthUid: () => signedInUser?.uid || auth?.currentUser?.uid || consumerProfile?.uid || null,
