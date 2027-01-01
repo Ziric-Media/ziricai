@@ -478,6 +478,13 @@ export async function assertNotBlockedByBusiness(uid, companyId) {
     }
 }
 
+/** Consumer's network relationship to a company (null if no entity / no row). */
+export async function getConsumerCompanyConnection(uid, companyId) {
+    const entity = await getOrgEntityByCompanyId(companyId);
+    if (!entity?.snId) return null;
+    return load(uid, entity.snId);
+}
+
 export function clearNetworkConnectionsForTests() {
     col.clearMemory();
 }

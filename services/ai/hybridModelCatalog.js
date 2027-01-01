@@ -144,6 +144,32 @@ export function estimateChatCostUsd({ modelId, inputTokens = 0, outputTokens = 0
     );
 }
 
+/**
+ * @param {string} modelId
+ */
+export function pricingForRealtimeModel(modelId) {
+    const id = String(modelId || "").trim();
+    return VERIFIED_REALTIME_MODEL_PRICING[id] || null;
+}
+
+/**
+ * USD estimate from provider-reported Realtime **text** token counts only (verified pricing rows).
+ * Audio tokens are stored separately; do not infer audio cost without verified rates.
+ * @param {{ modelId: string, inputTokens?: number, outputTokens?: number, cachedInputTokens?: number }}
+ */
+export function estimateRealtimeCostUsd({ modelId, inputTokens = 0, outputTokens = 0, cachedInputTokens = 0 }) {
+    const row = pricingForRealtimeModel(modelId);
+    if (!row) return null;
+    if (inputTokens <= 0 && outputTokens <= 0) return null;
+    const billableInput = Math.max(0, inputTokens - cachedInputTokens);
+    const cached = cachedInputTokens;
+    return (
+        (billableInput / 1_000_000) * row.inputPer1M +
+        (cached / 1_000_000) * (row.cachedInputPer1M ?? row.inputPer1M) +
+        (outputTokens / 1_000_000) * row.outputPer1M
+    );
+}
+
 export function getHybridCatalogSummary() {
     return {
         tierModelIds: getTierModelIds(),
