@@ -4,6 +4,7 @@ Manual checkpoints so Sarah UX/API state can be recovered from GitHub. Agents sh
 
 | Date (UTC+2) | Branch | Commit | Notes |
 |--------------|--------|--------|-------|
+| 2026-01-01 | `recovery/sarah-tasks-integration` | `069eacf` | Sarah Call production ship: connect/barge-in UX, home Call UI, consumer memory fallback; Railway prod + Netlify sarah `6b370c68` |
 | 2026-12-31 | `recovery/sarah-tasks-integration` | `89c51a5` | SC-01K Table A+B checkpoint: Sarah Call runtime (tools, idempotency, usage, company auth), client + prototype sync; not deploy/UAT sign-off |
 | 2026-12-23 | `recovery/sarah-tasks-integration` | `82174aa` | International Sarah: country News/Discover/Learn/Home SHI; 12 intl Discover packs + images; 13 curriculum seeds; PR #4; Sarah Netlify `6b2bbd7cd` |
 | 2026-12-20 | `recovery/sarah-tasks-integration` | `7e01dd6` | Discover Reviews shell v4 + SW v106; portal Discover profile gallery-only (no Products block); Sarah + app Netlify deploy |
