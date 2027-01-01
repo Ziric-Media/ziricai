@@ -40,14 +40,21 @@ function repairIceAttributeLine(line) {
     if (val.startsWith('"') && val.endsWith('"')) {
         val = val.slice(1, -1);
     }
-  if (val.includes(" ") && !val.includes("+") && /^[A-Za-z0-9+/ ]+$/.test(val)) {
+    val = val.replace(/[\r\n\t]/g, "");
+    if (val.includes(" ") && !val.includes("+") && /^[A-Za-z0-9+/ ]+$/.test(val)) {
         val = val.replace(/ /g, "+");
     }
-    val = val.replace(/[\r\n\t]/g, "");
-    if ((val.includes("/") || val.includes("+")) && /^[A-Za-z0-9+/]+$/.test(val)) {
-        return `a=ice-${m[1]}:"${val}"`;
-    }
     return `a=ice-${m[1]}:${val}`;
+}
+
+/** Android Chrome rejects many OpenAI ice-pwd values that contain "/" (quoted or not). */
+export function answerSdpHasSlashInIcePwd(sdp) {
+    const text = String(sdp || "");
+    for (const m of text.matchAll(/a=ice-pwd:(?:"([^"]+)"|([^\r\n]+))/g)) {
+        const val = String(m[1] || m[2] || "").trim();
+        if (val.includes("/")) return true;
+    }
+    return false;
 }
 
 /**

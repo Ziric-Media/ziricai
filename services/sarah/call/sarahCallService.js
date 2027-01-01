@@ -122,7 +122,16 @@ export async function startSarahCall(uid, profile, body = {}) {
     let answerSdp = null;
     let providerSessionRef = null;
     try {
-        const negotiated = await negotiateRealtimeCall({ uid, offerSdp, instructions, scope });
+        const clientPlatform = String(body.clientPlatform || body.clientHint || "").toLowerCase();
+        const avoidSlashIcePwd =
+            body.avoidSlashIcePwd === true || clientPlatform === "android";
+        const negotiated = await negotiateRealtimeCall({
+            uid,
+            offerSdp,
+            instructions,
+            scope,
+            avoidSlashIcePwd,
+        });
         answerSdp = negotiated.answerSdp;
         providerSessionRef = negotiated.sessionRef;
         call.realtimeModel = negotiated.model || cfg.model;

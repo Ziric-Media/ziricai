@@ -155,11 +155,8 @@ function normalizeSdpForWebRtc(sdp) {
         val = val.replace(/ /g, '+');
       }
       val = val.replace(/[\r\n\t]/g, '');
-      if ((val.includes('/') || val.includes('+')) && /^[A-Za-z0-9+/]+$/.test(val)) {
-        return `a=ice-${m[1]}:"${val}"`;
-      }
       return `a=ice-${m[1]}:${val}`;
-    })
+    });
   const stripped = lines.filter((l) => l.length > 0 && !/^a=extmap-allow-mixed$/i.test(l.trim()));
   return `${stripped.join('\r\n')}\r\n`;
 }
@@ -168,34 +165,22 @@ function isAndroidWebRtcClient() {
   return /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
 }
 
-function unquoteIcePwdLines(sdp) {
-  return String(sdp || '').replace(/^a=ice-(pwd|ufrag):"([^"]+)"$/gm, 'a=ice-$1:$2');
-}
-
 async function applyRemoteAnswerSdp(pc, answerSdp) {
-  const primary = normalizeSdpForWebRtc(answerSdp).trim();
-  const attempts = [primary];
-  if (isAndroidWebRtcClient()) {
-    const unquoted = unquoteIcePwdLines(primary);
-    if (unquoted !== primary) attempts.push(unquoted);
+  const sdp = normalizeSdpForWebRtc(answerSdp).trim();
+  if (!sdp.includes('v=0')) {
+    throw new Error('Invalid voice answer from server');
   }
-  let lastErr = null;
-  for (const sdp of attempts) {
-    if (!sdp.includes('v=0')) continue;
-    const remoteDesc = { type: 'answer', sdp };
-    try {
-      await pc.setRemoteDescription(
-        typeof RTCSessionDescription !== 'undefined'
-          ? new RTCSessionDescription(remoteDesc)
-          : remoteDesc
-      );
-      return;
-    } catch (sdpErr) {
-      lastErr = sdpErr;
-    }
+  const remoteDesc = { type: 'answer', sdp };
+  try {
+    await pc.setRemoteDescription(
+      typeof RTCSessionDescription !== 'undefined'
+        ? new RTCSessionDescription(remoteDesc)
+        : remoteDesc
+    );
+  } catch (sdpErr) {
+    const hint = String(sdpErr?.message || sdpErr || 'setRemoteDescription failed');
+    throw new Error(`setRemoteDescription: ${hint}`);
   }
-  const hint = String(lastErr?.message || lastErr || 'setRemoteDescription failed');
-  throw new Error(`setRemoteDescription: ${hint}`);
 }
 
 function decodeAnswerSdp(startRes) {
@@ -635,7 +620,7 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
     });
     renderActive();
 
-    const startRes = await hooks.startCall?.({
+    const callStartPayload = () => ({
       scope: active.scope,
       companyId: active.companyId,
       conversationId: active.conversationId,
@@ -643,29 +628,52 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
       transcriptConsent: callOpts.transcriptConsent,
       rememberConsent: callOpts.rememberConsent,
       replaceActive: Boolean(callOpts.replaceActive),
+      clientPlatform: isAndroidWebRtcClient() ? 'android' : undefined,
+      avoidSlashIcePwd: isAndroidWebRtcClient() ? true : undefined,
     });
-    if (startRes?.code === 'SARAH_CALL_ACTIVE' && !callOpts.replaceActive) {
+
+    let negotiated = await hooks.startCall?.(callStartPayload());
+    if (negotiated?.code === 'SARAH_CALL_ACTIVE' && !callOpts.replaceActive) {
       return startSarahCallSession({ ...callOpts, replaceActive: true }, { skipShell: true });
     }
-    if (startRes?.error || (!startRes?.answerSdp && !startRes?.answerSdpB64)) {
-      const detail = [startRes?.error, startRes?.code].filter(Boolean).join(' — ');
+    if (negotiated?.error || (!negotiated?.answerSdp && !negotiated?.answerSdpB64)) {
+      const detail = [negotiated?.error, negotiated?.code].filter(Boolean).join(' — ');
       throw new Error(detail || 'Call start failed');
     }
-    serverCallId = startRes.callId || null;
-    const answerSdp = normalizeSdpForWebRtc(decodeAnswerSdp(startRes)).trim();
-    if (answerSdp.startsWith('{')) {
-      let detail = answerSdp;
-      try {
-        detail = JSON.parse(answerSdp)?.error?.message || detail;
-      } catch {
-        /* ignore */
+
+    const maxSdpAttempts = isAndroidWebRtcClient() ? 3 : 1;
+    let startRes = negotiated;
+    for (let sdpAttempt = 0; sdpAttempt < maxSdpAttempts; sdpAttempt += 1) {
+      if (sdpAttempt > 0) {
+        startRes = await hooks.startCall?.({
+          ...callStartPayload(),
+          replaceActive: true,
+        });
+        if (startRes?.error || (!startRes?.answerSdp && !startRes?.answerSdpB64)) {
+          throw new Error(startRes?.error || 'Call renegotiation failed');
+        }
       }
-      throw new Error(detail);
+      serverCallId = startRes.callId || serverCallId;
+      const answerSdp = normalizeSdpForWebRtc(decodeAnswerSdp(startRes)).trim();
+      if (answerSdp.startsWith('{')) {
+        let detail = answerSdp;
+        try {
+          detail = JSON.parse(answerSdp)?.error?.message || detail;
+        } catch {
+          /* ignore */
+        }
+        throw new Error(detail);
+      }
+      try {
+        await applyRemoteAnswerSdp(pc, answerSdp);
+        negotiated = startRes;
+        break;
+      } catch (sdpErr) {
+        const iceLine = /ice-pwd|Invalid SDP|setRemoteDescription/i.test(String(sdpErr?.message || sdpErr));
+        if (!iceLine || sdpAttempt >= maxSdpAttempts - 1) throw sdpErr;
+      }
     }
-    if (!answerSdp.includes('v=0')) {
-      throw new Error('Invalid voice answer from server');
-    }
-    await applyRemoteAnswerSdp(pc, answerSdp);
+    startRes = negotiated;
     active.callId = startRes.callId;
     active.relatedSessionId = startRes.relatedSessionId;
     active.conversationId = startRes.conversationId;

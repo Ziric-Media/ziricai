@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { bootstrapEnv } from "../../env/startupEnv.js";
 import { getSarahCallConfig } from "./sarahCallConfig.js";
 import { safetyIdentifierForUid } from "./sarahCallStore.js";
-import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
+import { normalizeSdpForWebRtc, answerSdpHasSlashInIcePwd } from "./sarahCallSdp.js";
 import { getRealtimeModelCandidates } from "../../ai/hybridModelCatalog.js";
 import { buildSarahCallRealtimeToolDefinitions } from "./sarahCallRealtimeToolSchemas.js";
 
@@ -164,8 +164,17 @@ export async function negotiateRealtimeCall(input) {
         );
         const answerSdp = posted.text;
         if (posted.ok && answerSdp.trim().includes("v=0")) {
+            let normalized = normalizeSdpForWebRtc(answerSdp);
+            const safetyId = safetyIdentifierForUid(input.uid);
+            if (input.avoidSlashIcePwd && answerSdpHasSlashInIcePwd(normalized)) {
+                for (let iceTry = 0; iceTry < 5 && answerSdpHasSlashInIcePwd(normalized); iceTry += 1) {
+                    const retry = await postRealtimeCall(offerSdp, sessionConfig, apiKey, safetyId);
+                    if (!retry.ok || !String(retry.text || "").includes("v=0")) break;
+                    normalized = normalizeSdpForWebRtc(retry.text);
+                }
+            }
             return {
-                answerSdp: normalizeSdpForWebRtc(answerSdp),
+                answerSdp: normalized,
                 sessionRef:
                     posted.headers?.get("Location") || posted.headers?.get("OpenAI-Session-Id") || null,
                 model,
