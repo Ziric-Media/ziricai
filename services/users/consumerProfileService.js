@@ -1,7 +1,7 @@
 /**
  * Sarah App (U1) — consumer profile at userProfiles/{uid}.
  */
-import { getConfiguredStorageBackend } from "../storage/storageAdapter.js";
+import { isActiveStorageMemory } from "../storage/storageAdapter.js";
 import { getUserProfile } from "../auth/authService.js";
 import {
     getDoc,
@@ -48,29 +48,39 @@ function normalizeKinds(profile) {
  */
 export async function getConsumerProfile(uid) {
     if (!uid) return null;
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return memoryConsumerProfiles.get(uid) || null;
     }
-    const snap = await getDoc(userProfileRef(uid));
-    if (!snap.exists()) return null;
-    return { uid, ...snap.data() };
+    try {
+        const snap = await getDoc(userProfileRef(uid));
+        if (!snap.exists()) return null;
+        return { uid, ...snap.data() };
+    } catch (err) {
+        console.warn("[consumerProfile] getConsumerProfile failed:", err.message);
+        return null;
+    }
 }
 
 export async function getConsumerPreferences(uid) {
     if (!uid) return null;
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return memoryConsumerPreferences.get(uid) || { uid, locale: "en-ZA", notifyFollowedCompanies: true };
     }
-    const snap = await getDoc(userPreferencesRef(uid));
-    if (!snap.exists()) return { uid, locale: "en-ZA", notifyFollowedCompanies: true };
-    return { uid, ...snap.data() };
+    try {
+        const snap = await getDoc(userPreferencesRef(uid));
+        if (!snap.exists()) return { uid, locale: "en-ZA", notifyFollowedCompanies: true };
+        return { uid, ...snap.data() };
+    } catch (err) {
+        console.warn("[consumerProfile] getConsumerPreferences failed:", err.message);
+        return { uid, locale: "en-ZA", notifyFollowedCompanies: true };
+    }
 }
 
 /**
  * Ensure users/{uid} exists with accountKinds including consumer (eligibility flag only).
  */
 async function ensureGlobalUserConsumerFlags(uid, { email, fullName } = {}) {
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return;
     }
     const existing = await getUserProfile(uid);
@@ -131,7 +141,7 @@ export async function bootstrapConsumerProfile(uid, input = {}) {
         updatedAt: Date.now(),
     };
 
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         memoryConsumerProfiles.set(uid, profile);
         memoryConsumerPreferences.set(uid, {
             uid,
@@ -208,7 +218,7 @@ export async function patchConsumerProfileFields(uid, fields = {}) {
         throw Object.assign(new Error("Consumer profile not found"), { status: 404, code: "CONSUMER_PROFILE_NOT_FOUND" });
     }
     const updates = { ...fields };
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         const next = { ...current, ...updates, updatedAt: Date.now() };
         memoryConsumerProfiles.set(uid, next);
         return next;
@@ -246,11 +256,11 @@ export async function updateConsumerProfile(uid, patch = {}) {
     if (updates.firstName && !updates.preferredName && !patch.preferredName) {
         updates.preferredName = updates.firstName;
     }
-    if (patch.locale && getConfiguredStorageBackend() !== "memory") {
+    if (patch.locale && !isActiveStorageMemory()) {
         await setDoc(userPreferencesRef(uid), { locale: patch.locale, updatedAt: serverTimestamp() }, { merge: true });
     }
 
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         const next = { ...current, ...updates, updatedAt: Date.now() };
         memoryConsumerProfiles.set(uid, next);
         return next;
@@ -279,7 +289,7 @@ export async function patchConsumerProfileCommercial(uid, commercial = {}) {
             subscriptionUpdatedAt: new Date().toISOString(),
         },
     };
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         const current = memoryConsumerProfiles.get(uid) || { uid };
         const next = { ...current, ...payload, updatedAt: Date.now() };
         memoryConsumerProfiles.set(uid, next);
@@ -319,7 +329,7 @@ export function profileTimestampMs(profile, field = "updatedAt") {
  */
 export async function listConsumerProfilesForPlatform({ limit: capArg = 500 } = {}) {
     const cap = Math.min(Math.max(Number(capArg) || 500, 1), 5000);
-    if (getConfiguredStorageBackend() === "memory") {
+    if (isActiveStorageMemory()) {
         return [...memoryConsumerProfiles.values()].slice(0, cap);
     }
     const { getAdminFirestore } = await import("../database/firestoreAdmin.js");

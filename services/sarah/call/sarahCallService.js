@@ -97,22 +97,27 @@ export async function startSarahCall(uid, profile, body = {}) {
         relatedSessionId = session?.id || null;
     }
 
-    const call = await createCallRecord({
-        uid,
-        scope,
-        companyId,
-        companyName,
-        conversationId,
-        relatedSessionId,
-        transcriptConsent,
-        consentRemember: Boolean(body.rememberConsent || body.consentRemember),
-    });
-
-    const entitlements = await getConsumerEntitlements(uid).catch(() => null);
-    const instructions =
+    const entitlementsPromise = getConsumerEntitlements(uid).catch(() => null);
+    const instructionsPromise =
         scope === "company"
-            ? await buildCompanyCallInstructions({ uid, companyId, companyName, profile })
-            : await buildPersonalCallInstructions({ uid, profile, entitlements });
+            ? buildCompanyCallInstructions({ uid, companyId, companyName, profile })
+            : entitlementsPromise.then((entitlements) =>
+                  buildPersonalCallInstructions({ uid, profile, entitlements })
+              );
+
+    const [call, instructions] = await Promise.all([
+        createCallRecord({
+            uid,
+            scope,
+            companyId,
+            companyName,
+            conversationId,
+            relatedSessionId,
+            transcriptConsent,
+            consentRemember: Boolean(body.rememberConsent || body.consentRemember),
+        }),
+        instructionsPromise,
+    ]);
 
     let answerSdp = null;
     let providerSessionRef = null;

@@ -138,7 +138,16 @@ export async function negotiateRealtimeCall(input) {
             instructions: String(input.instructions || "").slice(0, 12000),
             output_modalities: ["audio"],
             audio: {
-                input: { turn_detection: { type: "server_vad" } },
+                input: {
+                    turn_detection: {
+                        type: "server_vad",
+                        threshold: 0.55,
+                        prefix_padding_ms: 280,
+                        silence_duration_ms: 650,
+                        create_response: true,
+                        interrupt_response: true,
+                    },
+                },
                 output: { voice: normalizeRealtimeVoice(cfg.voice) },
             },
         };

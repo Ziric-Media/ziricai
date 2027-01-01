@@ -85,7 +85,7 @@ function renderPreflight() {
   document.getElementById('sc-call-start-btn')?.addEventListener('click', () => void startCallFromPreflight());
 }
 
-function waitForIceGatheringComplete(pc, timeoutMs = 3500) {
+function waitForIceGatheringComplete(pc, timeoutMs = 1000) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
     const finish = () => {
@@ -237,11 +237,34 @@ function stopRingback() {
   ringback = null;
 }
 
+function syncRemotePlaybackVolume() {
+  const audio = document.getElementById('sc-call-remote-audio');
+  if (!audio || !active) return;
+  if (active.remoteDucked) {
+    audio.muted = true;
+    return;
+  }
+  audio.muted = false;
+  audio.volume = active.speakerOn ? 1 : 0.35;
+}
+
+function duckRemotePlayback() {
+  if (!active) return;
+  active.remoteDucked = true;
+  syncRemotePlaybackVolume();
+}
+
+function unduckRemotePlayback() {
+  if (!active) return;
+  active.remoteDucked = false;
+  syncRemotePlaybackVolume();
+}
+
 async function applySpeakerRoute() {
   if (!active) return;
   const audio = document.getElementById('sc-call-remote-audio');
   if (!audio) return;
-  audio.volume = active.speakerOn ? 1 : 0.35;
+  syncRemotePlaybackVolume();
   if (typeof audio.setSinkId !== 'function') return;
   try {
     if (!active.speakerDevices) {
@@ -454,7 +477,16 @@ async function teardownRtc() {
   }
 }
 
-async function startSarahCallSession(callOpts, { skipShell = false } = {}) {
+const MIC_CONSTRAINTS = { audio: { echoCancellation: true, noiseSuppression: true } };
+
+function acquireMicStream() {
+  if (!window.isSecureContext) {
+    return Promise.reject(Object.assign(new Error('Microphone needs HTTPS.'), { name: 'NotSecureError' }));
+  }
+  return navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+}
+
+async function startSarahCallSession(callOpts, { skipShell = false, preacquiredStream = null } = {}) {
   lastCallOpts = callOpts;
   if (!config.enabled) {
     hooks.toast?.('Sarah Call is not available.');
@@ -478,11 +510,10 @@ async function startSarahCallSession(callOpts, { skipShell = false } = {}) {
 
   let serverCallId = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
-    });
+    const stream = preacquiredStream || (await acquireMicStream());
     const pc = new RTCPeerConnection({
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      iceCandidatePoolSize: 4,
     });
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pc.ontrack = (ev) => {
@@ -596,13 +627,14 @@ function bindOaiEventChannel(ch) {
 }
 
 function requestInterruptAssistant() {
-  const ch = active?.oaiEventsChannel;
-  if (!ch || ch.readyState !== 'open') return;
-  try {
-    ch.send(JSON.stringify({ type: 'response.cancel' }));
-  } catch {
-    /* optional */
-  }
+  if (!active || active.interruptInFlight) return;
+  active.interruptInFlight = true;
+  duckRemotePlayback();
+  sendOaiChannelEvent({ type: 'response.cancel' });
+  sendOaiChannelEvent({ type: 'output_audio_buffer.clear' });
+  window.setTimeout(() => {
+    if (active) active.interruptInFlight = false;
+  }, 400);
 }
 
 function sendOaiChannelEvent(payload) {
@@ -639,18 +671,43 @@ function ingestRealtimeEvent(ev) {
   if (!active) return;
   const type = ev?.type || '';
   if (type.includes('output_audio') || type.includes('response.audio')) {
-    active.uiState = 'is-speaking';
-    active.statusLabel = 'Sarah is speaking';
-    document.getElementById('sc-call-active-overlay')?.classList.add('is-speaking');
-    document.getElementById('sc-call-active-overlay')?.classList.remove('is-listening');
+    if (!type.includes('speech_stopped')) {
+      unduckRemotePlayback();
+      active.uiState = 'is-speaking';
+      active.statusLabel = 'Sarah is speaking';
+      document.getElementById('sc-call-active-overlay')?.classList.add('is-speaking');
+      document.getElementById('sc-call-active-overlay')?.classList.remove('is-listening');
+    }
   }
-  if (type.includes('input_audio_buffer.speech_started') || type.includes('speech_started')) {
+  if (type === 'response.done' || type === 'response.cancelled') {
+    duckRemotePlayback();
+    if (active.uiState === 'is-speaking') {
+      active.uiState = 'is-listening';
+      active.statusLabel = 'Sarah is listening…';
+      const el = document.getElementById('sc-call-active-overlay');
+      el?.classList.add('is-listening');
+      el?.classList.remove('is-speaking');
+    }
+  }
+  const userSpeechStarted =
+    type === 'input_audio_buffer.speech_started' ||
+    (type.includes('speech_started') && !type.includes('output_audio'));
+  if (userSpeechStarted) {
     if (active.uiState === 'is-speaking') requestInterruptAssistant();
+    else duckRemotePlayback();
     active.uiState = 'is-listening';
     active.statusLabel = 'Sarah is listening…';
     const el = document.getElementById('sc-call-active-overlay');
     el?.classList.add('is-listening');
     el?.classList.remove('is-speaking');
+  }
+  if (
+    type === 'input_audio_buffer.speech_stopped' ||
+    type === 'input_audio_buffer.committed'
+  ) {
+    if (active.uiState === 'is-listening' && !active.interruptInFlight) {
+      unduckRemotePlayback();
+    }
   }
   const text =
     ev?.transcript ||
@@ -727,6 +784,8 @@ function showCallConnectingShell(callOpts, statusLabel = 'Ringing Sarah…') {
     durationSec: 0,
     uiState: '',
     statusLabel,
+    remoteDucked: false,
+    interruptInFlight: false,
     transcriptSegments: [],
     realtimeUsageCollector: createSarahCallRealtimeUsageCollector(),
     warn: false,
@@ -756,15 +815,22 @@ export async function openSarahCallPreflight(opts = {}) {
     transcriptConsent: undefined,
     rememberConsent: false,
   };
-  showCallConnectingShell(callOpts, 'Starting call…');
+  showCallConnectingShell(callOpts, 'Connecting…');
 
-  const cfgRes = await loadSarahCallConfig();
+  const cfgPromise = loadSarahCallConfig();
+  const micPromise = acquireMicStream().catch((err) => err);
+
+  const cfgRes = await cfgPromise;
   if (cfgRes?.code === 'AUTH_REQUIRED') {
+    const micOrErr = await micPromise;
+    if (micOrErr && !(micOrErr instanceof Error)) micOrErr.getTracks().forEach((t) => t.stop());
     closeAll();
     hooks.toast?.('Sign in to call Sarah.');
     return;
   }
   if (cfgRes?.error) {
+    const micOrErr = await micPromise;
+    if (micOrErr && !(micOrErr instanceof Error)) micOrErr.getTracks().forEach((t) => t.stop());
     closeAll();
     const hint =
       cfgRes.status === 404
@@ -774,11 +840,20 @@ export async function openSarahCallPreflight(opts = {}) {
     return;
   }
   if (!config.enabled) {
+    const micOrErr = await micPromise;
+    if (micOrErr && !(micOrErr instanceof Error)) micOrErr.getTracks().forEach((t) => t.stop());
     closeAll();
     hooks.toast?.('Sarah Call is turned off on the server (SARAH_CALL_ENABLED).');
     return;
   }
-  await startSarahCallSession(callOpts, { skipShell: true });
+  const micOrErr = await micPromise;
+  if (micOrErr instanceof Error) {
+    const msg = friendlyCallError(micOrErr.message || 'Microphone required');
+    renderFailed(micOrErr.name === 'NotAllowedError' ? 'MIC_DENIED' : 'NETWORK', msg);
+    active = null;
+    return;
+  }
+  await startSarahCallSession(callOpts, { skipShell: true, preacquiredStream: micOrErr });
 }
 
 export async function openSarahCallsHub() {

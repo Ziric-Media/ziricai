@@ -1,7 +1,7 @@
 /**
  * Touch consumer lastActiveAt (throttled) for Mission Control / compliance.
  */
-import { getConfiguredStorageBackend } from "../storage/storageAdapter.js";
+import { isActiveStorageMemory } from "../storage/storageAdapter.js";
 import { setDoc, userProfileRef, serverTimestamp } from "../database/firestoreClient.js";
 
 const memoryLastActive = new Map();
@@ -23,7 +23,7 @@ export async function touchConsumerLastActive(uid, opts = {}) {
     touchThrottle.set(uid, now);
     memoryLastActive.set(uid, new Date().toISOString());
 
-    if (getConfiguredStorageBackend() === "memory") return;
+    if (isActiveStorageMemory()) return;
 
     try {
         await setDoc(

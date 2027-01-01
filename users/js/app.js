@@ -16375,11 +16375,8 @@ const MS_QUICK_ICONS = {
 let sarahCallModulePromise = null;
 
 /** Resume SC-03 UAT: set true and redeploy Sarah — see docs/architecture/SARAH_CALL_RESUME.md */
-/** Production home Call entry stays off until UX sign-off. Local: `?sarahCallDev=1` or `localStorage.sarah_call_dev_ui=1`. */
-const SARAH_CALL_HOME_UI_ENABLED =
-  (typeof URLSearchParams !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('sarahCallDev') === '1') ||
-  (typeof localStorage !== 'undefined' && localStorage.getItem('sarah_call_dev_ui') === '1');
+/** Sarah Call home + drawer entry (SC-02A Personal UAT sign-off 2026-01-01). */
+const SARAH_CALL_HOME_UI_ENABLED = true;
 
 function applySarahCallHomeUiVisibility() {
   const show = SARAH_CALL_HOME_UI_ENABLED;

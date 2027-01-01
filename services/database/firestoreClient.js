@@ -38,9 +38,10 @@ import {
     isServerSide,
     adminServerTimestamp,
 } from "./firestoreAdmin.js";
+import { isActiveStorageMemory } from "../storage/storageAdapter.js";
 
 export function useMemoryStorageBackend() {
-    return String(process.env.STORAGE_BACKEND || "").trim().toLowerCase() === "memory";
+    return isActiveStorageMemory();
 }
 
 export function useAdminBackend() {

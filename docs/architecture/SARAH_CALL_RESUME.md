@@ -2,6 +2,16 @@
 
 **Paused:** 2026-12-08 (Spencer — hide home Call UI until programme resumes).
 
+## Try GPT Live / Realtime now (no home-button deploy)
+
+Saved client + API code is still in the repo. OpenAI Realtime is wired: browser WebRTC → `POST /api/sarah-call/sessions` → `negotiateRealtimeCall` → OpenAI `/v1/realtime/calls`.
+
+1. Sign in on **https://sarah.ziricai.com?sarahCallDev=1** (or set `localStorage.sarah_call_dev_ui = '1'` and reload).
+2. Open **Personal Sarah** → use the **Call** control (and Calls in the drawer).
+3. Choose transcript consent → **Start call** → allow microphone → you should hear Sarah via Realtime audio.
+
+`live-bridge.mjs` routes Sarah Call APIs to Railway directly (same pattern as voice) after sync/deploy; until Sarah Netlify deploy, calls may still work via the site proxy (45s client timeout on start).
+
 ## Turn Call back on (home)
 
 1. In `users/js/app.js`, set `SARAH_CALL_HOME_UI_ENABLED = true` (search for that constant).

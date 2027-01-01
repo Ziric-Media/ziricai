@@ -107,7 +107,7 @@ export function mountConsumerRoutes(app) {
             });
             await touchConsumerLastActive(uid, { force: true });
             auditLog("consumer_bootstrap", { uid, created: result.created });
-            const entitlementSnapshot = await getConsumerEntitlements(uid);
+            const entitlementSnapshot = await getConsumerEntitlements(uid).catch(() => null);
             res.status(result.created ? 201 : 200).json({
                 ok: true,
                 created: result.created,
@@ -132,7 +132,7 @@ export function mountConsumerRoutes(app) {
                 getGlobalUserVisualFields(uid),
                 resolveConsumerPhotoUrlForUid(uid),
             ]);
-            const entitlementSnapshot = await getConsumerEntitlements(uid);
+            const entitlementSnapshot = await getConsumerEntitlements(uid).catch(() => null);
             const mergedProfile = profile
                 ? {
                       ...profile,
@@ -151,10 +151,14 @@ export function mountConsumerRoutes(app) {
             const uid = req.consumerAuth.uid;
             const profile = await updateConsumerProfile(uid, req.body || {});
             if (req.body?.onboardingCompletedAt) {
-                await ensureSarahNewsRegionsForConsumer(uid, {
-                    timezone: req.body?.timezone,
-                    locale: req.body?.locale,
-                });
+                try {
+                    await ensureSarahNewsRegionsForConsumer(uid, {
+                        timezone: req.body?.timezone,
+                        locale: req.body?.locale,
+                    });
+                } catch (newsErr) {
+                    console.warn("[api/users/profile] news regions skipped:", newsErr.message);
+                }
             }
             res.json({ profile });
         } catch (err) {
