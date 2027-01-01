@@ -2118,6 +2118,7 @@ function scanNewLiveNotifications(items) {
 }
 
 async function refreshLiveNotifications() {
+  if (window.__SC_CALL_BUSY) return;
   if (!notifLiveActive() || liveNotifs.loading) return;
   if (!window.SarahLive?.isSignedIn?.()) {
     if (window.SarahLive?.isAuthReady?.() === false) return;
@@ -2154,10 +2155,11 @@ async function refreshLiveNotifications() {
 
 function startLiveNotificationPolling() {
   if (liveNotifs.timer || !notifLiveActive()) return;
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   void refreshLiveNotifications();
   liveNotifs.timer = setInterval(() => {
     void refreshLiveNotifications();
-  }, document.hidden ? 120_000 : 45_000);
+  }, document.hidden ? 120_000 : mobile ? 75_000 : 45_000);
 }
 
 /** Phase 2.1/2.2 — FCM token when available; else stable web_* token for server fan-out. */
@@ -8952,9 +8954,9 @@ function renderWorkAssignmentsHistory(assignments) {
   });
 }
 
-async function refreshWorkQuotaState() {
+async function refreshWorkQuotaState({ forceQuota = false } = {}) {
   if (personalSarahLiveActive() && window.SarahLive?.fetchPersonalQuota) {
-    const res = await window.SarahLive.fetchPersonalQuota();
+    const res = await window.SarahLive.fetchPersonalQuota({ force: forceQuota });
     if (!res.error && res.quota) {
       const q = res.quota;
       workQuotaState.used = Number(q.workTasksUsed) || 0;
@@ -9651,7 +9653,7 @@ async function submitWorkTaskForThread(threadId) {
         setMySarahPanel('billing');
         void refreshSarahPlanUsageUi(['billing', 'profile']);
       } else showProtoToast(res.error);
-      await refreshWorkQuotaState();
+      await refreshWorkQuotaState({ forceQuota: true });
       renderWorkQuotaBanner();
       return false;
     }
@@ -9665,7 +9667,7 @@ async function submitWorkTaskForThread(threadId) {
       thread.workBudgetEstimateMax = res.workBudget.estimateMax;
     }
     workEstimateByThread.delete(threadId);
-    await refreshWorkQuotaState();
+    await refreshWorkQuotaState({ forceQuota: true });
     renderWorkQuotaBanner();
     showProtoToast('Task submitted — Sarah is working on it.');
     ensureWorkSessionPolling(threadId);
@@ -9722,7 +9724,7 @@ async function cancelWorkTaskForThread(threadId) {
     thread.workSubmitted = false;
     thread.workSubmittedAt = null;
     thread.workCancelled = true;
-    await refreshWorkQuotaState();
+    await refreshWorkQuotaState({ forceQuota: true });
     renderWorkQuotaBanner();
     showProtoToast(res.alreadyCancelled ? 'Task was already cancelled.' : 'Task cancelled — allowance restored.');
     return true;
@@ -23248,6 +23250,7 @@ function init() {
 
   if (personalSarahLiveActive() && window.SarahLive?.pollDuePersonalReminders) {
     const pollServerReminders = async () => {
+      if (window.__SC_CALL_BUSY) return;
       if (!window.SarahLive?.isSignedIn?.()) return;
       const res = await window.SarahLive.pollDuePersonalReminders();
       if (res.error || !(res.delivered > 0)) return;
@@ -23270,7 +23273,10 @@ function init() {
       void refreshSarahTasksPanelIfOpen();
     };
     void pollServerReminders();
-    setInterval(pollServerReminders, 15000);
+    const reminderPollMs = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+      ? 30_000
+      : 15_000;
+    setInterval(pollServerReminders, reminderPollMs);
     if (window.SarahLive?.pollSarahNewsDelivery) {
       const pollNewsDelivery = async () => {
         if (!window.SarahLive?.isSignedIn?.()) return;

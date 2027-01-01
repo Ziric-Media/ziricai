@@ -823,10 +823,47 @@ export async function transcribePersonalSarahAudioFile(file) {
   }
 }
 
-export async function fetchPersonalQuota() {
-  const res = await apiRequest('/api/personal-sarah/quota', { silent: true });
-  if (res.error) return { error: res.error, code: res.code, status: res.status };
-  return { quota: res.data || {} };
+let personalQuotaInflight = null;
+let personalQuotaCache = null;
+let personalQuotaCacheAt = 0;
+const PERSONAL_QUOTA_CACHE_MS = 12_000;
+
+function sarahCallBusy() {
+  return typeof window !== 'undefined' && Boolean(window.__SC_CALL_BUSY);
+}
+
+export function invalidatePersonalQuotaCache() {
+  personalQuotaCache = null;
+  personalQuotaCacheAt = 0;
+}
+
+export async function fetchPersonalQuota({ force = false } = {}) {
+  const now = Date.now();
+  const cachedFresh = personalQuotaCache && now - personalQuotaCacheAt < PERSONAL_QUOTA_CACHE_MS;
+  if (!force && cachedFresh) return personalQuotaCache;
+  if (!force && sarahCallBusy()) {
+    if (personalQuotaCache) return personalQuotaCache;
+    return { quota: {}, deferred: true };
+  }
+  if (!force && personalQuotaInflight) return personalQuotaInflight;
+
+  personalQuotaInflight = (async () => {
+    const res = await apiRequest('/api/personal-sarah/quota', { silent: true });
+    const out = res.error
+      ? { error: res.error, code: res.code, status: res.status }
+      : { quota: res.data || {} };
+    if (!res.error) {
+      personalQuotaCache = out;
+      personalQuotaCacheAt = Date.now();
+    } else if (/INSUFFICIENT_RESOURCES|Failed to fetch|NetworkError/i.test(String(res.error))) {
+      if (personalQuotaCache) return personalQuotaCache;
+    }
+    return out;
+  })().finally(() => {
+    personalQuotaInflight = null;
+  });
+
+  return personalQuotaInflight;
 }
 
 export async function fetchPersonalUsageExport() {
@@ -2687,6 +2724,7 @@ function mountPublicApi() {
     patchChatConversationPreferences,
     createPersonalSession,
     fetchPersonalQuota,
+    invalidatePersonalQuotaCache,
     fetchPersonalUsageExport,
     submitPersonalWorkSession,
     cancelPersonalWorkSession,

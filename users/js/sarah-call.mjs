@@ -494,6 +494,7 @@ async function teardownRtc() {
     audio.pause();
     audio.removeAttribute('src');
   }
+  setSarahCallBusy(false);
 }
 
 const MIC_CONSTRAINTS = {
@@ -509,6 +510,10 @@ function acquireMicStream() {
     return Promise.reject(Object.assign(new Error('Microphone needs HTTPS.'), { name: 'NotSecureError' }));
   }
   return navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+}
+
+function setSarahCallBusy(busy) {
+  if (typeof window !== 'undefined') window.__SC_CALL_BUSY = Boolean(busy);
 }
 
 async function startSarahCallSession(callOpts, { skipShell = false, preacquiredStream = null } = {}) {
@@ -854,6 +859,7 @@ export async function refreshSarahCallConfig() {
 
 export async function openSarahCallPreflight(opts = {}) {
   primeCallAudio();
+  setSarahCallBusy(true);
   const callOpts = {
     scope: opts.scope === 'company' ? 'company' : 'personal',
     companyId: opts.companyId || null,
@@ -873,12 +879,14 @@ export async function openSarahCallPreflight(opts = {}) {
   };
   if (cfgRes?.code === 'AUTH_REQUIRED') {
     releaseMic(micOrErrFirst);
+    setSarahCallBusy(false);
     closeAll();
     hooks.toast?.('Sign in to call Sarah.');
     return;
   }
   if (cfgRes?.error) {
     releaseMic(micOrErrFirst);
+    setSarahCallBusy(false);
     closeAll();
     const hint =
       cfgRes.status === 404
@@ -889,6 +897,7 @@ export async function openSarahCallPreflight(opts = {}) {
   }
   if (!config.enabled) {
     releaseMic(micOrErrFirst);
+    setSarahCallBusy(false);
     closeAll();
     hooks.toast?.('Sarah Call is turned off on the server (SARAH_CALL_ENABLED).');
     return;
@@ -898,6 +907,7 @@ export async function openSarahCallPreflight(opts = {}) {
     const msg = friendlyCallError(micOrErr.message || 'Microphone required');
     renderFailed(micOrErr.name === 'NotAllowedError' ? 'MIC_DENIED' : 'NETWORK', msg);
     active = null;
+    setSarahCallBusy(false);
     return;
   }
   await startSarahCallSession(callOpts, { skipShell: true, preacquiredStream: micOrErr });
