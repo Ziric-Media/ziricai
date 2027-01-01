@@ -67,7 +67,19 @@ function isPublicMediaContentPath(path) {
     || /^\/api\/network\/v1\/listing-media\/[^/]+\/content$/.test(p);
 }
 
+function isLocalDevOrigin() {
+  if (typeof location === 'undefined' || !location.hostname) return false;
+  const h = location.hostname;
+  if (h === 'localhost' || h === '127.0.0.1') return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  return /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
 function resolveApiBase(path = '') {
+  if (isLocalDevOrigin() && location.origin && location.protocol !== 'file:') {
+    return String(location.origin).replace(/\/$/, '');
+  }
   const c = cfg();
   const explicit = c.apiBase;
   if (explicit !== undefined && explicit !== null && String(explicit).trim() !== '') {

@@ -6,6 +6,7 @@
     "scripts": {
         "prepare:sites": "node scripts/prepare-sites.js",
         "prepare:users": "node scripts/prepare-sites.js users",
+        "prepare:users:profile-l": "node scripts/prepare-users-profile-l.mjs",
         "sync:sarah-ux": "node scripts/sync-sarah-app-ux-from-users.mjs",
         "deploy:sarah": "node scripts/verify-sarah-deploy-source.mjs && node scripts/verify-personal-sarah-voice-routes.mjs && npm run prepare:users && cd users && npx netlify-cli deploy --prod --dir . --no-build",
         "verify:personal-sarah-voice-routes": "node scripts/verify-personal-sarah-voice-routes.mjs && node test/personal-sarah-voice-routes.test.mjs",

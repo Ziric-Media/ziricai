@@ -97,8 +97,12 @@ function iceGatherTimeoutMs() {
 function waitForIceGatheringComplete(pc, timeoutMs = iceGatherTimeoutMs()) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
+    let done = false;
     const finish = () => {
+      if (done) return;
+      done = true;
       pc.removeEventListener('icegatheringstatechange', onChange);
+      pc.onicecandidate = null;
       clearTimeout(timer);
       resolve();
     };
@@ -106,6 +110,9 @@ function waitForIceGatheringComplete(pc, timeoutMs = iceGatherTimeoutMs()) {
       if (pc.iceGatheringState === 'complete') finish();
     };
     pc.addEventListener('icegatheringstatechange', onChange);
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) finish();
+    };
     const timer = setTimeout(finish, timeoutMs);
   });
 }
@@ -152,17 +159,20 @@ function normalizeSdpForWebRtc(sdp) {
 }
 
 function decodeAnswerSdp(startRes) {
+  const plain = String(startRes?.answerSdp || '');
+  if (plain.includes('v=0')) return plain;
   if (startRes?.answerSdpB64) {
     try {
       const bin = atob(String(startRes.answerSdpB64));
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return new TextDecoder().decode(bytes);
+      const decoded = new TextDecoder().decode(bytes);
+      if (decoded.includes('v=0')) return decoded;
     } catch {
       /* fall through */
     }
   }
-  return String(startRes?.answerSdp || '');
+  return plain;
 }
 
 function friendlyCallError(message) {
@@ -530,14 +540,17 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
   let serverCallId = null;
   try {
     const stream = preacquiredStream || (await acquireMicStream());
-    const pc = new RTCPeerConnection({
+    const pcConfig = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
       ],
       iceCandidatePoolSize: isMobileVoiceClient() ? 8 : 4,
-      bundlePolicy: 'max-bundle',
-    });
+    };
+    if (!/Android/i.test(navigator.userAgent || '')) {
+      pcConfig.bundlePolicy = 'max-bundle';
+    }
+    const pc = new RTCPeerConnection(pcConfig);
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pc.ontrack = (ev) => {
       const audio = getRemoteAudioEl();
@@ -547,7 +560,7 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
     };
 
     attachOaiDataChannel(pc);
-    const offer = await pc.createOffer();
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, voiceActivityDetection: true });
     await pc.setLocalDescription(offer);
     await waitForIceGatheringComplete(pc);
     const localSdp = pc.localDescription?.sdp;
@@ -592,7 +605,17 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
     if (!answerSdp.includes('v=0')) {
       throw new Error('Invalid voice answer from server');
     }
-    await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+    const remoteDesc = { type: 'answer', sdp: answerSdp };
+    try {
+      await pc.setRemoteDescription(
+        typeof RTCSessionDescription !== 'undefined'
+          ? new RTCSessionDescription(remoteDesc)
+          : remoteDesc
+      );
+    } catch (sdpErr) {
+      const hint = String(sdpErr?.message || sdpErr || 'setRemoteDescription failed');
+      throw new Error(`setRemoteDescription: ${hint}`);
+    }
     active.callId = startRes.callId;
     active.relatedSessionId = startRes.relatedSessionId;
     active.conversationId = startRes.conversationId;
