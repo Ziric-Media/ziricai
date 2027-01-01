@@ -17,7 +17,7 @@ import {
 } from "./sarahCallStore.js";
 import { buildPersonalCallInstructions, buildCompanyCallInstructions } from "./sarahCallInstructions.js";
 import { negotiateRealtimeCall } from "./sarahCallRealtimeService.js";
-import { normalizeSdpForWebRtc } from "./sarahCallSdp.js";
+import { normalizeSdpForWebRtc, sanitizeAndroidWebRtcAnswer } from "./sarahCallSdp.js";
 import { getConsumerEntitlements } from "../../revenue/entitlementEngine.js";
 import { auditLog } from "../../audit/auditLog.js";
 import { finalizeSarahCallUsage, parseSarahCallProviderUsageFromBody } from "./sarahCallUsage.js";
@@ -142,7 +142,7 @@ export async function startSarahCall(uid, profile, body = {}) {
     await saveCall(call);
     auditLog("sarah_call.started", { uid, callId: call.callId, scope, companyId });
 
-    const normalizedAnswer = normalizeSdpForWebRtc(answerSdp);
+    const normalizedAnswer = sanitizeAndroidWebRtcAnswer(answerSdp);
     const answerSdpB64 = Buffer.from(normalizedAnswer, "utf8").toString("base64");
 
     return {

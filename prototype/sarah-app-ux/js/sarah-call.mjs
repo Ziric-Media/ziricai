@@ -149,16 +149,67 @@ function normalizeSdpForWebRtc(sdp) {
       const trimmed = line.trimEnd();
       const m = trimmed.match(/^a=ice-(pwd|ufrag):(.+)$/);
       if (!m) return trimmed;
-      const val = m[2];
-      if (!val.includes(' ') || val.includes('+')) return trimmed;
-      if (/[^A-Za-z0-9+/ ]/.test(val)) return trimmed;
-      return `a=ice-${m[1]}:${val.replace(/ /g, '+')}`;
+      let val = String(m[2] || '').trim();
+      if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
+      if (val.includes(' ') && !val.includes('+') && /^[A-Za-z0-9+/ ]+$/.test(val)) {
+        val = val.replace(/ /g, '+');
+      }
+      val = val.replace(/[\r\n\t]/g, '');
+      if ((val.includes('/') || val.includes('+')) && /^[A-Za-z0-9+/]+$/.test(val)) {
+        return `a=ice-${m[1]}:"${val}"`;
+      }
+      return `a=ice-${m[1]}:${val}`;
     })
-    .filter((l) => l.length > 0);
-  return `${lines.join('\r\n')}\r\n`;
+  const stripped = lines.filter((l) => l.length > 0 && !/^a=extmap-allow-mixed$/i.test(l.trim()));
+  return `${stripped.join('\r\n')}\r\n`;
+}
+
+function isAndroidWebRtcClient() {
+  return /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+}
+
+function unquoteIcePwdLines(sdp) {
+  return String(sdp || '').replace(/^a=ice-(pwd|ufrag):"([^"]+)"$/gm, 'a=ice-$1:$2');
+}
+
+async function applyRemoteAnswerSdp(pc, answerSdp) {
+  const primary = normalizeSdpForWebRtc(answerSdp).trim();
+  const attempts = [primary];
+  if (isAndroidWebRtcClient()) {
+    const unquoted = unquoteIcePwdLines(primary);
+    if (unquoted !== primary) attempts.push(unquoted);
+  }
+  let lastErr = null;
+  for (const sdp of attempts) {
+    if (!sdp.includes('v=0')) continue;
+    const remoteDesc = { type: 'answer', sdp };
+    try {
+      await pc.setRemoteDescription(
+        typeof RTCSessionDescription !== 'undefined'
+          ? new RTCSessionDescription(remoteDesc)
+          : remoteDesc
+      );
+      return;
+    } catch (sdpErr) {
+      lastErr = sdpErr;
+    }
+  }
+  const hint = String(lastErr?.message || lastErr || 'setRemoteDescription failed');
+  throw new Error(`setRemoteDescription: ${hint}`);
 }
 
 function decodeAnswerSdp(startRes) {
+  if (isAndroidWebRtcClient() && startRes?.answerSdpB64) {
+    try {
+      const bin = atob(String(startRes.answerSdpB64));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const decoded = new TextDecoder().decode(bytes);
+      if (decoded.includes('v=0')) return decoded;
+    } catch {
+      /* fall through */
+    }
+  }
   const plain = String(startRes?.answerSdp || '');
   if (plain.includes('v=0')) return plain;
   if (startRes?.answerSdpB64) {
@@ -614,17 +665,7 @@ async function startSarahCallSession(callOpts, { skipShell = false, preacquiredS
     if (!answerSdp.includes('v=0')) {
       throw new Error('Invalid voice answer from server');
     }
-    const remoteDesc = { type: 'answer', sdp: answerSdp };
-    try {
-      await pc.setRemoteDescription(
-        typeof RTCSessionDescription !== 'undefined'
-          ? new RTCSessionDescription(remoteDesc)
-          : remoteDesc
-      );
-    } catch (sdpErr) {
-      const hint = String(sdpErr?.message || sdpErr || 'setRemoteDescription failed');
-      throw new Error(`setRemoteDescription: ${hint}`);
-    }
+    await applyRemoteAnswerSdp(pc, answerSdp);
     active.callId = startRes.callId;
     active.relatedSessionId = startRes.relatedSessionId;
     active.conversationId = startRes.conversationId;
